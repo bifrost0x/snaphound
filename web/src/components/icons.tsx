@@ -22,6 +22,8 @@ function icon(paths: ReactNode) {
   };
 }
 
+export const IconBell = icon(<path d="M3.500 11.500h9l-1.200-2V7a3.300 3.300 0 0 0-6.600 0v2.500zM6.800 14h2.400" />);
+
 export const IconOverview = icon(
   <>
     <rect x="2" y="2" width="5" height="7" rx="1" />

@@ -14,7 +14,7 @@ function read(): ThemeChoice {
   } catch {
     // Storage can be blocked by browser policy; the default still applies.
   }
-  return 'dark';
+  return 'system';
 }
 
 function apply() {

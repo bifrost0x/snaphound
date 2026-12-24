@@ -79,7 +79,7 @@ function SourceCard({
       body: (
         <>
           <p>
-            This removes Snaphound’s index and findings for <strong className="path">{visible(s.name)}</strong>, including its scan history.
+            This removes Snaphound’s index and findings for <strong className="name">{visible(s.name)}</strong>, including its scan history.
           </p>
           <p>The backup repository itself is never touched.</p>
         </>
@@ -98,7 +98,7 @@ function SourceCard({
     <article className="source-card">
       <div className="source-head">
         <div>
-          <h2 className="path">{visible(s.name)}</h2>
+          <h2 className="name">{visible(s.name)}</h2>
           <p className="muted">
             {kind?.name ?? s.kind}
             {location && (

@@ -143,6 +143,75 @@ func (s *Store) Freshness(ctx context.Context) (map[int64]Freshness, error) {
 	return out, nil
 }
 
+// Night sums up the snapshots a workload got on one day. If there were
+// several, the worst one stands for the day.
+type Night struct {
+	ID      int64     `json:"id"`
+	TakenAt time.Time `json:"taken_at"`
+	Count   int       `json:"count"`
+	State   string    `json:"state"`
+	Verdict string    `json:"verdict"`
+	Churn   *float64  `json:"churn"`
+	Files   *int64    `json:"files"`
+	Gone    bool      `json:"gone"`
+	day     int64
+}
+
+func (n Night) rank() int {
+	switch {
+	case n.State == StatePending || n.State == StateScanning:
+		return 1
+	case n.State != StateScanned || n.Verdict == VerdictUnknown:
+		return 2
+	case n.Verdict == VerdictSuspicious:
+		return 3
+	case n.Verdict == VerdictInfected:
+		return 4
+	}
+	return 0
+}
+
+// Nights returns the last days with a snapshot, oldest first, for one workload
+// or, if workload is 0, for all. offset is the distance of the reader's time
+// zone from UTC and decides where a day ends.
+func (s *Store) Nights(ctx context.Context, workload int64, days int, offset time.Duration) (map[int64][]Night, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`WITH d AS (
+			SELECT id, (taken_at + ?1) / 86400 AS day,
+				dense_rank() OVER (PARTITION BY workload_id ORDER BY (taken_at + ?1) / 86400 DESC) AS age
+			FROM snapshots WHERE taken_at <= ?2 AND (?3 = 0 OR workload_id = ?3))
+		 SELECT s.workload_id, s.id, s.taken_at, d.day, s.state, s.verdict,
+			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone
+		 FROM d JOIN snapshots s ON s.id = d.id
+		 WHERE d.age <= ?4 ORDER BY s.workload_id, s.taken_at, s.id`,
+		int64(offset.Seconds()), now()+day, workload, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]Night{}
+	for rows.Next() {
+		var wl, taken int64
+		n := Night{Count: 1}
+		if err := rows.Scan(&wl, &n.ID, &taken, &n.day, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone); err != nil {
+			return nil, err
+		}
+		n.TakenAt = time.Unix(taken, 0).UTC()
+		list := out[wl]
+		if last := len(list) - 1; last >= 0 && list[last].day == n.day {
+			n.Count = list[last].Count + 1
+			if list[last].rank() > n.rank() {
+				list[last].Count = n.Count
+			} else {
+				list[last] = n
+			}
+			continue
+		}
+		out[wl] = append(list, n)
+	}
+	return out, rows.Err()
+}
+
 // SetWatch turns the check for missing backups of a workload on or off.
 func (s *Store) SetWatch(ctx context.Context, id int64, on bool) error {
 	res, err := s.w.ExecContext(ctx, `UPDATE workloads SET watch = ? WHERE id = ?`, b2i(on), id)

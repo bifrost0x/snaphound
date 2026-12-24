@@ -1,25 +1,29 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, Workload } from '../api/types';
-import { EngineList, EngineNotice } from '../components/EngineStatus';
+import { EngineNotice } from '../components/EngineStatus';
 import { IconPlus } from '../components/icons';
-import { ProtectionPanel } from '../components/Protection';
-import { TimelineStrip } from '../components/Timeline';
+import { Disc } from '../components/Disc';
+import { Stage } from '../components/Stage';
+import { Duties } from '../components/Protection';
 import {
   Async,
+  Button,
   ButtonLink,
   DateTime,
   Empty,
   Notice,
   PageHeader,
+  PageTitle,
   Panel,
   RelativeTime,
   SeverityBadge,
   Skeleton,
   SnapshotBadge,
-  WorkloadBadge,
 } from '../components/ui';
 import { formatNumber, plural } from '../lib/format';
-import { severities } from '../lib/labels';
+import { severities, verdictLabel } from '../lib/labels';
+import { ringsOf, timezone, type Ring } from '../lib/rings';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -67,47 +71,6 @@ export function LastClean({ workload: w }: { workload: Workload }) {
   );
 }
 
-export function WorkloadCard({ workload: w }: { workload: Workload }) {
-  return (
-    <article className="workload-card">
-      <div className="wc-name">
-        <h3>
-          <Link to={`/workloads/${w.id}`} className="path">
-            {visible(w.name)}
-          </Link>
-        </h3>
-        <WorkloadBadge workload={w} />
-      </div>
-      <div className="wc-clean">
-        <span className="wc-label">Last clean snapshot</span>
-        <LastClean workload={w} />
-      </div>
-      <div className="wc-strip">
-        <span className="wc-label">{w.recent.length > 1 ? `Last ${w.recent.length} scans` : 'Scans'}</span>
-        <TimelineStrip verdicts={w.recent} />
-      </div>
-      <div className="wc-counts">
-        {w.open_findings > 0 ? (
-          <Link to={`/findings?workload=${w.id}`}>{plural(w.open_findings, 'open finding')}</Link>
-        ) : (
-          <span className="muted">No open findings</span>
-        )}
-        {w.pending > 0 && <span className="muted">{plural(w.pending, 'scan')} pending</span>}
-        {w.overdue && (
-          <Link to={`/workloads/${w.id}`} className="text-warning">
-            No backup since <RelativeTime value={w.newest_at} />
-          </Link>
-        )}
-        {w.unscanned && (
-          <Link to={`/snapshots/${w.unscanned.id}`} className="text-warning">
-            Newest snapshot not scanned
-          </Link>
-        )}
-      </div>
-    </article>
-  );
-}
-
 function ActivityItem({ item: a }: { item: Activity }) {
   const s = a.stats;
   const changed = (s.added ?? 0) + (s.modified ?? 0) + (s.renamed ?? 0) + (s.removed ?? 0);
@@ -121,7 +84,7 @@ function ActivityItem({ item: a }: { item: Activity }) {
       <SnapshotBadge state={a.state} verdict={a.verdict} />
       <span className="activity-text">
         <Link to={`/snapshots/${a.snapshot_id}`}>
-          <span className="path">{visible(a.workload_name)}</span> <DateTime value={a.taken_at} />
+          <span className="name">{visible(a.workload_name)}</span> <DateTime value={a.taken_at} />
         </Link>
         <span className="muted verbatim">{summary}</span>
       </span>
@@ -132,8 +95,72 @@ function ActivityItem({ item: a }: { item: Activity }) {
   );
 }
 
+const SHOWN = 12;
+const urgency = (w: Workload) =>
+  w.verdict === 'infected' ? 0 : w.verdict === 'suspicious' ? 1 : w.overdue || w.unscanned ? 2 : w.latest_id === null ? 4 : w.verdict === 'unknown' ? 3 : 5;
+
+function Tile({ workload: w, rings, active, onClick }: { workload: Workload; rings: Ring[]; active: boolean; onClick: () => void }) {
+  const bad = w.verdict === 'infected' || w.verdict === 'suspicious';
+  return (
+    <button type="button" className="tile" aria-pressed={active} onClick={onClick}>
+      <Disc looks={rings.map((r) => r.look)} churn={rings.map((r) => r.churn)} seed={w.id} />
+      <span className="tile-text">
+        <strong>{visible(w.name)}</strong>
+        <span className={bad ? 'tone-bad' : undefined}>{w.latest_id === null ? 'Not scanned yet' : verdictLabel[w.verdict]}</span>
+        {w.overdue ? (
+          <span className="tone-bad">backup overdue</span>
+        ) : w.last_clean_at ? (
+          <span>
+            last clean <RelativeTime value={w.last_clean_at} />
+          </span>
+        ) : (
+          <span>no clean backup known</span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+function Machines({ overview: o }: { overview: OverviewData }) {
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [all, setAll] = useState(false);
+  const list = [...o.workloads].sort((a, b) => urgency(a) - urgency(b));
+  const current = list.find((w) => w.id === chosen) ?? list[0]!;
+  const shown = all ? list : list.slice(0, SHOWN);
+  return (
+    <>
+      <Stage workload={current} nights={o.nights[current.id] ?? []} heading="h1" named />
+      <section className="machines" aria-labelledby="machines-title">
+        <div className="machines-head">
+          <h2 id="machines-title">{headline(o)}</h2>
+          <p className="muted">
+            {formatNumber(o.summary.scanned)} snapshots scanned, last <RelativeTime value={o.summary.last_scan_at} fallback="never" />
+            {o.summary.scanning > 0 && `, ${formatNumber(o.summary.scanning)} running now`}
+            {o.summary.pending > 0 && `, ${formatNumber(o.summary.pending)} waiting`}
+            {o.summary.failed > 0 && `, ${formatNumber(o.summary.failed)} failed`}
+          </p>
+        </div>
+        <div className="tiles">
+          {shown.map((w) => (
+            <Tile
+              key={w.id}
+              workload={w}
+              rings={ringsOf(w, o.nights[w.id] ?? [])}
+              active={w.id === current.id}
+              onClick={() => setChosen(w.id)}
+            />
+          ))}
+        </div>
+        {list.length > SHOWN && (
+          <Button onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${plural(list.length, 'workload')}`}</Button>
+        )}
+      </section>
+    </>
+  );
+}
+
 export function Overview() {
-  const overview = useApi<OverviewData>('/overview', { poll: 12_000 });
+  const overview = useApi<OverviewData>(`/overview?tz=${timezone()}`, { poll: 12_000 });
   const isAdmin = useIsAdmin();
 
   if (!overview.data) {
@@ -152,18 +179,7 @@ export function Overview() {
 
   return (
     <>
-      <PageHeader
-        title={headline(overview.data)}
-        documentTitle="Overview"
-        description={
-          summary.sources > 0 && (
-            <>
-              {formatNumber(summary.scanned)} snapshots scanned, {formatNumber(summary.files_indexed)} files in the newest ones. Last scan{' '}
-              <RelativeTime value={summary.last_scan_at} fallback="has not run yet" />.
-            </>
-          )
-        }
-      />
+      {workloads.length === 0 ? <PageHeader title={headline(overview.data)} documentTitle="Overview" /> : <PageTitle>Overview</PageTitle>}
       {summary.sources > 0 && engines.problem && <EngineNotice engines={engines} />}
       <Async state={overview}>
         {() =>
@@ -198,21 +214,14 @@ export function Overview() {
                   New snapshots from there are not being checked.
                 </Notice>
               )}
-              <ProtectionPanel overview={overview.data!} />
-              <section>
-                <h2 className="section-title">Workloads</h2>
-                {workloads.length > 0 ? (
-                  <div className="workload-list">
-                    {workloads.map((w) => (
-                      <WorkloadCard key={w.id} workload={w} />
-                    ))}
-                  </div>
-                ) : (
-                  <Empty title="No snapshots found so far">
-                    The configured sources have not reported any snapshots. Sync a source to look again.
-                  </Empty>
-                )}
-              </section>
+              {workloads.length > 0 ? (
+                <Machines overview={overview.data!} />
+              ) : (
+                <Empty title="No snapshots found so far">
+                  The configured sources have not reported any snapshots. Sync a source to look again.
+                </Empty>
+              )}
+              <Duties overview={overview.data!} />
               <div className="overview-columns">
                 <Panel title="Recent scans" flush>
                   {activity.length > 0 ? (
@@ -225,51 +234,24 @@ export function Overview() {
                     <p className="panel-body muted">Finished scans are listed here.</p>
                   )}
                 </Panel>
-                <div className="stack-lg">
-                  <Panel title="Open findings">
-                    {openFindings === 0 ? (
-                      <p className="muted">Nothing to triage.</p>
-                    ) : (
-                      <ul className="count-list">
-                        {severities
-                          .filter((s) => summary.open_findings[s])
-                          .map((s) => (
-                            <li key={s}>
-                              <Link to={`/findings?severity=${s}`}>
-                                <SeverityBadge severity={s} />
-                              </Link>
-                              <span className="num">{formatNumber(summary.open_findings[s])}</span>
-                            </li>
-                          ))}
-                      </ul>
-                    )}
-                    {summary.sensitive_files > 0 && (
-                      <p className="help">
-                        <Link to="/findings?view=sensitive">{plural(summary.sensitive_files, 'file')} with sensitive data</Link> in the
-                        backups.
-                      </p>
-                    )}
-                  </Panel>
-                  <Panel title="Scan queue">
+                <Panel title="Open findings">
+                  {openFindings === 0 ? (
+                    <p className="muted">Nothing to triage.</p>
+                  ) : (
                     <ul className="count-list">
-                      <li>
-                        <span>Scanning now</span>
-                        <span className="num">{formatNumber(summary.scanning)}</span>
-                      </li>
-                      <li>
-                        <span>Waiting</span>
-                        <span className="num">{formatNumber(summary.pending)}</span>
-                      </li>
-                      <li>
-                        <span>Failed</span>
-                        <span className={summary.failed ? 'num text-warning' : 'num'}>{formatNumber(summary.failed)}</span>
-                      </li>
+                      {severities
+                        .filter((s) => summary.open_findings[s])
+                        .map((s) => (
+                          <li key={s}>
+                            <Link to={`/findings?severity=${s}`}>
+                              <SeverityBadge severity={s} />
+                            </Link>
+                            <span className="num">{formatNumber(summary.open_findings[s])}</span>
+                          </li>
+                        ))}
                     </ul>
-                  </Panel>
-                  <Panel title="Detection">
-                    <EngineList engines={engines} />
-                  </Panel>
-                </div>
+                  )}
+                </Panel>
               </div>
             </div>
           )

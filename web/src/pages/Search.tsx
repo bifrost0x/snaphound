@@ -25,7 +25,7 @@ function Results({ files, q }: { files: FileVersion[]; q: string }) {
           key={id}
           flush
           title={
-            <Link to={`/workloads/${id}`} className="path">
+            <Link to={`/workloads/${id}`} className="name">
               {visible(list[0]?.workload_name ?? `Workload ${id}`)}
             </Link>
           }

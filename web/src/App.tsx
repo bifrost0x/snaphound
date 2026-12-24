@@ -109,7 +109,7 @@ export function App() {
           <Route path="sources/:id" element={<SourceEdit />} />
           <Route path="rules/new" element={<RuleEditor />} />
         </Route>
-        <Route path="settings" element={<Navigate to="/settings/notifications" replace />} />
+        <Route path="settings" element={<Navigate to="/settings/account" replace />} />
         <Route path="settings/:section" element={<Settings />} />
         <Route path="*" element={<NotFound />} />
       </Route>

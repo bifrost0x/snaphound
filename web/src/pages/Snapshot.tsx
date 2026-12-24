@@ -1,3 +1,4 @@
+import type { WorkloadDetail } from '../api/types';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, errorText, query } from '../api/client';
@@ -36,6 +37,8 @@ import {
 } from '../components/ui';
 import { formatBytes, formatDuration, formatNumber, formatShare, plural } from '../lib/format';
 import { kindLabel } from '../lib/labels';
+import { Disc } from '../components/Disc';
+import { ringsOf, timezone } from '../lib/rings';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -369,6 +372,8 @@ export function SnapshotPage() {
   // this snapshot contains is derived from the presence range.
   const findings = useApi<Page<Finding>>(workloadId && scanned ? `/findings?workload=${workloadId}&limit=${FINDINGS_LIMIT}` : null);
 
+  const workload = useApi<WorkloadDetail>(workloadId ? `/workloads/${workloadId}?tz=${timezone()}` : null);
+
   if (!detail.data) {
     return (
       <>
@@ -386,6 +391,9 @@ export function SnapshotPage() {
       f.snapshot_id === sn.id ||
       (sn.seq !== null && f.first_seq !== null && f.first_seq <= sn.seq && (f.last_seq === null || f.last_seq >= sn.seq)),
   );
+
+  const rings = workload.data ? ringsOf(workload.data, workload.data.nights) : [];
+  const place = rings.findIndex((r) => r.id === sn.id);
 
   const retry = async () => {
     try {
@@ -410,10 +418,15 @@ export function SnapshotPage() {
           <>
             <Link to="/workloads">Workloads</Link>
             <IconChevronRight size={12} />
-            <Link to={`/workloads/${w.id}`} className="path">
+            <Link to={`/workloads/${w.id}`} className="name">
               {visible(w.name)}
             </Link>
           </>
+        }
+        picture={
+          place >= 0 && (
+            <Disc looks={rings.map((r) => r.look)} churn={rings.map((r) => r.churn)} seed={w.id} peel={place} className="disc-page" />
+          )
         }
         title={<DateTime value={sn.taken_at} />}
         documentTitle={`Snapshot of ${w.name}`}

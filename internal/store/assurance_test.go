@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -164,5 +165,74 @@ func TestPausesInTheScheduleAreNoOutage(t *testing.T) {
 		if _, limit := rhythm(times); limit == 0 || limit > 4*day {
 			t.Errorf("%s: an outage is noticed after %d h", name, limit/3600)
 		}
+	}
+}
+
+func TestNights(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.w.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO sources (id, name, kind, created_at) VALUES (1, 'nas', 'dir', 0)`)
+	exec(`INSERT INTO workloads (id, source_id, key, name, kind) VALUES (1, 1, 'a', 'a', 'files'), (2, 1, 'b', 'b', 'files')`)
+	today := now() / day * day
+	add := func(id, wl, at int64, state, verdict, stats string) {
+		t.Helper()
+		exec(`INSERT INTO snapshots (id, workload_id, native_id, taken_at, state, verdict, stats, discovered_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
+			id, wl, id, at, state, verdict, stats)
+	}
+	// Workload 1 has three backups on one day, the worst in the middle.
+	add(1, 1, today-90*day, StateScanned, VerdictClean, `{}`)
+	add(2, 1, today-9*day+3600, StateScanned, VerdictClean, `{"files":7,"churn":0.5}`)
+	add(3, 1, today-9*day+7200, StateScanned, VerdictInfected, `{"files":8}`)
+	add(4, 1, today-9*day+23*3600, StateScanned, VerdictSuspicious, `{}`)
+	add(5, 1, today-2*day, StatePending, VerdictUnknown, `{}`)
+	add(6, 2, today-3*day, StateScanned, VerdictClean, `{}`)
+
+	ids := func(workload int64, days int, offset time.Duration) map[int64][]int64 {
+		t.Helper()
+		nights, err := s.Nights(ctx, workload, days, offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64][]int64{}
+		for wl, list := range nights {
+			for _, n := range list {
+				out[wl] = append(out[wl], n.ID)
+			}
+		}
+		return out
+	}
+	// Days without a backup do not count, however long ago the last one was.
+	for name, c := range map[string]struct {
+		workload int64
+		days     int
+		offset   time.Duration
+		want     map[int64][]int64
+	}{
+		"all":                           {0, 10, 0, map[int64][]int64{1: {1, 3, 5}, 2: {6}}},
+		"last two days":                 {0, 2, 0, map[int64][]int64{1: {3, 5}, 2: {6}}},
+		"one workload":                  {2, 10, 0, map[int64][]int64{2: {6}}},
+		"two hours east splits the day": {1, 10, 2 * time.Hour, map[int64][]int64{1: {1, 3, 4, 5}}},
+	} {
+		if got := ids(c.workload, c.days, c.offset); !maps.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+	nights, err := s.Nights(ctx, 1, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := nights[1][1]
+	if n.Count != 3 || n.Files == nil || *n.Files != 8 || n.Churn != nil || n.TakenAt.Unix() != today-9*day+7200 {
+		t.Errorf("worst of the day: %+v", n)
 	}
 }

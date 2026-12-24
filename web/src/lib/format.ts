@@ -57,6 +57,25 @@ export function formatDate(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+const dayName = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' });
+const dayNameYear = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+const dayShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+
+/** A day in words, with the year only if it is not the current one. */
+export function formatDay(iso: string): string {
+  const d = new Date(iso);
+  return (d.getFullYear() === new Date().getFullYear() ? dayName : dayNameYear).format(d);
+}
+
+export function formatDayShort(iso: string): string {
+  return dayShort.format(new Date(iso));
+}
+
+/** Whole calendar days from one moment to a later one. */
+export function daysBetween(from: string, to: string): number {
+  return Math.max(0, calendarDays(to, new Date(from).getTime()));
+}
+
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   return `${formatDate(iso)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;

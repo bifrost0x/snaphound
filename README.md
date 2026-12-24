@@ -9,6 +9,10 @@ clean one?
 
 ![Overview](docs/screenshots/overview.png)
 
+Each workload is drawn like the rings of a tree: one ring per day with a backup, the newest at the edge, wider the
+more changed. Green is the last clean one, charred rings look encrypted, crimson ones hold malware. Go back in time
+with the slider to see which files a backup holds and how many days a restore from it would lose.
+
 ## What it does
 
 - **Finds encryption events.** Compares each snapshot with the one before it: how much changed, which files lost

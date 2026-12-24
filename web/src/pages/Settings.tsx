@@ -281,7 +281,7 @@ function ChannelCard({
         title: 'Delete this channel?',
         body: (
           <p>
-            No more notifications are sent to <strong className="path">{visible(c.name)}</strong>.
+            No more notifications are sent to <strong className="name">{visible(c.name)}</strong>.
           </p>
         ),
         action: 'Delete channel',
@@ -300,7 +300,7 @@ function ChannelCard({
     <article className="source-card">
       <div className="source-head">
         <div>
-          <h2 className="path">{visible(c.name)}</h2>
+          <h2 className="name">{visible(c.name)}</h2>
           <p className="muted">
             {kind?.name ?? c.kind}
             {target && (
@@ -611,7 +611,7 @@ function Tokens() {
         title: 'Revoke this token?',
         body: (
           <p>
-            Everything that uses <strong className="path">{visible(t.name)}</strong> loses access immediately.
+            Everything that uses <strong className="name">{visible(t.name)}</strong> loses access immediately.
           </p>
         ),
         action: 'Revoke token',
@@ -665,7 +665,7 @@ function Tokens() {
                   {list.map((t) => (
                     <tr key={t.id}>
                       <td data-label="Name">
-                        <strong className="path">{visible(t.name)}</strong>
+                        <strong className="name">{visible(t.name)}</strong>
                       </td>
                       <td data-label="Role">{t.role === 'admin' ? 'Administrator' : 'Viewer'}</td>
                       <td data-label="Last used">
@@ -871,7 +871,7 @@ function Audit() {
                           <DateTime value={e.at} />
                         </td>
                         <td data-label="Actor">
-                          <span className="path">{visible(e.actor)}</span>
+                          <span className="name">{visible(e.actor)}</span>
                         </td>
                         <td data-label="Action">
                           <span className="mono">{e.action}</span>
@@ -914,12 +914,22 @@ export function Settings() {
   const current = visible.find((s) => s.key === section);
   if (!current) return <Navigate to="/settings/notifications" replace />;
   const Section = current.component;
+  // Alerts have their own place in the main navigation.
+  if (current.key === 'notifications') {
+    return (
+      <>
+        <PageHeader title="Alerts" />
+        <Section />
+      </>
+    );
+  }
+  const tabs = visible.filter((s) => s.key !== 'notifications');
   return (
     <>
       <PageHeader title="Settings" documentTitle={`${current.label} settings`} />
       <TabNav
         label="Settings sections"
-        items={visible.map((s) => ({ key: s.key, label: s.label, to: `/settings/${s.key}` }))}
+        items={tabs.map((s) => ({ key: s.key, label: s.label, to: `/settings/${s.key}` }))}
         current={current.key}
       />
       <Section />

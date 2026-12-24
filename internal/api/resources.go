@@ -116,10 +116,17 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 	if err != nil {
 		return err
 	}
+	nights, err := s.Store.Nights(ctx, 0, nightDays, zone(r))
+	if err != nil {
+		return err
+	}
 	var alerts alertState
 	for _, c := range channels {
 		if !c.Enabled {
 			continue
+		}
+		if c.Report != "" {
+			alerts.Reports++
 		}
 		// Encryption and missing backups are reported as high.
 		if notify.Rank(c.MinSeverity) > notify.Rank("high") {
@@ -136,7 +143,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"summary": o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
-		"record": record, "alerts": alerts,
+		"record": record, "alerts": alerts, "nights": nights,
 	})
 	return nil
 }
@@ -144,12 +151,23 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 // recordDays is the period the interface sums up.
 const recordDays = 90
 
+// nightDays is the number of days with a backup that are shown at a glance.
+const nightDays = 24
+
+// zone reads the reader's distance from UTC in minutes, which decides the day a
+// backup belongs to.
+func zone(r *http.Request) time.Duration {
+	east, _ := strconv.Atoi(r.URL.Query().Get("tz"))
+	return time.Duration(max(-14*60, min(east, 14*60))) * time.Minute
+}
+
 // alertState tells whether anybody would hear about a finding.
 type alertState struct {
 	Channels int `json:"channels"` // enabled ones that take all serious alerts
 	Partial  int `json:"partial"`  // enabled ones that take only critical alerts
 	Proven   int `json:"proven"`   // whose last message was accepted
 	Failing  int `json:"failing"`
+	Reports  int `json:"reports"` // enabled ones with a regular report
 }
 
 func (s *Server) system(w http.ResponseWriter, r *http.Request, _ *principal) error {
@@ -253,11 +271,16 @@ func (s *Server) getWorkload(w http.ResponseWriter, r *http.Request, _ *principa
 	if err != nil {
 		return err
 	}
+	nights, err := s.Store.Nights(r.Context(), id, nightDays, zone(r))
+	if err != nil {
+		return err
+	}
 	s.writeJSON(w, http.StatusOK, struct {
 		store.WorkloadSummary
 		Incident *store.Incident `json:"incident"`
 		Record   store.Record    `json:"record"`
-	}{wl, incident, record})
+		Nights   []store.Night   `json:"nights"`
+	}{wl, incident, record, append([]store.Night{}, nights[id]...)})
 	return nil
 }
 

@@ -197,7 +197,7 @@ export function FindingDrawer({
               <div>
                 <dt>Workload</dt>
                 <dd>
-                  <Link to={`/workloads/${x.workload_id}`} className="path">
+                  <Link to={`/workloads/${x.workload_id}`} className="name">
                     {visible(x.workload_name)}
                   </Link>
                 </dd>
@@ -232,7 +232,7 @@ export function FindingDrawer({
                 <div>
                   <dt>Status set by</dt>
                   <dd>
-                    <span className="path">{visible(x.status_by)}</span>, <RelativeTime value={x.status_at} />
+                    <span className="name">{visible(x.status_by)}</span>, <RelativeTime value={x.status_at} />
                   </dd>
                 </div>
               )}

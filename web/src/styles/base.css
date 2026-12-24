@@ -52,11 +52,17 @@ h3 {
 
 h1 {
   font-size: var(--text-2xl);
-  letter-spacing: -0.015em;
+  font-stretch: 108%;
+  font-weight: 720;
+  letter-spacing: -0.028em;
+  line-height: 1.08;
 }
 
 h2 {
-  font-size: var(--text-lg);
+  font-size: 1.25rem;
+  font-stretch: 104%;
+  font-weight: 680;
+  letter-spacing: -0.012em;
 }
 
 h3 {
@@ -70,17 +76,14 @@ ol {
 }
 
 a {
-  color: var(--accent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  color: inherit;
+  text-decoration-color: var(--clean-fill);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
 }
 
 a:hover {
-  color: var(--accent-hover);
-}
-
-a:not(:hover) {
-  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-decoration-color: currentColor;
 }
 
 code,
@@ -120,14 +123,9 @@ main:focus {
   color: var(--suspicious);
 }
 
-.num {
-  font-family: var(--mono);
-  font-size: 0.94em;
-  font-variant-numeric: tabular-nums;
-}
-
 /* Paths, names and messages come from backups and may hold any characters. */
 .path,
+.name,
 .path-title,
 .verbatim {
   unicode-bidi: plaintext;

@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api, errorText } from '../api/client';
 import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { DrillPanel, IncidentPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
-import { TimelineStrip } from '../components/Timeline';
+import { VerdictDisc } from '../components/Disc';
+import { Stage } from '../components/Stage';
 import {
   Async,
   Button,
@@ -17,7 +18,6 @@ import {
   PageHeader,
   Pagination,
   Panel,
-  RelativeTime,
   Skeleton,
   SnapshotBadge,
   ImageScopeNote,
@@ -28,6 +28,7 @@ import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { LastClean } from './Overview';
 import { visible } from '../components/text';
+import { timezone } from '../lib/rings';
 
 export function Workloads() {
   const workloads = useApi<Workload[]>('/workloads', { poll: 15_000 });
@@ -88,7 +89,7 @@ export function Workloads() {
                     {shown.map((w) => (
                       <tr key={w.id}>
                         <td data-label="Workload">
-                          <Link to={`/workloads/${w.id}`} className="path strong-link">
+                          <Link to={`/workloads/${w.id}`} className="name strong-link">
                             {visible(w.name)}
                           </Link>
                           {w.source_name !== w.name && <span className="sub path">{visible(w.source_name)}</span>}
@@ -102,7 +103,7 @@ export function Workloads() {
                           </span>
                         </td>
                         <td data-label="Recent scans">
-                          <TimelineStrip verdicts={w.recent} />
+                          <VerdictDisc verdicts={w.recent} seed={w.id} />
                         </td>
                         <td data-label="Open findings" className="right num">
                           {w.open_findings > 0 ? <Link to={`/findings?workload=${w.id}`}>{formatNumber(w.open_findings)}</Link> : '0'}
@@ -126,45 +127,6 @@ export function Workloads() {
 }
 
 const PAGE = 100;
-
-function CleanCallout({ workload: w, onRestore }: { workload: Workload; onRestore: () => void }) {
-  if (!w.last_clean_id || !w.last_clean_at) {
-    const waiting = w.latest_id === null;
-    return (
-      <section className="callout">
-        <div>
-          <h2>Last clean snapshot</h2>
-          <p className="callout-value">{waiting ? 'Not known yet' : 'None found'}</p>
-          <p className="muted">
-            {waiting
-              ? 'No snapshot has been scanned so far.'
-              : 'Every scanned snapshot has an open finding or could not be read completely. Older snapshots outside the backfill window have not been checked.'}
-          </p>
-        </div>
-      </section>
-    );
-  }
-  const newest = w.last_clean_id === w.latest_id;
-  return (
-    <section className="callout">
-      <div>
-        <h2>Last clean snapshot</h2>
-        <p className="callout-value">
-          <Link to={`/snapshots/${w.last_clean_id}`}>
-            <DateTime value={w.last_clean_at} />
-          </Link>
-        </p>
-        <p className="muted">
-          <RelativeTime value={w.last_clean_at} />
-          {newest ? ', the newest scanned snapshot' : '. Newer scanned snapshots have open findings or could not be read completely.'}
-        </p>
-      </div>
-      <Button variant="primary" onClick={onRestore}>
-        Show restore command
-      </Button>
-    </section>
-  );
-}
 
 function SnapshotRow({
   snapshot: sn,
@@ -241,12 +203,11 @@ function SnapshotRow({
 
 export function WorkloadPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
   const [offset, setOffset] = useState(0);
   const [restoreOpen, setRestoreOpen] = useState(false);
-  const workload = useApi<WorkloadDetail>(`/workloads/${id}`, { poll: 12_000 });
+  const workload = useApi<WorkloadDetail>(`/workloads/${id}?tz=${timezone()}`, { poll: 12_000 });
   const base = `/workloads/${id}/snapshots?limit=${PAGE}`;
   const snapshots = useApi<Snapshot[]>(offset ? `${base}&offset=${offset}` : base, { poll: 12_000 });
 
@@ -271,16 +232,10 @@ export function WorkloadPage() {
         description={
           w && (
             <>
-              {w.kind === 'image' ? 'Disk image' : 'Files'} from source <span className="path">{visible(w.source_name)}</span>,{' '}
+              {w.kind === 'image' ? 'Disk image' : 'Files'} from source <span className="name">{visible(w.source_name)}</span>,{' '}
               {plural(w.snapshots, 'snapshot')}
               {w.pending > 0 && `, ${formatNumber(w.pending)} waiting for a scan`}
             </>
-          )
-        }
-        actions={
-          w &&
-          w.open_findings > 0 && (
-            <Button onClick={() => navigate(`/findings?workload=${w.id}`)}>{plural(w.open_findings, 'open finding')}</Button>
           )
         }
       />
@@ -288,6 +243,7 @@ export function WorkloadPage() {
         <Async state={workload} skeleton={<Skeleton rows={1} tall />}>
           {(wl) => (
             <div className="stack">
+              <Stage workload={wl} nights={wl.nights} />
               {wl.unscanned && (
                 <Notice tone="warning" title="The newest snapshot has no verdict">
                   <p>
@@ -299,7 +255,6 @@ export function WorkloadPage() {
                 </Notice>
               )}
               <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
-              {!wl.incident && <CleanCallout workload={wl} onRestore={() => setRestoreOpen(true)} />}
               {wl.kind === 'image' && <ImageScopeNote />}
               <div className="panel-pair">
                 <DrillPanel workload={wl} onChanged={workload.reload} />

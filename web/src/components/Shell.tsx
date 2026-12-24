@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { errorText } from '../api/client';
+import type { Overview } from '../api/types';
+import { formatNumber, plural } from '../lib/format';
+import { severities } from '../lib/labels';
 import { useSession, useSessionStatus } from '../lib/session';
+import { useApi } from '../lib/useApi';
 import { useFeedback } from './Dialog';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
+  IconBell,
   IconClose,
   IconFindings,
   IconHunt,
@@ -19,21 +24,17 @@ import {
   IconWorkloads,
 } from './icons';
 
-const navigation = [
-  [
-    { to: '/', label: 'Overview', icon: IconOverview },
-    { to: '/workloads', label: 'Workloads', icon: IconWorkloads, also: '/snapshots' },
-    { to: '/findings', label: 'Findings', icon: IconFindings },
-  ],
-  [
-    { to: '/hunts', label: 'Hunts', icon: IconHunt },
-    { to: '/search', label: 'Search', icon: IconSearch },
-  ],
-  [
-    { to: '/sources', label: 'Sources', icon: IconSources },
-    { to: '/rules', label: 'Rules', icon: IconRules },
-    { to: '/settings', label: 'Settings', icon: IconSettings },
-  ],
+type Count = (o: Overview) => number;
+
+const navigation: { to: string; label: string; icon: typeof IconOverview; also?: string; count?: Count }[] = [
+  { to: '/', label: 'Overview', icon: IconOverview },
+  { to: '/workloads', label: 'Workloads', icon: IconWorkloads, also: '/snapshots', count: (o) => o.summary.workloads },
+  { to: '/findings', label: 'Findings', icon: IconFindings, count: (o) => severities.reduce((n, s) => n + (o.summary.open_findings[s] ?? 0), 0) },
+  { to: '/hunts', label: 'Hunts', icon: IconHunt },
+  { to: '/sources', label: 'Sources', icon: IconSources, count: (o) => o.summary.sources },
+  { to: '/rules', label: 'Rules', icon: IconRules },
+  { to: '/settings/notifications', label: 'Alerts', icon: IconBell },
+  { to: '/settings/account', label: 'Settings', icon: IconSettings, also: '/settings' },
 ];
 
 export function Wordmark() {
@@ -47,7 +48,7 @@ export function Wordmark() {
   );
 }
 
-function Navigation() {
+function Navigation({ overview }: { overview: Overview | null | undefined }) {
   const { pathname } = useLocation();
   const { user } = useSession();
   const { signOut } = useSessionStatus();
@@ -67,24 +68,24 @@ function Navigation() {
   return (
     <>
       <nav className="nav" aria-label="Main">
-        {navigation.map((group, i) => (
-          <ul key={i}>
-            {group.map(({ to, label, icon: Icon, ...item }) => (
+        <ul>
+          {navigation.map(({ to, label, icon: Icon, also, count }) => {
+            const n = overview && count ? count(overview) : 0;
+            return (
               <li key={to}>
                 <NavLink
                   to={to}
                   end={to === '/'}
-                  className={({ isActive }) =>
-                    isActive || ('also' in item && item.also && pathname.startsWith(item.also)) ? 'nav-link is-active' : 'nav-link'
-                  }
+                  className={({ isActive }) => (isActive || (also && pathname.startsWith(also) && pathname !== '/settings/notifications') ? 'nav-link is-active' : 'nav-link')}
                 >
                   <Icon />
                   {label}
+                  {n > 0 && <span className="nav-count">{formatNumber(n)}</span>}
                 </NavLink>
               </li>
-            ))}
-          </ul>
-        ))}
+            );
+          })}
+        </ul>
       </nav>
       <div className="user-menu">
         <Link to="/settings/account" className="user-id" title="Account settings">
@@ -102,8 +103,28 @@ function Navigation() {
   );
 }
 
+/** The search over all snapshots, on every page. */
+function Find({ snapshots }: { snapshots: number }) {
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  const label = snapshots > 0 ? `Find a file in ${plural(snapshots, 'snapshot')}` : 'Find a file';
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!q.trim()) return;
+    navigate(`/search?q=${encodeURIComponent(q.trim())}`);
+    setQ('');
+  };
+  return (
+    <form className="find" role="search" onSubmit={submit}>
+      <IconSearch size={18} />
+      <input type="search" aria-label={label} placeholder={label} value={q} onChange={(e) => setQ(e.target.value)} />
+    </form>
+  );
+}
+
 export function Shell() {
   const { pathname } = useLocation();
+  const overview = useApi<Overview>('/overview', { poll: 60_000 });
   const drawer = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const previous = useRef(pathname);
@@ -130,12 +151,16 @@ export function Shell() {
         <Link to="/" aria-label="Snaphound overview">
           <Wordmark />
         </Link>
+        <Link to="/search" className="icon-btn find-link" aria-label="Search" title="Search">
+          <IconSearch size={18} />
+        </Link>
       </div>
-      <div className="sidebar">
-        <Link to="/" className="sidebar-brand" aria-label="Snaphound overview">
+      <div className="masthead">
+        <Link to="/" className="masthead-brand" aria-label="Snaphound overview">
           <Wordmark />
         </Link>
-        <Navigation />
+        <Navigation overview={overview.data} />
+        <Find snapshots={overview.data?.summary.scanned ?? 0} />
       </div>
       <dialog
         ref={drawer}
@@ -152,7 +177,7 @@ export function Shell() {
               <IconClose />
             </button>
           </div>
-          <Navigation />
+          <Navigation overview={overview.data} />
         </div>
       </dialog>
       <main id="main" ref={main} tabIndex={-1}>

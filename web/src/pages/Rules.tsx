@@ -83,7 +83,7 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
       title: r.kind === 'yara' ? 'Delete these YARA rules?' : 'Delete this hash list?',
       body: (
         <p>
-          <strong className="path">{visible(r.name)}</strong> will no longer be used for scans. Findings it already raised stay.
+          <strong className="name">{visible(r.name)}</strong> will no longer be used for scans. Findings it already raised stay.
         </p>
       ),
       action: 'Delete',
@@ -116,7 +116,7 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
         {rules.map((r) => (
           <tr key={r.id}>
             <td data-label="Name">
-              <Link to={`/rules/${r.id}`} className="path strong-link">
+              <Link to={`/rules/${r.id}`} className="name strong-link">
                 {visible(r.name)}
               </Link>
               {r.note && <span className="sub path">{visible(r.note)}</span>}

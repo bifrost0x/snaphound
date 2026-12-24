@@ -301,6 +301,14 @@ export function Async<T>({ state, skeleton, children }: AsyncProps<T>) {
   );
 }
 
+/** Names the browser tab for pages that bring their own heading. */
+export function PageTitle({ children }: { children: string }) {
+  useEffect(() => {
+    document.title = `${children} – Snaphound`;
+  }, [children]);
+  return null;
+}
+
 export function PageHeader({
   title,
   documentTitle,
@@ -308,6 +316,7 @@ export function PageHeader({
   actions,
   breadcrumb,
   badge,
+  picture,
 }: {
   title: ReactNode;
   documentTitle?: string;
@@ -315,13 +324,15 @@ export function PageHeader({
   actions?: ReactNode;
   breadcrumb?: ReactNode;
   badge?: ReactNode;
+  picture?: ReactNode;
 }) {
   const name = documentTitle ?? (typeof title === 'string' ? title : '');
   useEffect(() => {
     document.title = name ? `${name} – Snaphound` : 'Snaphound';
   }, [name]);
   return (
-    <header className="page-header">
+    <header className={picture ? 'page-header has-picture' : 'page-header'}>
+      {picture}
       {breadcrumb && (
         <nav className="breadcrumb" aria-label="Breadcrumb">
           {breadcrumb}

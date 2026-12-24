@@ -86,7 +86,7 @@ export function Hunts() {
                         {formatNumber(h.matches)}
                       </td>
                       <td data-label="Started by">
-                        <span className="path">{visible(h.created_by)}</span>
+                        <span className="name">{visible(h.created_by)}</span>
                       </td>
                       <td data-label="Created">
                         <RelativeTime value={h.created_at} />
@@ -203,7 +203,7 @@ export function HuntForm() {
             {workloads.data?.map((w) => (
               <Checkbox
                 key={w.id}
-                label={<span className="path">{visible(w.name)}</span>}
+                label={<span className="name">{visible(w.name)}</span>}
                 checked={scope.includes(w.id)}
                 onChange={(on) => setScope((prev) => (on ? [...prev, w.id] : prev.filter((x) => x !== w.id)))}
               />
@@ -286,7 +286,7 @@ export function HuntDetail() {
         description={
           h && (
             <>
-              {describe(h)}. Started by <span className="path">{visible(h.created_by)}</span> <RelativeTime value={h.created_at} />.{' '}
+              {describe(h)}. Started by <span className="name">{visible(h.created_by)}</span> <RelativeTime value={h.created_at} />.{' '}
               {h.spec.raise_findings ? 'Matches raise findings.' : 'Matches are listed here only.'}
             </>
           )
@@ -349,7 +349,7 @@ export function HuntDetail() {
                             </span>
                           </td>
                           <td data-label="Workload">
-                            <Link to={`/workloads/${r.workload_id}`} className="path">
+                            <Link to={`/workloads/${r.workload_id}`} className="name">
                               {visible(r.workload_name)}
                             </Link>
                           </td>

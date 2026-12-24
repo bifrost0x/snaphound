@@ -58,6 +58,18 @@ export interface Workload {
   drill: Drill | null;
 }
 
+/** The snapshots of one day; the worst one stands for the day. */
+export interface Night {
+  id: number;
+  taken_at: string;
+  count: number;
+  state: SnapshotState;
+  verdict: Verdict;
+  churn: number | null;
+  files: number | null;
+  gone: boolean;
+}
+
 export interface DrillCase {
   name: 'in_place' | 'renamed' | 'smallest';
   files: number;
@@ -94,6 +106,8 @@ export interface Incident {
 export interface WorkloadDetail extends Workload {
   incident: Incident | null;
   record: Record90;
+  /** The last days with a snapshot, oldest first. */
+  nights: Night[];
 }
 
 /** Scan statistics. Unscanned snapshots carry an empty object. */
@@ -199,7 +213,9 @@ export interface Overview {
   workloads: Workload[];
   engines: EngineStatus;
   record: Record90;
-  alerts: { channels: number; partial: number; proven: number; failing: number };
+  alerts: { channels: number; partial: number; proven: number; failing: number; reports: number };
+  /** Per workload ID, oldest first. */
+  nights: Record<string, Night[]>;
 }
 
 export interface SystemInfo {

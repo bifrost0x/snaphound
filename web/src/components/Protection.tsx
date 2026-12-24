@@ -11,100 +11,116 @@ import { Button, DateTime, Panel, RelativeTime, Switch } from './ui';
 
 type State = 'ok' | 'warn' | 'wait';
 
-function Check({ state, title, children, to, action }: { state: State; title: string; children: ReactNode; to?: string; action?: string }) {
+function Check({ state, title, children }: { state: State; title: string; children: ReactNode }) {
   return (
-    <li className={`check check-${state}`}>
+    <li className={`proof proof-${state}`}>
       {state === 'ok' ? <IconCheck /> : state === 'warn' ? <IconWarning /> : <IconUnknown />}
       <div>
         <strong>{title}</strong>
         <p className="muted">{children}</p>
       </div>
-      {to && action && <Link to={to}>{action}</Link>}
     </li>
   );
 }
 
 const finished = (d: Drill | null) => !!d && !d.error && (d.result.cases?.length ?? 0) > 0;
 
-/** Answers whether the user would really hear about a problem. */
-export function ProtectionPanel({ overview: o }: { overview: Overview }) {
-  const { workloads, alerts, engines, record, summary } = o;
-  const watched = workloads.filter((w) => w.watch);
-  const late = watched.filter((w) => w.overdue);
-  const known = watched.filter((w) => w.every_sec > 0 && w.judged);
+function Duty({ state, title, children, to, action }: { state: State; title: string; children: ReactNode; to: string; action: string }) {
+  return (
+    <li className={`duty duty-${state}`}>
+      <h3>
+        {state === 'warn' && <IconWarning size={18} />}
+        {title}
+      </h3>
+      <p>{children}</p>
+      <Link to={to}>{action}</Link>
+    </li>
+  );
+}
+
+/** Every function with what it is doing right now and the way to it. */
+export function Duties({ overview: o }: { overview: Overview }) {
+  const isAdmin = useIsAdmin();
+  const { workloads, alerts, engines, summary } = o;
+  const total = workloads.length;
+  const late = workloads.filter((w) => w.overdue);
+  const known = workloads.filter((w) => w.watch && w.every_sec > 0 && w.judged);
   const drilled = workloads.filter((w) => finished(w.drill));
   const blind = drilled.filter((w) => !w.drill?.result.smallest);
-  const signatures = engines.clamav_available || engines.yara_rules > 0;
+  const smallest = Math.min(...drilled.map((w) => w.drill?.result.smallest || Infinity));
+  const engineNames = [engines.clamav_available && 'ClamAV', engines.yara_rules > 0 && plural(engines.yara_rules, 'YARA rule file')]
+    .filter(Boolean)
+    .join(' and ');
+  const test = blind[0] ?? drilled[0] ?? workloads[0];
+  const lateOne = late[0];
 
   return (
-    <Panel title="Would you find out?">
-      <ul className="checks">
-        {alerts.channels === 0 ? (
-          <Check state="warn" title="Nobody is notified" to="/settings/notifications" action="Set up alerts">
-            {alerts.partial > 0
+    <section className="duties" aria-labelledby="duties-title">
+      <h2 id="duties-title">What else Snaphound does</h2>
+      <ul>
+        <Duty
+          state={drilled.length === 0 ? 'wait' : blind.length > 0 ? 'wait' : 'ok'}
+          title="Attack test"
+          to={test ? `/workloads/${test.id}` : '/workloads'}
+          action={drilled.length > 0 ? 'See the test' : 'Show workloads'}
+        >
+          {drilled.length === 0
+            ? 'Compares each backup with the one before. The simulated attack runs once a workload is scanned and clean.'
+            : blind.length > 0
+              ? `${blind.length === 1 ? visible(blind[0]?.name ?? '') : plural(blind.length, 'workload')} did not raise an alarm in every simulated attack.`
+              : `A simulated attack raised an alarm on ${plural(drilled.length, 'workload')}, from ${plural(smallest, 'file')} on.`}
+        </Duty>
+        <Duty
+          state={engineNames ? 'ok' : 'warn'}
+          title="Malware rules"
+          to="/rules"
+          action={engineNames ? 'Show rules' : 'Add rules'}
+        >
+          {engineNames
+            ? `${engineNames} check new and changed files, next to your hash lists.`
+            : 'No ClamAV and no YARA rules. Only your hash lists are checked.'}
+        </Duty>
+        <Duty
+          state={summary.source_errors > 0 || late.length > 0 ? 'warn' : known.length === 0 ? 'wait' : 'ok'}
+          title="Missing backups"
+          to={summary.source_errors > 0 ? '/sources' : lateOne && late.length === 1 ? `/workloads/${lateOne.id}` : '/workloads'}
+          action={summary.source_errors > 0 ? 'Show sources' : 'Show workloads'}
+        >
+          {summary.source_errors > 0
+            ? `${plural(summary.source_errors, 'source')} did not answer. Backups may be missing there.`
+            : late.length > 0
+              ? `${late.length === 1 ? visible(lateOne?.name ?? '') : plural(late.length, 'workload')} should have had a new backup by now.`
+              : known.length === 0
+                ? 'After four backups the schedule is known and gaps are reported.'
+                : `Knows the schedule of ${known.length} of ${plural(total, 'workload')}. All of them are on time.`}
+        </Duty>
+        <Duty
+          state={alerts.channels === 0 || alerts.failing > 0 ? 'warn' : alerts.proven === 0 ? 'wait' : 'ok'}
+          title="Alerts"
+          to="/settings/notifications"
+          action={alerts.channels === 0 ? 'Set up alerts' : 'Show channels'}
+        >
+          {alerts.channels === 0
+            ? alerts.partial > 0
               ? 'The channels take only critical alerts. Encryption and missing backups are reported as high.'
-              : 'No channel is switched on. A finding shows up only here.'}
-          </Check>
-        ) : alerts.failing > 0 ? (
-          <Check state="warn" title="Alerts do not get through" to="/settings/notifications" action="Show channels">
-            {alerts.failing} of {plural(alerts.channels, 'channel')} refused the last message.
-          </Check>
-        ) : alerts.proven === 0 ? (
-          <Check state="wait" title="Alerts are not tested" to="/settings/notifications" action="Send a test">
-            {plural(alerts.channels, 'channel')} set up, but no message has been sent yet.
-          </Check>
-        ) : (
-          <Check state="ok" title="Alerts reach you">
-            {alerts.proven} of {plural(alerts.channels, 'channel')} accepted the last message.
-          </Check>
-        )}
-        {summary.source_errors > 0 ? (
-          <Check state="warn" title="Backups cannot be read" to="/sources" action="Show sources">
-            {plural(summary.source_errors, 'source')} did not answer. Whether backups are missing there is not known.
-          </Check>
-        ) : late.length > 0 ? (
-          <Check state="warn" title="Backups are missing" to={late.length === 1 ? `/workloads/${late[0]?.id}` : '/workloads'} action="Show">
-            {late.length === 1 ? visible(late[0]?.name ?? '') : plural(late.length, 'workload')} should have had a new backup by now.
-          </Check>
-        ) : known.length === 0 ? (
-          <Check state="wait" title="Backup schedule not known yet">
-            After four backups Snaphound knows how often they run and reports when one is missing.
-          </Check>
-        ) : (
-          <Check state="ok" title="Backups keep coming">
-            {known.length === workloads.length
-              ? 'Every workload got its latest backup on time.'
-              : `On time for ${known.length} of ${plural(workloads.length, 'workload')}; the rest have too few backups, are not watched or belong to a source that is off.`}
-          </Check>
-        )}
-        {drilled.length === 0 ? (
-          <Check state="wait" title="Attack test has not run yet">
-            Once a workload is scanned and clean, Snaphound simulates an attack on its index.
-          </Check>
-        ) : blind.length > 0 ? (
-          <Check state="wait" title="Some attacks would go unnoticed" to={`/workloads/${blind[0]?.id}`} action="Show">
-            {blind.length === 1 ? visible(blind[0]?.name ?? '') : plural(blind.length, 'workload')} did not raise an alarm in every simulated attack.
-          </Check>
-        ) : (
-          <Check state="ok" title="Encryption would be noticed">
-            The simulated attack raised an alarm in {drilled.length} of {plural(workloads.length, 'workload')}.
-          </Check>
-        )}
-        {signatures ? (
-          <Check state="ok" title="Known malware is looked for">
-            {[engines.clamav_available && 'ClamAV', engines.yara_rules > 0 && plural(engines.yara_rules, 'YARA rule file')]
-              .filter(Boolean)
-              .join(' and ')}{' '}
-            check every changed file.
-          </Check>
-        ) : (
-          <Check state="warn" title="No malware signatures" to="/rules" action="Add rules">
-            Neither ClamAV nor YARA rules are active. Encryption and your own hash lists are still checked.
-          </Check>
-        )}
+              : 'Nobody is notified. Connect ntfy, Gotify, Telegram, WhatsApp or e-mail.'
+            : alerts.failing > 0
+              ? `${alerts.failing} of ${plural(alerts.channels, 'channel')} refused the last message.`
+              : alerts.proven === 0
+                ? 'Set up, but no message has been sent yet.'
+                : `${alerts.proven} of ${plural(alerts.channels, 'channel')} accepted the last message.${alerts.reports > 0 ? ' A regular report is on.' : ''}`}
+        </Duty>
+        <Duty state="ok" title="Hunt" to={isAdmin ? '/hunts/new' : '/hunts'} action={isAdmin ? 'Start a hunt' : 'Show hunts'}>
+          Search every scanned snapshot for a hash, a path or, inside the files, with a YARA rule.
+        </Duty>
+        <Duty state="ok" title="Sensitive files" to="/findings?view=sensitive" action="Show files">
+          {summary.sensitive_files === 0
+            ? 'No keys, tokens, IBANs or card numbers in the newest backups.'
+            : `${plural(summary.sensitive_files, 'file')} with keys, tokens, IBANs or card numbers.`}
+        </Duty>
       </ul>
-      <RecordLine record={record} />
-    </Panel>
+      <RecordLine record={o.record} />
+    </section>
   );
 }
 

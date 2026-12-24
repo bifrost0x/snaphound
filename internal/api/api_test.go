@@ -332,6 +332,14 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 	if code := e.do("GET", "/api/v1/overview", nil, &overview); code != 200 {
 		t.Fatalf("overview: %d", code)
 	}
+	var detail struct {
+		Nights []struct {
+			ID int64 `json:"id"`
+		} `json:"nights"`
+	}
+	if code := e.do("GET", "/api/v1/workloads/1?tz=9999999", nil, &detail); code != 200 || len(detail.Nights) == 0 {
+		t.Fatalf("workload with nights: %d %+v", code, detail)
+	}
 	if code := e.do("DELETE", "/api/v1/sources/1", nil, nil); code != 204 {
 		t.Fatalf("delete source: %d", code)
 	}

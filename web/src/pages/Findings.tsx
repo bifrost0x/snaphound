@@ -202,7 +202,7 @@ export function Findings() {
                             )}
                           </td>
                           <td data-label="Workload">
-                            <Link to={`/workloads/${f.workload_id}`} className="path">
+                            <Link to={`/workloads/${f.workload_id}`} className="name">
                               {visible(f.workload_name)}
                             </Link>
                           </td>
