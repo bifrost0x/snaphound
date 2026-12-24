@@ -1,10 +1,13 @@
 import type { Night, Verdict, Workload } from '../api/types';
+import { formatDate } from './format';
 
 /** How a backup is drawn. The one to go back to stands out from the clean ones. */
 export type Look = 'clean' | 'best' | 'suspicious' | 'infected' | 'unread' | 'waiting';
 
 export interface Ring extends Night {
   look: Look;
+  /** Another ring has the same date, so that only the time tells them apart. */
+  shared: boolean;
 }
 
 /** Minutes east of UTC, which the server needs to split backups into days. */
@@ -37,13 +40,21 @@ export function ringsOf(w: Workload, nights: Night[]): Ring[] {
     });
     list.sort((a, b) => Date.parse(a.taken_at) - Date.parse(b.taken_at));
   }
-  return list.map((n) => ({ ...n, look: look(n, w.last_clean_id) }));
+  const day = (n: Night | undefined) => n && formatDate(n.taken_at);
+  return list.map((n, i) => ({
+    ...n,
+    look: look(n, w.last_clean_id),
+    shared: day(n) === day(list[i - 1]) || day(n) === day(list[i + 1]),
+  }));
 }
 
 export function looksOf(verdicts: Verdict[]): Look[] {
   const best = verdicts.lastIndexOf('clean');
   return verdicts.map((v, i) => (i === best ? 'best' : v === 'unknown' ? 'unread' : v));
 }
+
+/** The heart is older than any backup shown; it is only wood once something was read. */
+export const coreLook = (first: Look): Look => (first === 'waiting' || first === 'unread' ? first : 'clean');
 
 const FULL = 2 * Math.PI;
 

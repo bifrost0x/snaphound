@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { Verdict } from '../api/types';
 import { formatNumber } from '../lib/format';
 import { verdictLabel } from '../lib/labels';
-import { looksOf, outline, ringPath, ringRadii, type Look } from '../lib/rings';
+import { coreLook, looksOf, outline, ringPath, ringRadii, type Look } from '../lib/rings';
 
 const EDGE = 100;
 
@@ -45,7 +45,7 @@ export function Disc({
           <path key={i} className={`ring ring-${looks[i]}${i % 2 ? ' is-odd' : ''}${peel !== undefined && i > peel ? ' is-off' : ''}`} d={d} />
         ))
         .reverse()}
-      {looks.length > 0 && <path className="ring ring-clean" d={paths.core} />}
+      {looks.length > 0 && <path className={`ring ring-${coreLook(looks[0]!)}`} d={paths.core} />}
     </svg>
   );
 }

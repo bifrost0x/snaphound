@@ -71,9 +71,14 @@ export function formatDayShort(iso: string): string {
   return dayShort.format(new Date(iso));
 }
 
-/** Whole calendar days from one moment to a later one. */
-export function daysBetween(from: string, to: string): number {
-  return Math.max(0, calendarDays(to, new Date(from).getTime()));
+/** Whole calendar days since a moment. */
+export function daysSince(iso: string, now = Date.now()): number {
+  return Math.max(0, -calendarDays(iso, now));
+}
+
+export function formatTime(iso: string): string {
+  const d = new Date(iso);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export function formatDateTime(iso: string): string {

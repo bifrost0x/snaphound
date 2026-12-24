@@ -1,4 +1,3 @@
-import type { WorkloadDetail } from '../api/types';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, errorText, query } from '../api/client';
@@ -11,6 +10,7 @@ import {
   type Page,
   type Snapshot,
   type SnapshotDetail,
+  type WorkloadDetail,
 } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { FindingDrawer, RuleName, presence } from '../components/FindingDrawer';

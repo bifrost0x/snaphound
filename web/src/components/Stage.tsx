@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Night, Workload } from '../api/types';
-import { daysBetween, formatDay, formatDayShort, formatNumber, plural } from '../lib/format';
+import { daysSince, formatDay, formatDayShort, formatNumber, formatTime, plural } from '../lib/format';
 import { stateLabel, verdictLabel } from '../lib/labels';
-import { outline, radiusAt, ringPath, ringRadii, ringsOf, type Ring } from '../lib/rings';
+import { coreLook, outline, radiusAt, ringPath, ringRadii, ringsOf, type Ring } from '../lib/rings';
 import { Dialog } from './Dialog';
 import { RestoreCommand } from './RestoreCommand';
 import { visible } from './text';
@@ -19,8 +19,11 @@ const caption: Record<Ring['look'], string> = {
   suspicious: 'suspicious',
   infected: 'malware',
   unread: 'incomplete',
-  waiting: 'not scanned',
+  waiting: 'waiting',
 };
+
+/** The day of a backup, with the time if there is another ring for that day. */
+const when = (r: Ring) => (r.shared ? `${formatDay(r.taken_at)}, ${formatTime(r.taken_at)}` : formatDay(r.taken_at));
 
 /** The backups worth a date: the last clean one, the newest, and where trouble began or ended. */
 function landmarks(rings: Ring[]): number[] {
@@ -78,17 +81,17 @@ function Trunk({ rings, seed, selected, onSelect }: { rings: Ring[]; seed: numbe
           const r = rings[i]!;
           return (
             <g key={r.id} className={i > selected ? 'layer is-off' : 'layer'} onClick={() => onSelect(i)}>
-              <title>{`${formatDay(r.taken_at)}: ${caption[r.look]}`}</title>
+              <title>{`${when(r)}: ${caption[r.look]}`}</title>
               <path className={`ring ring-${r.look}${i % 2 ? ' is-odd' : ''}`} d={d.edge} />
               {d.grain && <path className={`grain grain-${r.look}`} d={d.grain} />}
             </g>
           );
         })
         .reverse()}
-      {rings.length > 0 && (
+      {first && (
         <>
-          <path className="ring ring-clean" d={drawing.core[0]} />
-          <path className="grain grain-clean" d={drawing.core.slice(1).join('')} />
+          <path className={`ring ring-${coreLook(first.look)}`} d={drawing.core[0]} />
+          <path className={`grain grain-${coreLook(first.look)}`} d={drawing.core.slice(1).join('')} />
         </>
       )}
       {drawing.marks.map(({ i, x, y, row }) => {
@@ -99,6 +102,7 @@ function Trunk({ rings, seed, selected, onSelect }: { rings: Ring[]; seed: numbe
             <circle cx={x} cy={y} r="4.500" />
             <text x="339" y={row + 5}>
               {formatDayShort(r.taken_at)}
+              {r.shared && ` ${formatTime(r.taken_at)}`}
               <tspan x="339" dy="1.35em" className={`tone-${r.look}`}>
                 {caption[r.look]}
               </tspan>
@@ -115,8 +119,9 @@ function story(w: Workload, rings: Ring[]): { tone: 'ok' | 'bad' | 'none'; title
   const name = visible(w.name);
   const scanned = rings.filter((r) => r.look !== 'waiting');
   const newest = scanned[scanned.length - 1];
-  const back = w.last_clean_at
-    ? `Go back to ${formatDay(w.last_clean_at)}. It is the last clean backup of ${name}.`
+  const best = rings.find((r) => r.look === 'best');
+  const back = best
+    ? `Go back to ${when(best)}. It is the last clean backup of ${name}.`
     : 'There is no clean one among the backups scanned so far.';
 
   if (w.latest_id === null || !newest) {
@@ -127,11 +132,11 @@ function story(w: Workload, rings: Ring[]): { tone: 'ok' | 'bad' | 'none'; title
     while (start > 0 && scanned[start - 1]!.look !== 'clean' && scanned[start - 1]!.look !== 'best') start--;
     while (start < scanned.length && !isBad(scanned[start])) start++;
     // Without an earlier backup in view the beginning is not known.
-    const since = start > 0 && scanned[start] ? ` since ${formatDay(scanned[start]!.taken_at)}` : '';
+    const since = start > 0 && scanned[start] ? ` since ${when(scanned[start]!)}` : '';
     return { tone: 'bad', title: `${w.verdict === 'infected' ? 'Malware' : 'Looks encrypted'}${since}`, text: back };
   }
   if (w.verdict === 'unknown') {
-    return { tone: 'none', title: 'Not fully read', text: `Parts of the newest backup could not be read or checked. ${w.last_clean_at ? back : ''}` };
+    return { tone: 'none', title: 'Not fully read', text: `Parts of the newest backup could not be read or checked. ${best ? back : ''}` };
   }
   const lastBad = scanned.findLastIndex(isBad);
   if (lastBad >= 0 && scanned[lastBad + 1]) {
@@ -182,7 +187,6 @@ export function Stage({
   const found = chosen === null ? -1 : rings.findIndex((r) => r.id === chosen);
   const at = found >= 0 ? found : start;
   const ring = rings[at];
-  const newest = rings[rings.length - 1];
   const { tone, title, text } = story(w, rings);
   const select = (i: number) => setChosen(rings[i]?.id ?? null);
   const clean = ring && (ring.look === 'clean' || ring.look === 'best');
@@ -202,12 +206,14 @@ export function Stage({
         )}
         <Heading className="stage-title">{title}</Heading>
         <p className="stage-lead">{text}</p>
-        {ring && newest && (
+        {ring && w.latest_id !== null && (
           <>
             <div className="button-row">
-              <Button variant="primary" disabled={!clean || ring.gone} onClick={() => setRestoring(ring)}>
-                Restore {formatDay(ring.taken_at)}
-              </Button>
+              {best >= 0 && (
+                <Button variant="primary" disabled={!clean || ring.gone} onClick={() => setRestoring(ring)}>
+                  Restore {when(ring)}
+                </Button>
+              )}
               <ButtonLink to={`/snapshots/${ring.id}`}>Open this backup</ButtonLink>
               {w.open_findings > 0 && <ButtonLink to={`/findings?workload=${w.id}`}>{plural(w.open_findings, 'finding')}</ButtonLink>}
             </div>
@@ -215,7 +221,7 @@ export function Stage({
               {rings.length > 1 && (
                 <>
                   <label htmlFor={`goback-${w.id}`}>
-                    Go back to <output htmlFor={`goback-${w.id}`}>{formatDay(ring.taken_at)}</output>
+                    Go back to <output htmlFor={`goback-${w.id}`}>{when(ring)}</output>
                   </label>
                   <input
                     id={`goback-${w.id}`}
@@ -223,7 +229,7 @@ export function Stage({
                     min={0}
                     max={rings.length - 1}
                     value={at}
-                    aria-valuetext={`${formatDay(ring.taken_at)}, ${caption[ring.look]}`}
+                    aria-valuetext={`${when(ring)}, ${caption[ring.look]}`}
                     onChange={(e) => select(Number(e.target.value))}
                   />
                 </>
@@ -241,7 +247,7 @@ export function Stage({
                 </div>
                 <div>
                   <dt>of changes missing</dt>
-                  <dd>{plural(daysBetween(ring.taken_at, newest.taken_at), 'day')}</dd>
+                  <dd>{plural(daysSince(ring.taken_at), 'day')}</dd>
                 </div>
               </dl>
               {ring.gone && <p className="text-warning">This backup is no longer in the repository and cannot be restored.</p>}
@@ -266,7 +272,7 @@ export function Stage({
         {children}
       </div>
       {restoring && (
-        <Dialog title={`Restore ${formatDay(restoring.taken_at)}`} onClose={() => setRestoring(null)}>
+        <Dialog title={`Restore ${when(restoring)}`} onClose={() => setRestoring(null)}>
           <RestoreCommand snapshotId={restoring.id} />
         </Dialog>
       )}
