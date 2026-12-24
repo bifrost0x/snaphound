@@ -6,7 +6,7 @@ import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { DrillPanel, IncidentPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
-import { VerdictDisc } from '../components/Disc';
+import { VerdictHound } from '../components/Hound';
 import { Stage } from '../components/Stage';
 import {
   Async,
@@ -28,7 +28,7 @@ import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { LastClean } from './Overview';
 import { visible } from '../components/text';
-import { timezone } from '../lib/rings';
+import { timezone } from '../lib/hound';
 
 export function Workloads() {
   const workloads = useApi<Workload[]>('/workloads', { poll: 15_000 });
@@ -103,7 +103,7 @@ export function Workloads() {
                           </span>
                         </td>
                         <td data-label="Recent scans">
-                          <VerdictDisc verdicts={w.recent} seed={w.id} />
+                          <VerdictHound verdicts={w.recent} />
                         </td>
                         <td data-label="Open findings" className="right num">
                           {w.open_findings > 0 ? <Link to={`/findings?workload=${w.id}`}>{formatNumber(w.open_findings)}</Link> : '0'}

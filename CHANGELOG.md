@@ -16,5 +16,5 @@ All notable changes to this project are documented here. The format follows
 - Alerts about missing backups, and a weekly or monthly report.
 - A weekly simulated attack per workload that shows what the detection would notice.
 - Step-by-step help on the page of a workload with a finding.
-- An overview that draws the backups of each workload as rings and shows which one to go back to.
+- An overview that draws the backups of each workload as the stripes of a hound, with a collar on the last clean one.
 - Installation with Docker Compose, as an LXC container on Proxmox VE and as a systemd service.

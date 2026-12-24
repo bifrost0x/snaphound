@@ -40,7 +40,7 @@ const navigation: { to: string; label: string; icon: typeof IconOverview; also?:
 export function Wordmark() {
   return (
     <span className="wordmark">
-      <img src="/mark.svg" alt="" width="28" height="28" />
+      <img src="/mark.svg" alt="" width="42" height="28" />
       <span translate="no">
         snap<b>hound</b>
       </span>

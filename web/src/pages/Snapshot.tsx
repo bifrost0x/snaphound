@@ -37,8 +37,8 @@ import {
 } from '../components/ui';
 import { formatBytes, formatDuration, formatNumber, formatShare, plural } from '../lib/format';
 import { kindLabel } from '../lib/labels';
-import { Disc } from '../components/Disc';
-import { ringsOf, timezone } from '../lib/rings';
+import { Hound } from '../components/Hound';
+import { stripesOf, timezone } from '../lib/hound';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -392,8 +392,8 @@ export function SnapshotPage() {
       (sn.seq !== null && f.first_seq !== null && f.first_seq <= sn.seq && (f.last_seq === null || f.last_seq >= sn.seq)),
   );
 
-  const rings = workload.data ? ringsOf(workload.data, workload.data.nights) : [];
-  const place = rings.findIndex((r) => r.id === sn.id);
+  const stripes = workload.data ? stripesOf(workload.data, workload.data.nights) : [];
+  const place = stripes.findIndex((r) => r.id === sn.id);
 
   const retry = async () => {
     try {
@@ -425,7 +425,7 @@ export function SnapshotPage() {
         }
         picture={
           place >= 0 && (
-            <Disc looks={rings.map((r) => r.look)} churn={rings.map((r) => r.churn)} seed={w.id} peel={place} className="disc-page" />
+            <Hound looks={stripes.map((r) => r.look)} churn={stripes.map((r) => r.churn)} faded={place} className="hound-page" />
           )
         }
         title={<DateTime value={sn.taken_at} />}

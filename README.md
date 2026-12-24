@@ -9,9 +9,10 @@ clean one?
 
 ![Overview](docs/screenshots/overview.png)
 
-Each workload is drawn like the rings of a tree: one ring per day with a backup, the newest at the edge, wider the
-more changed. Green is the last clean one, charred rings look encrypted, crimson ones hold malware. Go back in time
-with the slider to see which files a backup holds and how many days a restore from it would lose.
+Each workload is a hound that grows with its backups: one stripe per day with a backup, the newest at the head, wider
+the more changed. The green collar sits on the last clean one, charred stripes look encrypted, crimson ones hold
+malware. Go back in time with the slider to see how many files a backup holds and how many days a restore from it
+would lose.
 
 ## What it does
 

@@ -1,15 +1,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api, errorText } from '../api/client';
 import type { Session } from '../api/types';
-import { Disc } from '../components/Disc';
+import { Hound } from '../components/Hound';
 import { Wordmark } from '../components/Shell';
 import { Button, Notice, TextField } from '../components/ui';
-import type { Look } from '../lib/rings';
+import type { Look } from '../lib/hound';
 import { useSessionStatus } from '../lib/session';
 
 export const MIN_PASSWORD = 10;
 
-const trunk = Array.from({ length: 18 }, (_, i): Look => (i === 17 ? 'best' : 'clean'));
+const coat = Array.from({ length: 18 }, (_, i): Look => (i === 17 ? 'best' : 'clean'));
 
 function AuthPage({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
   useEffect(() => {
@@ -17,7 +17,7 @@ function AuthPage({ title, intro, children }: { title: string; intro: string; ch
   }, [title]);
   return (
     <main className="auth">
-      <Disc looks={trunk} churn={trunk.map((_, i) => ((i * 5) % 7) / 40)} seed={3} className="auth-trunk" />
+      <Hound looks={coat} churn={coat.map((_, i) => ((i * 5) % 7) / 40)} detailed className="auth-hound" />
       <div className="auth-box">
         <Wordmark />
         <h1>{title}</h1>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, Workload } from '../api/types';
 import { EngineNotice } from '../components/EngineStatus';
 import { IconPlus } from '../components/icons';
-import { Disc } from '../components/Disc';
+import { Hound } from '../components/Hound';
 import { Stage } from '../components/Stage';
 import { Duties } from '../components/Protection';
 import {
@@ -23,7 +23,7 @@ import {
 } from '../components/ui';
 import { formatNumber, plural } from '../lib/format';
 import { severities, verdictLabel } from '../lib/labels';
-import { ringsOf, timezone, type Ring } from '../lib/rings';
+import { stripesOf, timezone, type Stripe } from '../lib/hound';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -99,11 +99,11 @@ const SHOWN = 12;
 const urgency = (w: Workload) =>
   w.verdict === 'infected' ? 0 : w.verdict === 'suspicious' ? 1 : w.overdue || w.unscanned ? 2 : w.latest_id === null ? 4 : w.verdict === 'unknown' ? 3 : 5;
 
-function Tile({ workload: w, rings, active, onClick }: { workload: Workload; rings: Ring[]; active: boolean; onClick: () => void }) {
+function Tile({ workload: w, stripes, active, onClick }: { workload: Workload; stripes: Stripe[]; active: boolean; onClick: () => void }) {
   const bad = w.verdict === 'infected' || w.verdict === 'suspicious';
   return (
     <button type="button" className="tile" aria-pressed={active} onClick={onClick}>
-      <Disc looks={rings.map((r) => r.look)} churn={rings.map((r) => r.churn)} seed={w.id} />
+      <Hound looks={stripes.map((r) => r.look)} churn={stripes.map((r) => r.churn)} />
       <span className="tile-text">
         <strong>{visible(w.name)}</strong>
         <span className={bad ? 'tone-bad' : undefined}>{w.latest_id === null ? 'Not scanned yet' : verdictLabel[w.verdict]}</span>
@@ -145,7 +145,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
             <Tile
               key={w.id}
               workload={w}
-              rings={ringsOf(w, o.nights[w.id] ?? [])}
+              stripes={stripesOf(w, o.nights[w.id] ?? [])}
               active={w.id === current.id}
               onClick={() => setChosen(w.id)}
             />
