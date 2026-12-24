@@ -10,8 +10,8 @@ export interface Stripe extends Night {
   shared: boolean;
 }
 
-/** Minutes east of UTC, which the server needs to split backups into days. */
-export const timezone = () => -new Date().getTimezoneOffset();
+/** The name of the reader's time zone, which the server needs to split backups into days. */
+export const timezone = () => encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC');
 
 function look(n: Night, best: number | null): Look {
   if (n.id === best) return 'best';

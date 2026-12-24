@@ -154,11 +154,14 @@ const recordDays = 90
 // nightDays is the number of days with a backup that are shown at a glance.
 const nightDays = 24
 
-// zone reads the reader's distance from UTC in minutes, which decides the day a
-// backup belongs to.
-func zone(r *http.Request) time.Duration {
-	east, _ := strconv.Atoi(r.URL.Query().Get("tz"))
-	return time.Duration(max(-14*60, min(east, 14*60))) * time.Minute
+// zone reads the time zone of the reader, such as Europe/Berlin, which decides
+// the day a backup belongs to. Without a known one that is UTC.
+func zone(r *http.Request) *time.Location {
+	loc, err := time.LoadLocation(r.URL.Query().Get("tz"))
+	if err != nil {
+		return time.UTC
+	}
+	return loc
 }
 
 // alertState tells whether anybody would hear about a finding.

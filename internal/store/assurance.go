@@ -154,7 +154,7 @@ type Night struct {
 	Churn   *float64  `json:"churn"`
 	Files   *int64    `json:"files"`
 	Gone    bool      `json:"gone"`
-	day     int64
+	day     string
 }
 
 func (n Night) rank() int {
@@ -172,19 +172,22 @@ func (n Night) rank() int {
 }
 
 // Nights returns the last days with a snapshot, oldest first, for one workload
-// or, if workload is 0, for all. offset is the distance of the reader's time
-// zone from UTC and decides where a day ends.
-func (s *Store) Nights(ctx context.Context, workload int64, days int, offset time.Duration) (map[int64][]Night, error) {
+// or, if workload is 0, for all. zone is that of the reader and decides where a
+// day ends.
+func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time.Location) (map[int64][]Night, error) {
+	// SQLite knows only today's offset. On the other side of a clock change it
+	// can split a day in two, so it returns twice as many and the calendar
+	// decides below.
+	_, offset := time.Now().In(zone).Zone()
 	rows, err := s.r.QueryContext(ctx,
 		`WITH d AS (
-			SELECT id, (taken_at + ?1) / 86400 AS day,
-				dense_rank() OVER (PARTITION BY workload_id ORDER BY (taken_at + ?1) / 86400 DESC) AS age
+			SELECT id, dense_rank() OVER (PARTITION BY workload_id ORDER BY (taken_at + ?1) / 86400 DESC) AS age
 			FROM snapshots WHERE taken_at <= ?2 AND (?3 = 0 OR workload_id = ?3))
-		 SELECT s.workload_id, s.id, s.taken_at, d.day, s.state, s.verdict,
+		 SELECT s.workload_id, s.id, s.taken_at, s.state, s.verdict,
 			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone
 		 FROM d JOIN snapshots s ON s.id = d.id
 		 WHERE d.age <= ?4 ORDER BY s.workload_id, s.taken_at, s.id`,
-		int64(offset.Seconds()), now()+day, workload, days)
+		offset, now()+day, workload, 2*days)
 	if err != nil {
 		return nil, err
 	}
@@ -193,10 +196,11 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, offset tim
 	for rows.Next() {
 		var wl, taken int64
 		n := Night{Count: 1}
-		if err := rows.Scan(&wl, &n.ID, &taken, &n.day, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone); err != nil {
+		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone); err != nil {
 			return nil, err
 		}
 		n.TakenAt = time.Unix(taken, 0).UTC()
+		n.day = n.TakenAt.In(zone).Format(time.DateOnly)
 		list := out[wl]
 		if last := len(list) - 1; last >= 0 && list[last].day == n.day {
 			n.Count = list[last].Count + 1
@@ -208,6 +212,9 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, offset tim
 			continue
 		}
 		out[wl] = append(list, n)
+	}
+	for wl, list := range out {
+		out[wl] = list[max(0, len(list)-days):]
 	}
 	return out, rows.Err()
 }

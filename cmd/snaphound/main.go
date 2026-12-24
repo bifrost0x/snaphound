@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the host may have no time zone database
 
 	"github.com/bifrost0x/snaphound/internal/api"
 	"github.com/bifrost0x/snaphound/internal/auth"

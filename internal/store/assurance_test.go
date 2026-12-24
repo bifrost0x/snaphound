@@ -197,9 +197,9 @@ func TestNights(t *testing.T) {
 	add(5, 1, today-2*day, StatePending, VerdictUnknown, `{}`)
 	add(6, 2, today-3*day, StateScanned, VerdictClean, `{}`)
 
-	ids := func(workload int64, days int, offset time.Duration) map[int64][]int64 {
+	ids := func(workload int64, days int, zone *time.Location) map[int64][]int64 {
 		t.Helper()
-		nights, err := s.Nights(ctx, workload, days, offset)
+		nights, err := s.Nights(ctx, workload, days, zone)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,24 +215,70 @@ func TestNights(t *testing.T) {
 	for name, c := range map[string]struct {
 		workload int64
 		days     int
-		offset   time.Duration
+		zone     *time.Location
 		want     map[int64][]int64
 	}{
-		"all":                           {0, 10, 0, map[int64][]int64{1: {1, 3, 5}, 2: {6}}},
-		"last two days":                 {0, 2, 0, map[int64][]int64{1: {3, 5}, 2: {6}}},
-		"one workload":                  {2, 10, 0, map[int64][]int64{2: {6}}},
-		"two hours east splits the day": {1, 10, 2 * time.Hour, map[int64][]int64{1: {1, 3, 4, 5}}},
+		"all":                           {0, 10, time.UTC, map[int64][]int64{1: {1, 3, 5}, 2: {6}}},
+		"last two days":                 {0, 2, time.UTC, map[int64][]int64{1: {3, 5}, 2: {6}}},
+		"one workload":                  {2, 10, time.UTC, map[int64][]int64{2: {6}}},
+		"two hours east splits the day": {1, 10, time.FixedZone("", 7200), map[int64][]int64{1: {1, 3, 4, 5}}},
 	} {
-		if got := ids(c.workload, c.days, c.offset); !maps.EqualFunc(got, c.want, slices.Equal) {
+		if got := ids(c.workload, c.days, c.zone); !maps.EqualFunc(got, c.want, slices.Equal) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
-	nights, err := s.Nights(ctx, 1, 10, 0)
+	nights, err := s.Nights(ctx, 1, 10, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
 	n := nights[1][1]
 	if n.Count != 3 || n.Files == nil || *n.Files != 8 || n.Churn != nil || n.TakenAt.Unix() != today-9*day+7200 {
 		t.Errorf("worst of the day: %+v", n)
+	}
+}
+
+func TestNightsKeepTheirDayAcrossAClockChange(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.w.ExecContext(ctx, `INSERT INTO sources (id, name, kind, created_at) VALUES (1, 'nas', 'dir', 0);
+		INSERT INTO workloads (id, source_id, key, name, kind) VALUES (1, 1, 'a', 'a', 'files')`); err != nil {
+		t.Fatal(err)
+	}
+	// Two backups on each day, half an hour after it began and before it ended,
+	// once in summer and once in winter. One of the two is off by an hour with
+	// the offset of today.
+	id := 0
+	for _, month := range []time.Month{time.January, time.July} {
+		for d := 10; d < 13; d++ {
+			for _, at := range []time.Time{time.Date(2025, month, d, 0, 30, 0, 0, zone), time.Date(2025, month, d, 23, 30, 0, 0, zone)} {
+				id++
+				if _, err := s.w.ExecContext(ctx, `INSERT INTO snapshots (id, workload_id, native_id, taken_at, state, verdict, stats, discovered_at)
+					VALUES (?, 1, ?, ?, 'scanned', 'clean', '{}', 0)`, id, id, at.Unix()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for days, want := range map[int]int{10: 6, 5: 5, 2: 2} {
+		nights, err := s.Nights(ctx, 1, days, zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(nights[1]) != want {
+			t.Errorf("last %d days: got %d, want %d", days, len(nights[1]), want)
+		}
+		for _, n := range nights[1] {
+			if n.Count != 2 {
+				t.Errorf("%s has %d backups, want 2", n.TakenAt.In(zone), n.Count)
+			}
+		}
 	}
 }
