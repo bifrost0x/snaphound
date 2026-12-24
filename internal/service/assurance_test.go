@@ -172,6 +172,10 @@ func TestReportDoesNotCallAnUncheckedBackupClean(t *testing.T) {
 	if _, err := svc.Sync(ctx, src[0]); err != nil {
 		t.Fatal(err)
 	}
+	ev, err := svc.Report(ctx, time.Now().AddDate(0, 0, -7))
+	if err != nil || ev.Title != "Backup report: no findings, 1 of 1 still waiting for a scan" {
+		t.Errorf("%+v %v", ev, err)
+	}
 	sn, ok, err := svc.Store.ClaimNextScan(ctx)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
@@ -179,7 +183,7 @@ func TestReportDoesNotCallAnUncheckedBackupClean(t *testing.T) {
 	if _, err := svc.Store.FailScan(ctx, sn.ID, "unreadable", 1, 0); err != nil {
 		t.Fatal(err)
 	}
-	ev, err := svc.Report(ctx, time.Now().AddDate(0, 0, -7))
+	ev, err = svc.Report(ctx, time.Now().AddDate(0, 0, -7))
 	if err != nil || ev.Title != "Backup report: 1 of 1 need attention" {
 		t.Errorf("%+v %v", ev, err)
 	}

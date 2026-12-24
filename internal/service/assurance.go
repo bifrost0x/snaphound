@@ -219,7 +219,7 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 	if err != nil {
 		return ev, err
 	}
-	var bad, open, late, blind []string
+	var bad, open, waiting, late, blind []string
 	drilled := 0
 	troubled := map[int64]bool{}
 	engines := s.Engines.Status().Problem
@@ -238,6 +238,9 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 		if w.Unscanned != nil || w.LatestID == nil || w.Verdict == store.VerdictUnknown || stuck {
 			open = append(open, w.Name)
 			troubled[w.ID] = true
+		} else if w.Pending > 0 && w.NewestAt != nil && w.NewestAt.After(*w.LatestAt) {
+			// Its scan is on the way, but the verdict is that of an older one.
+			waiting = append(waiting, w.Name)
 		}
 		if w.Overdue {
 			late = append(late, w.Name)
@@ -259,6 +262,8 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 		ev.Title = "Backup report: no backups connected"
 	case len(troubled) == 0 && (len(down) > 0 || engines != ""):
 		ev.Title = "Backup report: new backups cannot be checked"
+	case len(troubled) == 0 && len(waiting) > 0:
+		ev.Title = fmt.Sprintf("Backup report: no findings, %d of %d still waiting for a scan", len(waiting), len(list))
 	case len(troubled) == 0:
 		ev.Title = fmt.Sprintf("Backup report: all clean (%d)", len(list))
 	default:
@@ -278,6 +283,7 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 	}
 	line("Infected or suspicious", bad)
 	line("Newest backup not checked", open)
+	line("Newest backup still waiting for its scan", waiting)
 	line("No new backup", late)
 	line("Source unreachable", slices.Sorted(maps.Values(down)))
 	if engines != "" {
