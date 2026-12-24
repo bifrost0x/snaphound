@@ -16,7 +16,7 @@ Enough encrypted files raise an alarm even when the amount of change is normal. 
 as a system upgrade, does not. Later snapshots stay suspicious for as long as the encrypted files in them amount to at
 least half of the first count. Touching, copying or encrypting them again does not change that.
 
-VM disks have no files to look at. There, an alarm needs both an unusual share of changed blocks and nearly all of
+Where VM disks are compared by block there are no files to look at. There, an alarm needs both an unusual share of changed blocks and nearly all of
 them being random data.
 
 ## Simulated attack
@@ -31,6 +31,20 @@ index changes.
 
 The result holds for an attack in one night on files like those in the snapshot. It does not cover an attacker who
 encrypts a few files per night, or one who disguises the encrypted data.
+
+## Read test
+
+Once a week, and on request, Snaphound reads up to 200 random files (256 MB) of the newest backup again and compares them
+with the hashes from the scan. A file that cannot be read, or holds something else, raises an alert. So does a test that
+fails twice in a row. This finds damaged repositories and disks. It does not start a machine or a database: whether a
+system boots from the backup, only a full restore can tell.
+
+## Downloads
+
+Administrators can download a file, a folder or all files of a scanned snapshot as a ZIP archive, from the *Restore* tab.
+Files flagged as infected or encrypted are left out. Each file is compared with the scan, and what is missing or
+different is listed in `SNAPHOUND-INCOMPLETE.txt` in the archive. Owners, permissions and links are not kept; use the
+command of the backup program for those. Every download is in the audit log.
 
 ## Missing backups
 
@@ -47,6 +61,11 @@ scanned once per rule set. No rules are included; public collections have licens
 snapshots scanned from then on. To search older ones start a hunt. While a configured engine is
 unavailable, scans wait instead of passing snapshots unchecked.
 
+The page *Rules* offers [YARA Forge Core](https://yarahq.github.io/), about 5,000 public rules. Nothing is downloaded
+until an administrator asks for it. From then on the server fetches the package from github.com once a week, and sends
+nothing but the request. A package that is damaged, too small or does not compile is refused and the old rules stay. The
+rules are protected by HTTPS only, there is no signature. Many of them have no license, so do not pass the package on.
+
 ## Incomplete snapshots
 
 A snapshot is shown as *incomplete* instead of clean when a file could not be read to the end, when an engine
@@ -56,7 +75,8 @@ scan tries those files again; the verdict of the earlier snapshot stays, because
 A scan that fails altogether is repeated after 1, 4, 16 and 64 minutes, then an alert goes out. Alerts also report
 snapshots that are skipped because of their date.
 
-An incomplete snapshot is shown in the interface but raises no alert.
+The first incomplete snapshot of a workload raises an alert. While the trouble lasts there are no more; the next one comes
+after seven complete snapshots.
 
 ## Triage
 

@@ -14,6 +14,7 @@ source adapters: pbs · restic · kopia · borg · dir
 | Package | Responsibility |
 | --- | --- |
 | `internal/source` | one read-only adapter per backup tool behind a small interface |
+| `internal/disk` | read-only parsers for the disks of virtual machines and for Proxmox archives, and the child process they run in |
 | `internal/analyze` | entropy, file types, ransomware names, sensitive data |
 | `internal/engine` | YARA and ClamAV |
 | `internal/scan` | the steps of a scan and the anomaly score |
@@ -36,7 +37,12 @@ died, that counts as a failed attempt, so that one snapshot cannot keep the serv
 later but are older than the index are skipped.
 
 **Native tools instead of format parsers.** The adapters call the original programs with argument vectors, never
-through a shell. That keeps repository formats, encryption and storage backends out of this code base.
+through a shell. That keeps repository formats, encryption and storage backends out of this code base. Proxmox Backup
+Server is the exception: its reader protocol is spoken directly, because the management API can neither hand out single
+chunks nor decrypt.
+
+**Disks are parsed, not mounted.** Mounting needs privileges and hands images written by a possibly infected guest to the
+kernel. The parsers are plain Go, fuzzed, and run in a child process that gets blocks through a pipe.
 
 **One or many reads.** Fetching single files costs a process start each, streaming costs the whole snapshot. The
 adapter estimates both and takes the cheaper one.

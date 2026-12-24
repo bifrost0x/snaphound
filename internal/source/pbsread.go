@@ -26,7 +26,6 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"golang.org/x/crypto/scrypt"
-	"golang.org/x/net/http2"
 )
 
 // pbsReader is a session of the protocol that Proxmox' own client uses for
@@ -35,7 +34,7 @@ import (
 // it is open the server does not prune the snapshot.
 type pbsReader struct {
 	conn io.Closer
-	cc   *http2.ClientConn
+	cc   *http.ClientConn
 	host string
 	key  *pbsKey
 	zstd *zstd.Decoder
@@ -76,7 +75,12 @@ func (s *pbsSource) openReader(ctx context.Context, q url.Values) (*pbsReader, e
 		resp.Body.Close()
 		return nil, errors.New("the connection to the backup server cannot be upgraded")
 	}
-	cc, err := (&http2.Transport{}).NewClientConn(streamConn{rw})
+	// From here on the connection, which is encrypted already, speaks HTTP/2.
+	tr := &http.Transport{Protocols: new(http.Protocols), DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return streamConn{rw}, nil
+	}}
+	tr.Protocols.SetUnencryptedHTTP2(true)
+	cc, err := tr.NewClientConn(ctx, "http", s.server)
 	if err != nil {
 		rw.Close()
 		return nil, err
@@ -97,7 +101,7 @@ func (r *pbsReader) Close() {
 func (r *pbsReader) get(ctx context.Context, path string, q url.Values, limit int64) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, chunkTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+r.host+"/"+path+"?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+r.host+"/"+path+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}

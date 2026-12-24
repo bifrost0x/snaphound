@@ -144,6 +144,9 @@ func tryEscape() int {
 		f.Close()
 		code |= 2
 	}
+	if landlockVersion() < 4 { // no network rules before Linux 6.7
+		return code
+	}
 	if _, err := net.DialTimeout("tcp", "127.0.0.1:9", time.Second); err == nil || strings.Contains(err.Error(), "refused") {
 		code |= 4
 	}
@@ -151,8 +154,11 @@ func tryEscape() int {
 }
 
 func TestChildIsConfined(t *testing.T) {
-	if landlockVersion() < 4 {
-		t.Skip("this system has no Landlock, or one without network rules")
+	if raceEnabled {
+		t.Skip("the race detector needs cgo, and with cgo there is no confinement")
+	}
+	if landlockVersion() == 0 {
+		t.Skip("this system has no Landlock")
 	}
 	if _, err := self(t, "try-escape").Output(context.Background(), 1000); err != nil {
 		t.Errorf("exit code %d: 1 read a file, 2 wrote one, 4 used the network", execx.ExitCode(err))

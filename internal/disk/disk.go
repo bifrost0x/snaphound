@@ -87,7 +87,7 @@ func (v *volume) bytes(off, n int64) ([]byte, error) {
 	}
 	b := make([]byte, n)
 	if m, err := v.r.ReadAt(b, off); int64(m) < n {
-		if err == nil || err == io.EOF {
+		if err == nil || errors.Is(err, io.EOF) {
 			err = errCorrupt
 		}
 		return nil, err
@@ -346,7 +346,7 @@ func (r *runReader) Read(p []byte) (int, error) {
 	if n > 0 {
 		return n, nil
 	}
-	if err == nil || err == io.EOF {
+	if err == nil || errors.Is(err, io.EOF) {
 		err = errCorrupt
 	}
 	return 0, err
@@ -365,15 +365,6 @@ func checkRuns(v *volume, bs int64, runs []run) error {
 		end = r.logical + r.count
 	}
 	return nil
-}
-
-func firstPos(bs int64, runs []run) int64 {
-	for _, r := range runs {
-		if !r.zero {
-			return r.phys * bs
-		}
-	}
-	return 0
 }
 
 // validName rejects names that cannot be a single path element.

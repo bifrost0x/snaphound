@@ -18,15 +18,20 @@ would lose.
 
 - **Finds encryption events.** Compares each snapshot with the one before it: how much changed, which files lost
   their structure and turned into random data, which were mass-renamed, whether ransom notes appeared.
-- **Finds known malware in old backups.** Scans file contents with your YARA rules, ClamAV and SHA-256 lists. A
-  hash list added today is matched against every snapshot already indexed, without reading the backups again.
+- **Looks into virtual machines.** Reads the files inside VM backups on Proxmox Backup Server without mounting them, also
+  if they were encrypted on the client.
+- **Finds known malware in old backups.** Scans file contents with YARA rules, ClamAV and SHA-256 lists. About 5,000
+  public YARA rules can be switched on with one click. A hash list added today is matched against every snapshot
+  already indexed, without reading the backups again.
 - **Hunts.** Searches all indexed snapshots for a hash, a file name or a YARA rule and shows first and last
   occurrence.
-- **Names the last clean snapshot** per workload and shows the native command to restore from it.
+- **Names the last clean snapshot** per workload, lets you download files from it and shows the native command to restore
+  all of it.
 - **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. Only the kind and
   the count are stored, never the value.
-- **Notices missing backups.** Learns how often each workload is backed up and tells you when the next one does not
-  arrive.
+- **Notices missing and incomplete backups.** Learns how often each workload is backed up and tells you when the next one
+  does not arrive, or when files in it cannot be read.
+- **Reads backups back.** Once a week it compares random files of the newest backup with what the scan saw.
 - **Tests itself.** Once a week it simulates an attack on the index of every clean workload and shows from how many
   encrypted files on an alarm is raised, and where none would be.
 - **Helps on the day.** After a finding the workload page shows where it began, which newer files a restore would
@@ -36,13 +41,13 @@ would lose.
 
 ![Help after a finding](docs/screenshots/workload.png)
 
-It never writes to a repository. It does not create, prune or restore backups.
+It never writes to a repository. It does not create or prune backups, and it does not restore whole machines.
 
 ## Supported sources
 
 | Source | Access |
 | --- | --- |
-| Proxmox Backup Server | API with a read-only token; containers, hosts and VM disks |
+| Proxmox Backup Server | API with a read-only token; containers, hosts and virtual machines |
 | restic | local, REST server, S3, B2, SFTP; Azure, Google Cloud Storage and Swift with limits, see the docs |
 | Kopia | local, S3, B2, SFTP |
 | BorgBackup 1.x | local, SSH |
@@ -62,7 +67,7 @@ docker compose exec snaphound snaphound setup-code
 Open <http://127.0.0.1:8484>, enter the setup code and create the administrator. The port is bound to the
 loopback address until you change `SNAPHOUND_BIND`.
 
-For ClamAV as a second engine set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with
+Before you add a source, open *Rules* and choose signatures for known malware. For ClamAV set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with
 `docker compose --profile clamav up -d`.
 
 On Proxmox VE, `deploy/proxmox-lxc.sh` creates an unprivileged LXC container; `deploy/install.sh` installs a
@@ -78,7 +83,8 @@ hardened systemd service on Debian 13. See [docs/install.md](docs/install.md).
 | Incomplete | nothing was found, but some files could not be read or checked |
 
 "Clean" is only as good as the rules you load: without YARA rules, ClamAV or hash lists there is no malware
-detection, only change analysis. VM disks are checked for encryption patterns only.
+detection, only change analysis. Inside virtual machines not every file system can be read; what cannot is never called
+clean.
 [docs/detection.md](docs/detection.md) explains the method and its limits.
 
 ## Documentation

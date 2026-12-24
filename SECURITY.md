@@ -22,10 +22,13 @@ unless you use HTTPS.
 | Sign-in | argon2id, limited attempts, `HttpOnly` and `SameSite` cookies, CSRF token and origin check |
 | Roles | administrator and viewer, enforced on the server; changes are written to an audit log |
 | Browser | strict content security policy, no third-party requests |
+| Disks of virtual machines | written by the guests and parsed without mounting, in a child process without credentials, with 1 GiB of memory; on kernels with Landlock it cannot open files (Linux 5.13) or TCP connections (6.7) |
+| Downloads | administrators only, logged; flagged files are left out, names in the archive are made safe to unpack |
 | Container | unprivileged user, read-only root file system, no capabilities, `no-new-privileges` |
 
 There is no telemetry and no update check. Outgoing connections go to the sources and alert channels you
-configure, and to ClamAV if enabled. The ClamAV container downloads signatures from its own project.
+configure, and to ClamAV if enabled. The ClamAV container downloads signatures from its own project. If an administrator
+switches the public YARA rules on, the service fetches them from github.com once a week.
 
 ## Known limits
 

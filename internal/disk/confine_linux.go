@@ -1,6 +1,7 @@
 package disk
 
 import (
+	"errors"
 	"syscall"
 	"unsafe"
 
@@ -13,15 +14,27 @@ func confine() error {
 	// Anonymous memory. An image that makes a parser allocate more ends the
 	// child, not the service.
 	limit := &unix.Rlimit{Cur: 1 << 30, Max: 1 << 30}
-	if err := unix.Setrlimit(unix.RLIMIT_DATA, limit); err != nil {
-		return err
+	if !raceEnabled { // the race detector alone needs more than that
+		if err := unix.Setrlimit(unix.RLIMIT_DATA, limit); err != nil {
+			return err
+		}
 	}
 	none := &unix.Rlimit{}
 	if err := unix.Setrlimit(unix.RLIMIT_CORE, none); err != nil {
 		return err
 	}
-	// The settings below belong to a thread, so every thread needs them.
-	if _, _, e := syscall.AllThreadsSyscall6(unix.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0); e != 0 {
+	// The settings below belong to a thread, so every thread needs them. Go
+	// can do that only in programs without cgo. Releases and the image are
+	// built like that; the race detector is not, and only there the child runs
+	// without them.
+	_, _, e := syscall.AllThreadsSyscall6(unix.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0)
+	if e == syscall.ENOTSUP {
+		if raceEnabled {
+			return nil
+		}
+		return errors.New("the process reading disks cannot be confined: build with CGO_ENABLED=0")
+	}
+	if e != 0 {
 		return e
 	}
 	return landlock()
@@ -44,7 +57,7 @@ func landlock() error {
 		attr.Handled_access_net = unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
 		size += unsafe.Sizeof(attr.Handled_access_net)
 	}
-	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0)
+	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0) //nolint:gosec // the call takes a pointer
 	if e != 0 {
 		return e
 	}

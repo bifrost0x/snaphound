@@ -51,8 +51,8 @@ func init() {
 			{Key: "vm_files", Label: "Virtual machines", Type: "select", Options: []string{vmFiles, vmBlocks}, Default: vmFiles,
 				Help: "Files are checked like those of any other backup. The first scan reads all used space of each machine."},
 			{Key: "key", Label: "Encryption key", Type: "textarea", Secret: true, Placeholder: "{\"kdf\": …}",
-				Help: "Only for backups encrypted on the client: the content of the key file, as printed by " +
-					"proxmox-backup-client key show or found in /etc/pve/priv/storage/<name>.enc."},
+				Help: "Only for backups encrypted on the client: the content of the key file. Proxmox VE keeps it in " +
+					"/etc/pve/priv/storage/<name>.enc, the client in ~/.config/proxmox-backup/encryption-key.json."},
 			{Key: "key_password", Label: "Password of the key", Type: "password", Secret: true,
 				Help: "Leave empty if the key file has none."},
 		},

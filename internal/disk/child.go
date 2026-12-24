@@ -146,7 +146,7 @@ func (r *Reader) run(ctx context.Context, want []Wanted, h Handler) error {
 		}
 		p := &parent{r: r, w: w, br: br, h: h, want: len(want)}
 		err := p.serve()
-		if err == io.EOF || err == io.ErrUnexpectedEOF {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return errors.New("the process reading the disk ended early")
 		}
 		return err

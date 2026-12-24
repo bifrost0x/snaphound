@@ -74,6 +74,13 @@ func (f *fixture) write(snap, name string, data []byte) {
 	if err := os.WriteFile(p, data, 0o644); err != nil {
 		f.t.Fatal(err)
 	}
+	// Without this, files of two days written within a second would count as
+	// unchanged, and results would depend on the speed of the disk.
+	if day, err := time.Parse(time.DateOnly, snap); err == nil {
+		if err := os.Chtimes(p, day, day); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 }
 
 // clone copies the previous snapshot directory to a new one.

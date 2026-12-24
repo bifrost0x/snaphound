@@ -3,6 +3,10 @@
 Use credentials that can only read. Snaphound opens repositories without locks, but a read-only credential is
 what guarantees it.
 
+The page *Sources* tells whether Snaphound's own access could delete backups. It is known for Proxmox Backup Server, from
+the rights of the token, and for local directories. For everything else it cannot be told without trying, so the page
+says that. It does not tell what other users of the storage may do.
+
 The first sync queues the newest snapshots of each workload up to the backfill you choose; older ones are listed
 as skipped. The first scan reads everything, later ones only what changed.
 
@@ -21,11 +25,32 @@ proxmox-backup-manager cert info | grep Fingerprint
 The fingerprint is required for the self-signed certificate PBS ships with.
 
 - Container and host backups are read file by file, in both archive formats.
-- VM disks are compared by block. Block contents are read only when an unusual share of them changed.
+- Virtual machines form two workloads. One compares the disks by block and reads block contents only when an unusual
+  share of them changed. The other, named `vm/100 (files)`, holds the files inside the disks; see below.
 - Host backups that hold file archives and disk images are read for the files only. Those with nothing but disk
   images form a workload of their own.
 - Hard links are listed once, under the name that holds the data.
-- Client-side encrypted backups cannot be read by the server and are skipped.
+- Client-side encrypted backups are read if the source has their key, and skipped otherwise. The key is stored
+  encrypted like the other credentials. Whoever takes over Snaphound can then read those backups; without the key
+  that is not possible. Backups encrypted with another key are skipped.
+- While Snaphound reads a virtual machine or an encrypted backup, the server does not prune that snapshot.
+
+### Files in virtual machines
+
+Read are ext2, ext3, ext4, XFS, NTFS and FAT, on partitions, whole disks and plain LVM volumes. Nothing is mounted and
+no helper machine is started. The disks come from the guests, so a separate process without credentials parses them; on
+Linux 6.7 and later it cannot open files or TCP connections either.
+
+- LUKS, BitLocker, Btrfs, ZFS, exFAT, software RAID and thin LVM volumes cannot be read. If a machine has such a volume
+  next to readable ones, its snapshots are *Incomplete*; if it has nothing else, they are skipped with the reason.
+- A file system that was in use during the backup is read as it is on disk, without replaying its journal. Files written
+  in the last seconds may be missing or damaged. The QEMU guest agent avoids that.
+- On NTFS, files that are only a pointer to their content (deduplicated, compressed with CompactOS, kept in the cloud)
+  and alternate data streams are not listed. EFS-encrypted files count as unread.
+- The first scan reads all files, which takes long for large machines. Later ones read the directory of each file system
+  and the files that changed.
+
+Sources from before this option compare blocks only. Change *Virtual machines* in the source to read the files too.
 
 ## restic
 
@@ -81,10 +106,11 @@ the fingerprints with the server's own. Unknown or changed keys are refused.
 
 | Source | Automated test |
 | --- | --- |
-| PBS | container and host archives in both formats, VM disk, encrypted backup, wrong token and fingerprint |
+| PBS | container and host archives in both formats, VM disks by block and by file (ext4), backups encrypted with a key and with a password-protected key, wrong token and fingerprint |
 | restic | local, REST server with a private CA, S3 gateway, SFTP |
 | Kopia | local, S3 gateway, SFTP |
 | Borg | local, SSH |
 | Directories | local |
 
-Not tested: B2, Azure, Google Cloud Storage, Swift, PBS namespaces against a real server.
+The other file systems are tested with images made by the systems' own tools (`hack/diskimages.sh`), not with backups of real
+machines. Not tested: B2, Azure, Google Cloud Storage, Swift, PBS namespaces against a real server.

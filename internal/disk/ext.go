@@ -1,6 +1,7 @@
 package disk
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -324,7 +325,7 @@ func (fs *ext) walk(fn func(File) error) error {
 
 // errOr turns a short read into damage and keeps every other error.
 func errOr(err error) error {
-	if err == io.EOF || err == io.ErrUnexpectedEOF {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return errCorrupt
 	}
 	return err

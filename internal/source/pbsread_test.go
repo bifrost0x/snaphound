@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,7 +22,6 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"golang.org/x/crypto/scrypt"
-	"golang.org/x/net/http2"
 
 	"github.com/bifrost0x/snaphound/internal/disk"
 	"github.com/bifrost0x/snaphound/internal/execx"
@@ -118,6 +118,20 @@ func TestParseKey(t *testing.T) {
 	}
 }
 
+// oneConn is a listener that hands out a single connection.
+type oneConn struct{ conn net.Conn }
+
+func (l *oneConn) Accept() (net.Conn, error) {
+	if l.conn == nil {
+		return nil, net.ErrClosed
+	}
+	c := l.conn
+	l.conn = nil
+	return c, nil
+}
+func (l *oneConn) Close() error   { return nil }
+func (l *oneConn) Addr() net.Addr { return &net.TCPAddr{} }
+
 // fakeReader is a backup server with one encrypted virtual machine.
 func fakeReader(t *testing.T, disks map[string][]byte, key *pbsKey) *httptest.Server {
 	const size = 1 << 20
@@ -164,7 +178,11 @@ func fakeReader(t *testing.T, disks map[string][]byte, key *pbsKey) *httptest.Se
 			return
 		}
 		io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: "+pbsReaderProtocol+"\r\n\r\n")
-		(&http2.Server{}).ServeConn(conn, &http2.ServeConnOpts{Handler: inner})
+		h2 := &http.Server{Handler: inner, Protocols: new(http.Protocols)}
+		h2.Protocols.SetUnencryptedHTTP2(true)
+		// The wrapper hides that TLS is in use, or the server would insist on
+		// having negotiated HTTP/2 there.
+		_ = h2.Serve(&oneConn{conn: struct{ net.Conn }{conn}})
 	}))
 	t.Cleanup(srv.Close)
 	return srv
