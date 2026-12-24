@@ -1,0 +1,366 @@
+export type Role = 'admin' | 'viewer';
+export type Verdict = 'clean' | 'suspicious' | 'infected' | 'unknown';
+export type SnapshotState = 'pending' | 'scanning' | 'scanned' | 'failed' | 'skipped';
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+export type FindingKind = 'malware' | 'ioc' | 'anomaly' | 'indicator' | 'sensitive';
+export type FindingStatus = 'open' | 'acknowledged' | 'false_positive';
+export type HuntState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+
+export interface User {
+  id: number;
+  username: string;
+  role: Role;
+  disabled: boolean;
+  created_at: string;
+}
+
+export interface Session {
+  user: User;
+  csrf: string;
+  version: string;
+}
+
+export interface SetupState {
+  needed: boolean;
+  version: string;
+}
+
+export interface Workload {
+  id: number;
+  source_id: number;
+  key: string;
+  name: string;
+  kind: 'files' | 'image';
+  head_seq: number;
+  source_name: string;
+  source_kind: string;
+  snapshots: number;
+  pending: number;
+  failed: number;
+  verdict: Verdict;
+  /** The newest snapshot, if it has no verdict because its scan failed or was skipped. */
+  unscanned: { id: number; taken_at: string; state: SnapshotState; error: string } | null;
+  latest_id: number | null;
+  latest_at: string | null;
+  last_clean_id: number | null;
+  last_clean_at: string | null;
+  open_findings: number;
+  recent: Verdict[];
+}
+
+/** Scan statistics. Unscanned snapshots carry an empty object. */
+export interface Stats {
+  files?: number;
+  prev_files?: number;
+  added?: number;
+  modified?: number;
+  renamed?: number;
+  removed?: number;
+  bytes_changed?: number;
+  encrypted?: number;
+  analysed?: number;
+  not_analysed?: number;
+  /** Changed files that were too large for YARA or ClamAV. */
+  unchecked?: number;
+  unread?: number;
+  high_entropy?: number;
+  churn?: number;
+  baseline_churn?: number;
+  churn_deviation?: number;
+  baseline_size?: number;
+  appended_ext?: string;
+  appended_count?: number;
+  ransom_notes?: number;
+  ransom_exts?: number;
+  reasons?: string[] | null;
+  duration_ms?: number;
+  first?: boolean;
+}
+
+export interface Snapshot {
+  id: number;
+  workload_id: number;
+  native_id: string;
+  /** What the source calls the snapshot. */
+  name: string;
+  label: string;
+  taken_at: string;
+  size: number;
+  seq: number | null;
+  state: SnapshotState;
+  verdict: Verdict;
+  score: number;
+  stats: Stats;
+  attempts: number;
+  error: string;
+  gone: boolean;
+  discovered_at: string;
+  scanned_at: string | null;
+}
+
+export interface SnapshotDetail {
+  snapshot: Snapshot;
+  workload: Workload;
+  previous_id?: number;
+  next_id?: number;
+}
+
+export interface OverviewSummary {
+  sources: number;
+  source_errors: number;
+  workloads: number;
+  verdicts: Partial<Record<Verdict, number>>;
+  snapshots: number;
+  scanned: number;
+  pending: number;
+  scanning: number;
+  failed: number;
+  open_findings: Partial<Record<Severity, number>>;
+  files_indexed: number;
+  last_scan_at: string | null;
+  sensitive_files: number;
+}
+
+export interface Activity {
+  snapshot_id: number;
+  workload_id: number;
+  workload_name: string;
+  taken_at: string;
+  scanned_at: string | null;
+  state: SnapshotState;
+  verdict: Verdict;
+  score: number;
+  stats: Stats;
+  error: string;
+}
+
+export interface EngineStatus {
+  yara_available: boolean;
+  yara_version: string;
+  yara_rules: number;
+  clamav_address: string;
+  clamav_available: boolean;
+  clamav_version: string;
+  /** Set when a configured engine cannot be used; scans wait until it can. */
+  problem: string;
+}
+
+export interface Overview {
+  summary: OverviewSummary;
+  activity: Activity[];
+  workloads: Workload[];
+  engines: EngineStatus;
+}
+
+export interface SystemInfo {
+  version: string;
+  engines: EngineStatus;
+  tools: Record<string, boolean>;
+  uptime_sec: number;
+}
+
+export interface FileVersion {
+  id: number;
+  workload_id: number;
+  workload_name?: string;
+  path: string;
+  size: number;
+  mtime: string | null;
+  sha256: string;
+  entropy: number;
+  high_frac: number;
+  type: string;
+  flags: number;
+  first_seq: number;
+  last_seq: number | null;
+  first_seen?: string;
+  last_seen?: string;
+  change?: 'added' | 'modified' | 'removed';
+}
+
+export const FLAG_ANALYSED = 1;
+export const FLAG_ENCRYPTED = 2;
+export const FLAG_SKIPPED = 4;
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+export interface Finding {
+  id: number;
+  workload_id: number;
+  workload_name: string;
+  snapshot_id: number;
+  snapshot_time: string;
+  kind: FindingKind;
+  severity: Severity;
+  engine: string;
+  rule: string;
+  path: string;
+  sha256: string;
+  detail: unknown;
+  status: FindingStatus;
+  status_by: string;
+  status_at: string | null;
+  created_at: string;
+  first_seq: number | null;
+  last_seq: number | null;
+}
+
+export interface FieldSpec {
+  key: string;
+  label: string;
+  type: 'text' | 'password' | 'textarea' | 'select' | 'bool';
+  secret: boolean;
+  required: boolean;
+  help?: string;
+  placeholder?: string;
+  options?: string[];
+  default?: string;
+}
+
+export interface SourceKind {
+  id: string;
+  name: string;
+  description: string;
+  tools: string[] | null;
+  fields: FieldSpec[];
+  available: boolean;
+  note?: string;
+}
+
+export interface Source {
+  id: number;
+  name: string;
+  kind: string;
+  config: Record<string, string>;
+  secret_set: string[];
+  interval_sec: number;
+  backfill: number;
+  enabled: boolean;
+  created_at: string;
+  last_sync_at: string | null;
+  last_error: string;
+}
+
+export interface SourceInput {
+  id?: number;
+  name: string;
+  kind: string;
+  values: Record<string, string>;
+  interval_sec: number;
+  backfill: number;
+  enabled: boolean;
+}
+
+export type TestResult = { ok: true } | { ok: false; error: string };
+export type SyncResult = { ok: true; new: number; gone: number } | { ok: false; error: string };
+
+export type RuleKind = 'yara' | 'hashes';
+
+export interface RuleItem {
+  id: number;
+  kind: RuleKind;
+  name: string;
+  enabled: boolean;
+  note: string;
+  created_at: string;
+  updated_at: string;
+  entries: number;
+  bytes: number;
+}
+
+export interface Rule extends Omit<RuleItem, 'bytes'> {
+  body: string;
+}
+
+export interface RuleInput {
+  kind: RuleKind;
+  name: string;
+  body: string;
+  enabled: boolean;
+  note: string;
+}
+
+export interface HuntSpec {
+  hashes: string[] | null;
+  paths: string[] | null;
+  yara: string;
+  workload_ids: number[] | null;
+  raise_findings: boolean;
+}
+
+export interface Hunt {
+  id: number;
+  name: string;
+  spec: HuntSpec;
+  state: HuntState;
+  progress: number;
+  total: number;
+  error: string;
+  created_by: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  matches: number;
+}
+
+export interface HuntResult {
+  workload_id: number;
+  workload_name: string;
+  path: string;
+  sha256: string;
+  size: number;
+  indicator: string;
+  first_seq: number;
+  last_seq: number | null;
+  first_seen: string;
+  last_seen: string | null;
+  snapshots: number;
+}
+
+export interface ChannelKind {
+  id: string;
+  name: string;
+  fields: FieldSpec[];
+}
+
+export interface Channel {
+  id: number;
+  name: string;
+  kind: string;
+  config: Record<string, string>;
+  secret_set: string[];
+  min_severity: Severity;
+  enabled: boolean;
+  last_error: string;
+  created_at: string;
+}
+
+export interface ChannelInput {
+  name: string;
+  kind: string;
+  values: Record<string, string>;
+  min_severity: Severity;
+  enabled: boolean;
+}
+
+export interface APIToken {
+  id: number;
+  name: string;
+  role: Role;
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string;
+  ip: string;
+}

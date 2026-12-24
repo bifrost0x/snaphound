@@ -1,0 +1,517 @@
+// Package engine runs content through the signature engines: YARA rules via
+// the yara command line tool and ClamAV via a clamd socket. Both are
+// optional; Snaphound's own analysis works without them.
+package engine
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bifrost0x/snaphound/internal/execx"
+)
+
+// Match is one signature hit.
+type Match struct {
+	Engine string `json:"engine"`
+	Rule   string `json:"rule"`
+}
+
+// Set is an immutable combination of engines and rules. A new Set is built
+// whenever rules change; its ID keys the per-content verdict cache.
+type Set struct {
+	ID        string
+	yaraRules string // path of the combined rules file, empty when unused
+	clamAddr  string
+	dir       string
+}
+
+// Status describes engine availability for the UI.
+type Status struct {
+	YaraAvailable bool   `json:"yara_available"`
+	YaraVersion   string `json:"yara_version"`
+	YaraRules     int    `json:"yara_rules"`
+	ClamAddr      string `json:"clamav_address"`
+	ClamAvailable bool   `json:"clamav_available"`
+	ClamVersion   string `json:"clamav_version"`
+	// Problem says why a configured engine cannot be used. Scans wait until
+	// it is resolved: without the engine they would call snapshots clean
+	// that nobody checked.
+	Problem string `json:"problem"`
+}
+
+// Manager builds Sets and answers status queries.
+type Manager struct {
+	runDir   string
+	clamAddr string
+
+	mu  sync.Mutex
+	cur *Set
+	st  Status
+}
+
+// NewManager creates a Manager. clamAddr is "host:port", a unix socket path,
+// or empty to disable ClamAV.
+func NewManager(runDir, clamAddr string) *Manager {
+	return &Manager{runDir: runDir, clamAddr: clamAddr, st: Status{Problem: "The signature engines have not been loaded yet."}}
+}
+
+// The tokens of a rule in which the word include has no meaning, and the word
+// itself. Alternatives are tried from left to right at each position.
+var ruleTokens = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|//[^\n]*|(?s:/\*.*?\*/)|/(?:[^/\\\n]|\\.)+/|[$#@!]?\w+`)
+
+func hasInclude(body string) bool {
+	for _, tok := range ruleTokens.FindAllString(body, -1) {
+		// YARA reads 1include as a number and the word.
+		if tok == "include" || tok[0] >= '0' && tok[0] <= '9' && strings.HasSuffix(tok, "include") {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckRule rejects rule text that Snaphound does not accept regardless of
+// whether it compiles.
+func CheckRule(body string) error {
+	if hasInclude(body) {
+		return errors.New("include directives are not allowed in rules")
+	}
+	if len(body) > 4<<20 {
+		return errors.New("rule text is larger than 4 MiB")
+	}
+	return nil
+}
+
+// Build compiles the given YARA rule bodies into a new Set and makes it
+// current. With no rules and no ClamAV the Set is empty and scanning is a
+// no-op.
+func (m *Manager) Build(ctx context.Context, yaraRules []string) (set *Set, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer func() {
+		if err != nil {
+			m.st.Problem = "The enabled YARA rules could not be loaded."
+		}
+	}()
+
+	st := Status{ClamAddr: m.clamAddr, YaraRules: len(yaraRules)}
+	h := sha256.New()
+
+	if execx.Available("yara") {
+		st.YaraAvailable = true
+		if out, err := (execx.Cmd{Name: "yara", Args: []string{"--version"}}).Output(ctx, 4096); err == nil {
+			st.YaraVersion = strings.TrimSpace(string(out))
+		}
+	}
+	set = &Set{dir: m.runDir}
+	if len(yaraRules) > 0 && !st.YaraAvailable {
+		st.Problem = "YARA rules are enabled, but YARA is not installed."
+	}
+	if len(yaraRules) > 0 && st.YaraAvailable {
+		var body bytes.Buffer
+		for _, r := range yaraRules {
+			if err := CheckRule(r); err != nil {
+				return nil, err
+			}
+			body.WriteString(r)
+			body.WriteString("\n")
+		}
+		sum := sha256.Sum256(body.Bytes())
+		dir := filepath.Join(m.runDir, "rules")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("prepare rules directory: %w", err)
+		}
+		file := filepath.Join(dir, hex.EncodeToString(sum[:8])+".yar")
+		// A running scan may be reading the current file; leave it alone
+		// when the rules are the same.
+		if m.cur == nil || m.cur.yaraRules != file {
+			err := os.WriteFile(file, body.Bytes(), 0o600)
+			if err == nil {
+				err = compileCheck(ctx, file, dir)
+			}
+			if err != nil {
+				os.Remove(file)
+				return nil, err
+			}
+		}
+		set.yaraRules = file
+		h.Write([]byte("yara:" + st.YaraVersion + ":"))
+		h.Write(sum[:])
+	}
+	if m.clamAddr != "" {
+		v, err := clamVersion(ctx, m.clamAddr)
+		if err == nil {
+			st.ClamAvailable, st.ClamVersion = true, v
+			set.clamAddr = m.clamAddr
+			h.Write([]byte("clam:" + v))
+		} else {
+			st.Problem = "ClamAV is configured but does not answer."
+		}
+	}
+	if set.yaraRules != "" || set.clamAddr != "" {
+		set.ID = hex.EncodeToString(h.Sum(nil)[:16])
+	}
+	m.cur, m.st = set, st
+	return set, nil
+}
+
+// Validate reports whether the rule bodies compile together.
+func (m *Manager) Validate(ctx context.Context, yaraRules []string) error {
+	if !execx.Available("yara") {
+		for _, r := range yaraRules {
+			if err := CheckRule(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	dir, err := os.MkdirTemp(m.runDir, "validate-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	var body bytes.Buffer
+	for _, r := range yaraRules {
+		if err := CheckRule(r); err != nil {
+			return err
+		}
+		body.WriteString(r)
+		body.WriteString("\n")
+	}
+	file := filepath.Join(dir, "rules.yar")
+	if err := os.WriteFile(file, body.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return compileCheck(ctx, file, dir)
+}
+
+func compileCheck(ctx context.Context, rules, dir string) error {
+	probe := filepath.Join(dir, ".probe")
+	if err := os.WriteFile(probe, nil, 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(probe)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	_, err := (execx.Cmd{Name: "yara", Args: []string{"-w", rules, probe}}).Output(ctx, 1<<20)
+	var xe *execx.Error
+	if errors.As(err, &xe) {
+		msg := strings.ReplaceAll(strings.TrimSpace(xe.Stderr), rules, "rules")
+		return fmt.Errorf("rules do not compile: %s", msg)
+	}
+	return err
+}
+
+// ErrNotReady means that a configured engine cannot be used right now.
+var ErrNotReady = errors.New("signature engines are not ready")
+
+// Ready returns the active Set, or ErrNotReady while a configured engine is
+// missing from it.
+func (m *Manager) Ready() (*Set, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.st.Problem != "" {
+		return nil, fmt.Errorf("%w: %s", ErrNotReady, m.st.Problem)
+	}
+	return m.cur, nil
+}
+
+// Fail records that the rules could not even be determined.
+func (m *Manager) Fail(problem string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.st.Problem = problem
+}
+
+// Status returns engine availability as of the last Build.
+func (m *Manager) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.st
+}
+
+// ClamChanged reports whether ClamAV came up, went away or loaded other
+// signatures since the last Build.
+func (m *Manager) ClamChanged(ctx context.Context) bool {
+	if m.clamAddr == "" {
+		return false
+	}
+	v, err := clamVersion(ctx, m.clamAddr)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return (err == nil) != m.st.ClamAvailable || v != m.st.ClamVersion
+}
+
+// Active reports whether the Set has any engine to run.
+func (s *Set) Active() bool { return s != nil && s.ID != "" }
+
+// Result is the outcome of ScanDir, keyed by file name. A file in none of
+// the maps was scanned by every engine and is clean.
+type Result struct {
+	Matches map[string][]Match
+	// Failed files were not fully scanned by some engine.
+	Failed map[string]bool
+	// Refused files exceed the size ClamAV accepts.
+	Refused map[string]bool
+}
+
+// Time limits of one yara run, for a whole directory and for a single file.
+var (
+	yaraDirLimit  = 10 * time.Minute
+	yaraFileLimit = time.Minute
+)
+
+// ScanDir runs all engines over the regular files directly inside dir.
+func (s *Set) ScanDir(ctx context.Context, dir string) (Result, error) {
+	out := Result{Matches: map[string][]Match{}, Failed: map[string]bool{}, Refused: map[string]bool{}}
+	if !s.Active() {
+		return out, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			names = append(names, e.Name())
+		}
+	}
+	if s.yaraRules != "" {
+		if err := s.yara(ctx, dir, names, out); err != nil {
+			return out, err
+		}
+	}
+	if s.clamAddr != "" {
+		for _, name := range names {
+			sig, err := clamScanFile(ctx, s.clamAddr, filepath.Join(dir, name))
+			switch {
+			case errors.Is(err, errClamSize):
+				out.Refused[name] = true
+			case errors.Is(err, errClamFile):
+				out.Failed[name] = true
+			case err != nil:
+				return out, fmt.Errorf("clamav scan: %w", err)
+			case sig != "":
+				out.Matches[name] = append(out.Matches[name], Match{Engine: "clamav", Rule: sig})
+			}
+		}
+	}
+	return out, nil
+}
+
+// yara scans the whole directory in one run. When that run was not complete
+// it goes through the files one by one to find out which ones are to blame.
+func (s *Set) yara(ctx context.Context, dir string, names []string, out Result) error {
+	matches, complete, err := s.yaraRun(ctx, dir, yaraDirLimit)
+	if err != nil {
+		return fmt.Errorf("yara scan: %w", err)
+	}
+	if !complete {
+		matches = map[string][]Match{}
+		for _, name := range names {
+			m, complete, err := s.yaraRun(ctx, filepath.Join(dir, name), yaraFileLimit)
+			if err != nil {
+				return fmt.Errorf("yara scan: %w", err)
+			}
+			if !complete {
+				out.Failed[name] = true
+			}
+			for n, hits := range m {
+				matches[n] = append(matches[n], hits...)
+			}
+		}
+	}
+	for name, hits := range matches {
+		out.Matches[name] = append(out.Matches[name], hits...)
+	}
+	return nil
+}
+
+// yaraRun runs yara over a file or directory. In a directory run yara exits
+// with 0 even if files failed, and once its time is up it leaves out the
+// remaining files without a word. Anything on stderr and any run that
+// reached the limit is therefore incomplete.
+func (s *Set) yaraRun(ctx context.Context, target string, limit time.Duration) (map[string][]Match, bool, error) {
+	runCtx, cancel := context.WithTimeout(ctx, limit+time.Minute)
+	defer cancel()
+	start := time.Now()
+	res, stderr, err := (execx.Cmd{Name: "yara",
+		Args: []string{"-w", "-N", "-p", "2", "-a", strconv.Itoa(int(limit.Seconds())), s.yaraRules, target}}).
+		OutputAndStderr(runCtx, 64<<20)
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	var exit *execx.Error
+	if errors.As(err, &exit) || errors.Is(err, context.DeadlineExceeded) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	out := map[string][]Match{}
+	sc := bufio.NewScanner(bytes.NewReader(res))
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		rule, file, ok := strings.Cut(sc.Text(), " ")
+		if !ok {
+			continue
+		}
+		name := filepath.Base(strings.TrimSpace(file))
+		out[name] = append(out[name], Match{Engine: "yara", Rule: rule})
+	}
+	if err := sc.Err(); err != nil {
+		return nil, false, err
+	}
+	// yara counts whole seconds.
+	return out, stderr == "" && time.Since(start) < limit-time.Second, nil
+}
+
+func clamDial(ctx context.Context, addr string) (net.Conn, error) {
+	network := "tcp"
+	if strings.HasPrefix(addr, "/") {
+		network = "unix"
+	}
+	d := net.Dialer{Timeout: 10 * time.Second}
+	return d.DialContext(ctx, network, addr)
+}
+
+func clamVersion(ctx context.Context, addr string) (string, error) {
+	// Runs during startup, where a host that does not resolve must not
+	// hold up the web interface.
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	c, err := clamDial(ctx, addr)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(15 * time.Second))
+	if _, err := c.Write([]byte("zVERSION\x00")); err != nil {
+		return "", err
+	}
+	line, err := bufio.NewReader(io.LimitReader(c, 4096)).ReadString(0)
+	if err != nil && line == "" {
+		return "", err
+	}
+	return strings.TrimRight(line, "\x00\n"), nil
+}
+
+var (
+	errClamSize = errors.New("larger than the stream limit of clamd")
+	errClamFile = errors.New("clamd could not scan the file")
+)
+
+// clamScanFile streams a file to clamd and returns the signature name, or ""
+// when the file is clean.
+func clamScanFile(ctx context.Context, addr, file string) (string, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	c, err := clamDial(ctx, addr)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Minute))
+
+	if _, err := c.Write([]byte("zINSTREAM\x00")); err != nil {
+		return "", err
+	}
+	buf := make([]byte, 64<<10)
+	var size [4]byte
+	writeFailed := false
+	for {
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			binary.BigEndian.PutUint32(size[:], uint32(n))
+			if _, err := c.Write(size[:]); err != nil {
+				writeFailed = true
+				break
+			}
+			if _, err := c.Write(buf[:n]); err != nil {
+				writeFailed = true
+				break
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return "", rerr
+		}
+	}
+	if !writeFailed {
+		if _, err := c.Write([]byte{0, 0, 0, 0}); err != nil {
+			writeFailed = true
+		}
+	}
+	// clamd closes the stream early when its size limit is hit, but still
+	// sends a reply; read it either way.
+	reply, err := bufio.NewReader(io.LimitReader(c, 4096)).ReadString(0)
+	if err != nil && reply == "" {
+		return "", fmt.Errorf("clamd closed the connection: %w", err)
+	}
+	reply = strings.TrimRight(reply, "\x00\n")
+	switch {
+	case strings.HasSuffix(reply, " FOUND"):
+		sig := strings.TrimSuffix(reply, " FOUND")
+		if i := strings.Index(sig, ": "); i >= 0 {
+			sig = sig[i+2:]
+		}
+		return sig, nil
+	case strings.Contains(reply, "size limit exceeded"):
+		return "", errClamSize
+	case !writeFailed && strings.HasSuffix(reply, ": OK"):
+		return "", nil
+	case strings.HasSuffix(reply, " ERROR"):
+		return "", fmt.Errorf("%w: %s", errClamFile, reply)
+	}
+	return "", fmt.Errorf("unexpected clamd reply: %q", reply)
+}
+
+// Adhoc compiles a single YARA rule text into a Set that is independent of
+// the current one. It is used by hunts. The returned function removes the
+// compiled rule file.
+func (m *Manager) Adhoc(ctx context.Context, rule string) (*Set, func(), error) {
+	if !execx.Available("yara") {
+		return nil, nil, errors.New("the yara program is not installed; content hunts are unavailable")
+	}
+	if err := CheckRule(rule); err != nil {
+		return nil, nil, err
+	}
+	dir, err := os.MkdirTemp(m.runDir, "hunt-rules-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { os.RemoveAll(dir) }
+	file := filepath.Join(dir, "hunt.yar")
+	if err := os.WriteFile(file, []byte(rule), 0o600); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	if err := compileCheck(ctx, file, dir); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	sum := sha256.Sum256([]byte(rule))
+	return &Set{ID: "hunt-" + hex.EncodeToString(sum[:8]), yaraRules: file, dir: m.runDir}, cleanup, nil
+}

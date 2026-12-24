@@ -1,0 +1,191 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+}
+
+html {
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 100%;
+  line-height: 1.5;
+  accent-color: var(--accent);
+  scrollbar-color: var(--border-strong) transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-size: var(--text-md);
+  min-height: 100dvh;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+textarea {
+  caret-color: var(--accent);
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: var(--text-2xl);
+  letter-spacing: -0.015em;
+}
+
+h2 {
+  font-size: var(--text-lg);
+}
+
+h3 {
+  font-size: var(--text-md);
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+a:not(:hover) {
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.94em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+main:focus {
+  outline: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.text-warning {
+  color: var(--suspicious);
+}
+
+.num {
+  font-family: var(--mono);
+  font-size: 0.94em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Paths, names and messages come from backups and may hold any characters. */
+.path,
+.path-title,
+.verbatim {
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+}
+
+.path {
+  font-family: var(--mono);
+  font-size: 0.94em;
+}
+
+h2 .path,
+h3 .path,
+h2.path {
+  font-family: var(--sans);
+  font-size: inherit;
+}
+
+/* The mono face ships in two weights; anything bolder would be synthesised. */
+.mono strong,
+.num strong,
+strong.num,
+strong.path {
+  font-weight: 500;
+}
+
+.codepoint {
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--suspicious-tint);
+  color: var(--suspicious);
+  font-size: 0.88em;
+}
+
+.prose {
+  max-width: 70ch;
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.stack-lg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  align-content: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

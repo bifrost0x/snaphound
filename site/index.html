@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snaphound – know which backup is clean</title>
+<meta name="description" content="Self-hosted software that inspects Proxmox Backup Server, restic, Kopia and Borg backups for ransomware encryption and malware, and names the last clean snapshot.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="Snaphound">
+<meta property="og:description" content="Know which backup is clean.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="img/share.png">
+<meta name="theme-color" content="#0e1116">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a href="#main" class="brand"><img src="img/logo.svg" alt="Snaphound" width="168" height="42"></a>
+  <nav aria-label="Main">
+    <a href="#detection">Detection</a>
+    <a href="#sources">Sources</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/bifrost0x/snaphound">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero wrap">
+  <div class="hero-text">
+    <h1>Know which backup is clean.</h1>
+    <p class="lead">Your backup job also ran the night the ransomware did. Snaphound reads your Proxmox, restic, Kopia and Borg
+    backups and names the last snapshot from before.</p>
+    <p class="actions"><a class="button" href="#install">Install Snaphound</a> <a class="quiet" href="https://github.com/bifrost0x/snaphound">Read the source</a></p>
+  </div>
+  <img class="shot" src="img/overview.png" width="1440" height="900" alt="Snaphound overview: three servers with their verdict, the last clean snapshot and a strip of recent scans. One server is marked suspicious.">
+</section>
+
+<section id="detection" class="wrap split">
+  <div>
+    <h2>It sees the night everything changed</h2>
+    <p>Snaphound compares each snapshot with the one before. Files that had a structure yesterday and are random data today, a new
+    extension on everything, ransom notes in every folder: together they mark an encryption event.</p>
+    <p>A system upgrade changes many files too. It does not turn them into noise, so it raises no alarm.</p>
+  </div>
+  <img class="shot" src="img/snapshot.png" width="1440" height="900" loading="lazy" alt="Snapshot page listing why it is suspicious: 99.6 percent of files changed, 210 files became random data, 223 were renamed to .lockbit.">
+</section>
+
+<section class="wrap split flip">
+  <div>
+    <h2>It looks for malware in old backups</h2>
+    <p>Load YARA rules, connect ClamAV or paste a list of SHA-256 hashes. A hash published today is checked against every snapshot
+    already indexed, without reading the backups again.</p>
+    <p>A hunt shows when a file first appeared, when it was last seen, and in which backup.</p>
+  </div>
+  <img class="shot" src="img/infected.png" width="1440" height="900" loading="lazy" alt="Snapshot page of a workstation: a file in the downloads folder matches a hash list.">
+</section>
+
+<section id="sources" class="wrap">
+  <h2>Works with the backups you have</h2>
+  <dl class="sources">
+    <div><dt>Proxmox Backup Server</dt><dd>Containers and hosts file by file, VM disks block by block. Needs one read-only API token.</dd></div>
+    <div><dt>restic</dt><dd>Local, REST server, S3, B2 and SFTP.</dd></div>
+    <div><dt>Kopia</dt><dd>Local, S3, B2 and SFTP.</dd></div>
+    <div><dt>BorgBackup</dt><dd>Borg 1.x, local and over SSH.</dd></div>
+    <div><dt>Snapshot directories</dt><dd>rsnapshot, rsync, ZFS, Btrfs and Snapper.</dd></div>
+    <div><dt>Never writes</dt><dd>Repositories are opened read-only. The test suite compares their checksums before and after.</dd></div>
+  </dl>
+</section>
+
+<section id="install" class="wrap split">
+  <div>
+    <h2>One container on your own hardware</h2>
+    <p>Docker Compose, an unprivileged LXC container on Proxmox VE, or a systemd service on Debian. No account, no telemetry, no
+    cloud. Apache-2.0.</p>
+    <p>A clean verdict means nothing was found. Without signature rules there is no malware detection, and VM disks are checked for
+    encryption only. <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/detection.md">Read what it cannot see.</a></p>
+  </div>
+  <pre tabindex="0"><code>git clone https://github.com/bifrost0x/snaphound
+cd snaphound
+cp .env.example .env
+docker compose up -d --build
+docker compose exec snaphound snaphound setup-code</code></pre>
+</section>
+</main>
+
+<footer class="wrap">
+  <img src="img/mark.svg" alt="" width="32" height="32">
+  <p>Snaphound is open source under Apache-2.0. Product names belong to their owners; no affiliation.</p>
+  <p><a href="https://github.com/bifrost0x/snaphound/blob/main/SECURITY.md">Security</a> <a href="https://github.com/bifrost0x/snaphound/tree/main/docs">Documentation</a></p>
+</footer>
+</body>
+</html>

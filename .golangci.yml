@@ -1,0 +1,78 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        # Running the backup tools with arguments from the configuration is
+        # what the program does. They are passed as a vector, never to a shell.
+        - G204
+        # Unhandled errors are errcheck's business.
+        - G104
+        # Lengths of short local buffers; sizes from an index are checked
+        # after the conversion.
+        - G115
+        # The concatenated parts are constants and placeholders; values are
+        # always bound.
+        - G202
+        # Paths of the key file and of spooled files come from the operator
+        # and from the program itself.
+        - G304
+    staticcheck:
+      checks:
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # The web interface shows these errors as they are.
+        - -ST1005
+        # The character class in shellQuote reads better as it is.
+        - -QF1001
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, errcheck, gosec, noctx]
+      # The answer to the client carries the error.
+      - path: internal/api/
+        linters: [nilerr]
+      # Secure follows the configured address; HttpOnly and SameSite are set.
+      - path: internal/api/accounts\.go
+        text: G124
+      # ServeFileFS reads from the embedded file system only.
+      - path: internal/api/server\.go
+        text: G703
+      # The nonce was filled from crypto/rand a few lines earlier.
+      - path: internal/secret/secret\.go
+        text: G407
+      # Rows inside a loop or a transaction are closed before the next
+      # statement, not at the end of the function.
+      - text: Close should use defer
+        linters: [sqlclosecheck]
+      - path: hack/
+        linters: [errcheck, gosec]
+
+formatters:
+  enable:
+    - gofmt

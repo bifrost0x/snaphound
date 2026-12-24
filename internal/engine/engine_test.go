@@ -1,0 +1,253 @@
+package engine
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bifrost0x/snaphound/internal/execx"
+)
+
+// fakeClamd speaks the two commands Snaphound uses and flags content that
+// contains "bad".
+func fakeClamd(t *testing.T, version *atomic.Value) string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				cmd, _ := r.ReadString(0)
+				if cmd == "zVERSION\x00" {
+					_, _ = io.WriteString(c, version.Load().(string)+"\x00")
+					return
+				}
+				var data []byte
+				for {
+					var n uint32
+					if binary.Read(r, binary.BigEndian, &n) != nil || n == 0 {
+						break
+					}
+					part := make([]byte, n)
+					if _, err := io.ReadFull(r, part); err != nil {
+						return
+					}
+					data = append(data, part...)
+				}
+				reply := "stream: OK\x00"
+				if strings.Contains(string(data), "bad") {
+					reply = "stream: Test.Sig FOUND\x00"
+				}
+				_, _ = io.WriteString(c, reply)
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestClamAVIsPickedUpAndSignatureUpdatesChangeTheSet(t *testing.T) {
+	ctx := context.Background()
+	var version atomic.Value
+	version.Store("ClamAV 1/1")
+	m := NewManager(t.TempDir(), fakeClamd(t, &version))
+	first, err := m.Build(ctx, nil)
+	if err != nil || !first.Active() || m.Status().Problem != "" {
+		t.Fatalf("%+v %v %+v", first, err, m.Status())
+	}
+	if m.ClamChanged(ctx) {
+		t.Error("reported a change without one")
+	}
+	version.Store("ClamAV 1/2")
+	if !m.ClamChanged(ctx) {
+		t.Fatal("new signatures went unnoticed")
+	}
+	second, _ := m.Build(ctx, nil)
+	if first.ID == second.ID {
+		t.Error("cached verdicts would survive a signature update")
+	}
+
+	dir := t.TempDir()
+	for name, body := range map[string]string{"0": "fine", "1": strings.Repeat("x", 200_000) + "bad"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits, err := second.ScanDir(ctx, dir)
+	if err != nil || len(hits.Matches) != 1 || hits.Matches["1"][0] != (Match{Engine: "clamav", Rule: "Test.Sig"}) {
+		t.Errorf("hits %v, %v", hits, err)
+	}
+}
+
+func TestMissingClamAVIsAProblem(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	m := NewManager(t.TempDir(), addr)
+	if _, err := m.Build(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if m.Status().Problem == "" {
+		t.Error("scans would run without the configured engine")
+	}
+}
+
+func TestIncludeIsRefused(t *testing.T) {
+	if CheckRule("rule a { condition: true }\n  include \"/etc/passwd\"") == nil {
+		t.Error("include accepted")
+	}
+}
+
+// replyWith answers every stream with the given bytes and hangs up.
+func replyWith(t *testing.T, reply string) string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				_, _ = r.ReadString(0)
+				for {
+					var n uint32
+					if binary.Read(r, binary.BigEndian, &n) != nil || n == 0 {
+						break
+					}
+					_, _ = io.CopyN(io.Discard, r, int64(n))
+				}
+				_, _ = io.WriteString(c, reply)
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestAnAnswerThatIsNotOKIsNotClean(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scan := func(reply string) (Result, error) {
+		return (&Set{ID: "s", clamAddr: replyWith(t, reply)}).ScanDir(context.Background(), dir)
+	}
+	if _, err := scan(""); err == nil {
+		t.Error("a dropped connection passed as clean")
+	}
+	if _, err := scan("gibberish\x00"); err == nil {
+		t.Error("an unknown reply passed as clean")
+	}
+	if r, err := scan("INSTREAM size limit exceeded. ERROR\x00"); err != nil || !r.Refused["f"] {
+		t.Errorf("size limit: %+v %v", r, err)
+	}
+	if r, err := scan("stream: Can't allocate memory ERROR\x00"); err != nil || !r.Failed["f"] {
+		t.Errorf("scan error: %+v %v", r, err)
+	}
+	if r, err := scan("stream: OK\x00"); err != nil || len(r.Failed)+len(r.Refused)+len(r.Matches) != 0 {
+		t.Errorf("clean: %+v %v", r, err)
+	}
+}
+
+func TestNotReadyUntilTheRulesAreLoaded(t *testing.T) {
+	m := NewManager(t.TempDir(), "")
+	if _, err := m.Ready(); err == nil {
+		t.Error("ready before the first build")
+	}
+	if _, err := m.Build(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Ready(); err != nil {
+		t.Error(err)
+	}
+	if _, err := m.Build(context.Background(), []string{"include \"x\""}); err == nil && m.Status().Problem == "" {
+		t.Error("ready with rules that were refused")
+	}
+}
+
+// One slow file must not hide the files after it: yara exits with 0 and does
+// not mention what it left out.
+func TestYaraTimeoutIsNotClean(t *testing.T) {
+	if !execx.Available("yara") {
+		t.Skip("yara is not installed")
+	}
+	yaraDirLimit, yaraFileLimit = 2*time.Second, 2*time.Second
+	defer func() { yaraDirLimit, yaraFileLimit = 10*time.Minute, time.Minute }()
+	m := NewManager(t.TempDir(), "")
+	set, err := m.Build(context.Background(), []string{
+		`rule slow { condition: uint8(0) == 0x53 and for all i in (0..400000000) : ( uint8(i % 1000) != 300 ) }
+		 rule bad { strings: $b = "EVILMARK" condition: $b }`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for i := range 12 {
+		body := "clean"
+		switch i % 3 {
+		case 0:
+			body = "S" + strings.Repeat("x", 2000)
+		case 1:
+			body = "EVILMARK"
+		}
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%02d", i)), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := set.ScanDir(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 12 {
+		n := fmt.Sprintf("f%02d", i)
+		if r.Failed[n] != (i%3 == 0) || (len(r.Matches[n]) == 1) != (i%3 == 1) {
+			t.Errorf("%s: failed %v, matches %v", n, r.Failed[n], r.Matches[n])
+		}
+	}
+}
+
+func TestIncludesAreFoundWhereverTheyStand(t *testing.T) {
+	for _, body := range []string{
+		`include "/etc/passwd"`, `/**/ include "/etc/passwd"`, `include"/etc/passwd"`,
+		`rule a { condition: 1include "/etc/passwd"`, `rule a { condition: 0x1include "x"`, `rule a { condition: 1KBinclude "x"`,
+		`rule a { condition: true } include "/etc/passwd"`,
+		"rule a { strings: $a = \"x\\\"\" condition: $a }\ninclude \"x\"",
+		"rule a { strings: $a = /a\\/b/ condition: $a } include \"x\"",
+	} {
+		if CheckRule(body) == nil {
+			t.Errorf("accepted: %s", body)
+		}
+	}
+	for _, body := range []string{
+		`rule a { strings: $a = "<?php include " condition: $a }`,
+		`rule a { strings: $include = /include "x"/ condition: #include > 1 }`,
+		"// include \"x\"\nrule a { /* include \"y\" */ condition: true }",
+	} {
+		if err := CheckRule(body); err != nil {
+			t.Errorf("refused: %s", body)
+		}
+	}
+}

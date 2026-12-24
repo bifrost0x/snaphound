@@ -1,0 +1,571 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/bifrost0x/snaphound/internal/scan"
+	"github.com/bifrost0x/snaphound/internal/secret"
+	"github.com/bifrost0x/snaphound/internal/service"
+	"github.com/bifrost0x/snaphound/internal/store"
+)
+
+type env struct {
+	t      *testing.T
+	url    string
+	client *http.Client
+	csrf   string
+	token  string
+	root   string
+	st     *store.Store
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	st, err := store.Open(ctx, filepath.Join(dir, "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	root := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := service.New(st, secret.NewForTest(), service.Config{
+		DataDir: filepath.Join(dir, "data"), RunDir: filepath.Join(dir, "run"), AllowedRoots: []string{root},
+		ScanWorkers: 1, ScanTimeout: time.Minute,
+		Scan: scan.Options{MaxFileSize: 1 << 30, EngineMaxSize: 1 << 20, Sensitive: true},
+	}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	static := fstest.MapFS{
+		"index.html":    {Data: []byte("<!doctype html><title>shell</title>")},
+		"assets/app.js": {Data: []byte("console.log(1)")},
+	}
+	ts := httptest.NewServer(New(st, svc, log, Options{Version: "test", Static: static, SetupCode: "ABCD-EFGH-2345"}))
+	t.Cleanup(func() {
+		ts.Close()
+		cancel()
+		svc.Wait()
+		st.Close()
+	})
+	jar, _ := cookiejar.New(nil)
+	return &env{t: t, url: ts.URL, client: &http.Client{Jar: jar}, root: root, st: st}
+}
+
+// do sends a request and decodes the JSON answer into out when given.
+func (e *env) do(method, path string, body, out any) int {
+	e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		rd = bytes.NewReader(raw)
+	}
+	req, _ := http.NewRequest(method, e.url+path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if e.token != "" {
+		req.Header.Set("Authorization", "Bearer "+e.token)
+	} else if e.csrf != "" {
+		req.Header.Set("X-CSRF-Token", e.csrf)
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			e.t.Fatalf("%s %s: decode %q: %v", method, path, raw, err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func (e *env) setup() {
+	e.t.Helper()
+	var sess struct{ CSRF string }
+	if code := e.do("POST", "/api/v1/setup", map[string]string{"username": "admin", "password": "correct horse 1", "code": "abcd efgh 2345"}, &sess); code != 200 {
+		e.t.Fatalf("setup: %d", code)
+	}
+	e.csrf = sess.CSRF
+}
+
+func TestSetupWorksOnceAndRequiresStrongPassword(t *testing.T) {
+	e := newEnv(t)
+	var state struct{ Needed bool }
+	e.do("GET", "/api/v1/setup", nil, &state)
+	if !state.Needed {
+		t.Fatal("fresh instance does not ask for setup")
+	}
+	if code := e.do("GET", "/api/v1/overview", nil, nil); code != 401 {
+		t.Fatalf("unauthenticated overview: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/setup", map[string]string{"username": "eve", "password": "another long one"}, nil); code != 403 {
+		t.Fatalf("setup without the code: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/setup", map[string]string{"username": "eve", "password": "another long one", "code": "ABCD-EFGH-2346"}, nil); code != 403 {
+		t.Fatalf("setup with a wrong code: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/setup", map[string]string{"username": "admin", "password": "short", "code": "ABCD-EFGH-2345"}, nil); code != 400 {
+		t.Fatalf("weak password: %d", code)
+	}
+	e.setup()
+	if code := e.do("POST", "/api/v1/setup", map[string]string{"username": "eve", "password": "another long one"}, nil); code != 409 {
+		t.Fatalf("second setup: %d", code)
+	}
+	e.do("GET", "/api/v1/setup", nil, &state)
+	if state.Needed {
+		t.Fatal("setup still offered")
+	}
+}
+
+func TestCSRFAndOriginAreEnforced(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	body := map[string]any{"name": "t", "role": "viewer"}
+
+	good := e.csrf
+	e.csrf = ""
+	if code := e.do("POST", "/api/v1/tokens", body, nil); code != 403 {
+		t.Fatalf("missing token: %d", code)
+	}
+	e.csrf = "wrong"
+	if code := e.do("POST", "/api/v1/tokens", body, nil); code != 403 {
+		t.Fatalf("wrong token: %d", code)
+	}
+	e.csrf = good
+
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", e.url+"/api/v1/tokens", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", good)
+	req.Header.Set("Origin", "https://evil.example")
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("cross-origin request: %d", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest("POST", e.url+"/api/v1/login", strings.NewReader(`{"username":"admin","password":"x"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://evil.example")
+	resp, _ = e.client.Do(req)
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("cross-origin login: %d", resp.StatusCode)
+	}
+
+	if code := e.do("POST", "/api/v1/tokens", body, nil); code != 201 {
+		t.Fatalf("valid request: %d", code)
+	}
+}
+
+func TestRolesAndTokens(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	var created struct{ Token string }
+	if code := e.do("POST", "/api/v1/tokens", map[string]any{"name": "grafana", "role": "viewer"}, &created); code != 201 {
+		t.Fatalf("create token: %d", code)
+	}
+	if !strings.HasPrefix(created.Token, "shd_") {
+		t.Fatalf("token: %q", created.Token)
+	}
+	var listed []map[string]any
+	e.do("GET", "/api/v1/tokens", nil, &listed)
+	if raw, _ := json.Marshal(listed); strings.Contains(string(raw), created.Token) {
+		t.Fatal("token list reveals the token")
+	}
+
+	viewer := &env{t: t, url: e.url, client: &http.Client{}, token: created.Token}
+	if code := viewer.do("GET", "/api/v1/overview", nil, nil); code != 200 {
+		t.Fatalf("viewer read: %d", code)
+	}
+	if code := viewer.do("GET", "/api/v1/users", nil, nil); code != 403 {
+		t.Fatalf("viewer lists users: %d", code)
+	}
+	if code := viewer.do("POST", "/api/v1/sources", map[string]any{"name": "x", "kind": "dir"}, nil); code != 403 {
+		t.Fatalf("viewer creates source: %d", code)
+	}
+	viewer.token = "shd_notavalidtoken"
+	if code := viewer.do("GET", "/api/v1/overview", nil, nil); code != 401 {
+		t.Fatalf("bad token: %d", code)
+	}
+
+	// The last administrator cannot be demoted or disabled.
+	if code := e.do("PUT", "/api/v1/users/1", map[string]any{"role": "viewer"}, nil); code != 409 {
+		t.Fatalf("demote last admin: %d", code)
+	}
+}
+
+func TestLoginThrottlingAndLogout(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	if code := e.do("POST", "/api/v1/logout", nil, nil); code != 204 {
+		t.Fatalf("logout: %d", code)
+	}
+	if code := e.do("GET", "/api/v1/session", nil, nil); code != 401 {
+		t.Fatalf("session after logout: %d", code)
+	}
+	for i := 0; i < 10; i++ {
+		if code := e.do("POST", "/api/v1/login", map[string]string{"username": "admin", "password": "nope nope nope"}, nil); code != 401 {
+			t.Fatalf("attempt %d: %d", i, code)
+		}
+	}
+	if code := e.do("POST", "/api/v1/login", map[string]string{"username": "admin", "password": "correct horse 1"}, nil); code != 429 {
+		t.Fatalf("login after ten failures: %d", code)
+	}
+}
+
+func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+
+	// A hostile file name must travel through the API as plain data.
+	hostile := `<img src=x onerror=alert(1)>.txt`
+	for _, day := range []string{"daily-2026-11-01", "daily-2026-11-02"} {
+		dir := filepath.Join(e.root, "nas", day, "docs")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(dir, "a.txt"), []byte(strings.Repeat("hello world\n", 50)), 0o644)
+		if err := os.WriteFile(filepath.Join(dir, hostile), []byte("x"), 0o644); err != nil {
+			hostile = "" // the host file system refuses the name
+		}
+	}
+
+	outside := map[string]any{"name": "escape", "kind": "dir", "enabled": true,
+		"values": map[string]string{"path": filepath.Dir(e.root)}}
+	var probe struct {
+		OK    bool
+		Error string
+	}
+	e.do("POST", "/api/v1/sources/test", outside, &probe)
+	if probe.OK {
+		t.Fatal("a path outside the allowed roots was accepted")
+	}
+
+	in := map[string]any{"name": "nas", "kind": "dir", "enabled": true, "interval_sec": 3600,
+		"values": map[string]string{"path": filepath.Join(e.root, "nas")}}
+	var src struct{ ID int64 }
+	if code := e.do("POST", "/api/v1/sources", in, &src); code != 201 {
+		t.Fatalf("create source: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/sources", in, nil); code != 409 {
+		t.Fatalf("duplicate source name: %d", code)
+	}
+	var sync struct {
+		OK  bool
+		New int
+	}
+	if code := e.do("POST", "/api/v1/sources/1/sync", nil, &sync); code != 200 || !sync.OK || sync.New != 2 {
+		t.Fatalf("sync: %d %+v", code, sync)
+	}
+
+	deadline := time.Now().Add(30 * time.Second)
+	var wl []struct {
+		ID      int64
+		Verdict string
+		Pending int
+		Recent  []string
+	}
+	for {
+		e.do("GET", "/api/v1/workloads", nil, &wl)
+		if len(wl) == 1 && wl[0].Pending == 0 && len(wl[0].Recent) == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scans did not finish: %+v", wl)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if wl[0].Verdict != "clean" {
+		t.Fatalf("verdict: %s", wl[0].Verdict)
+	}
+
+	if hostile != "" {
+		req, _ := http.NewRequest("GET", e.url+"/api/v1/search?q=onerror", nil)
+		resp, err := e.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+			t.Fatalf("content type %q", ct)
+		}
+		if strings.Contains(string(raw), "<img") {
+			t.Fatalf("file name is not escaped in JSON: %s", raw)
+		}
+		var files []struct{ Path string }
+		json.Unmarshal(raw, &files)
+		if len(files) == 0 || !strings.HasSuffix(files[0].Path, hostile) {
+			t.Fatalf("hostile name not found intact: %s", raw)
+		}
+	}
+
+	var overview map[string]any
+	if code := e.do("GET", "/api/v1/overview", nil, &overview); code != 200 {
+		t.Fatalf("overview: %d", code)
+	}
+	if code := e.do("DELETE", "/api/v1/sources/1", nil, nil); code != 204 {
+		t.Fatalf("delete source: %d", code)
+	}
+	e.do("GET", "/api/v1/workloads", nil, &wl)
+	if len(wl) != 0 {
+		t.Fatalf("workloads survive their source: %+v", wl)
+	}
+}
+
+func TestChannelSecretsNeverLeaveTheServer(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Snaphound-Signature") == "" {
+			w.WriteHeader(400)
+		}
+	}))
+	defer hook.Close()
+	in := map[string]any{"name": "ops", "kind": "webhook", "enabled": true,
+		"values": map[string]string{"url": hook.URL, "secret": "s3cr3t-signing-value"}}
+	if code := e.do("POST", "/api/v1/channels", in, nil); code != 201 {
+		t.Fatalf("create channel: %d", code)
+	}
+	req, _ := http.NewRequest("GET", e.url+"/api/v1/channels", nil)
+	resp, _ := e.client.Do(req)
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(raw), "s3cr3t") {
+		t.Fatalf("channel list reveals the secret: %s", raw)
+	}
+	if !strings.Contains(string(raw), `"secret_set":["secret"]`) {
+		t.Fatalf("secret not reported as set: %s", raw)
+	}
+	// Updating without the secret keeps it.
+	in["values"] = map[string]string{"url": hook.URL}
+	if code := e.do("PUT", "/api/v1/channels/1", in, nil); code != 204 {
+		t.Fatalf("update channel: %d", code)
+	}
+	var res struct {
+		OK    bool
+		Error string
+	}
+	e.do("POST", "/api/v1/channels/1/test", nil, &res)
+	if !res.OK {
+		t.Fatalf("signed test delivery failed: %s", res.Error)
+	}
+	var audit []struct{ Action string }
+	e.do("GET", "/api/v1/audit", nil, &audit)
+	if len(audit) < 4 {
+		t.Fatalf("audit log too short: %+v", audit)
+	}
+}
+
+func TestStaticFallbackAndHeaders(t *testing.T) {
+	e := newEnv(t)
+	for path, want := range map[string]int{"/": 200, "/workloads/3": 200, "/assets/app.js": 200,
+		"/assets/missing.js": 404, "/api/v1/nope": 404, "/../../etc/passwd": 200} {
+		resp, err := e.client.Get(e.url + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, resp.StatusCode, want)
+		}
+		if strings.Contains(string(body), "root:") {
+			t.Errorf("%s leaked a host file", path)
+		}
+		if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
+			t.Errorf("%s: CSP %q", path, csp)
+		}
+		if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: nosniff missing", path)
+		}
+	}
+}
+
+func TestRulesAndHuntValidation(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	if code := e.do("POST", "/api/v1/rules", map[string]any{"kind": "hashes", "name": "bad", "body": "not-a-hash", "enabled": true}, nil); code != 400 {
+		t.Fatalf("bad hash list: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/rules", map[string]any{"kind": "yara", "name": "inc", "enabled": false,
+		"body": "include \"/etc/passwd\"\nrule a { condition: true }"}, nil); code != 400 {
+		t.Fatalf("include directive: %d", code)
+	}
+	hash := strings.Repeat("ab", 32)
+	var saved struct{ ID int64 }
+	if code := e.do("POST", "/api/v1/rules", map[string]any{"kind": "hashes", "name": "iocs", "body": hash + " sample", "enabled": true}, &saved); code != 200 || saved.ID == 0 {
+		t.Fatalf("save hash list: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/hunts", map[string]any{"name": "empty", "spec": map[string]any{}}, nil); code != 400 {
+		t.Fatalf("empty hunt: %d", code)
+	}
+	var hunt struct{ ID int64 }
+	if code := e.do("POST", "/api/v1/hunts", map[string]any{"name": "h", "spec": map[string]any{"hashes": []string{hash}}}, &hunt); code != 201 {
+		t.Fatalf("create hunt: %d", code)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var got struct{ Hunt struct{ State string } }
+		e.do("GET", "/api/v1/hunts/1", nil, &got)
+		if got.Hunt.State == "done" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("hunt state %q", got.Hunt.State)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func TestPasswordResetEndsSessionsAndDemotionReachesTokens(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	if code := e.do("POST", "/api/v1/users", map[string]any{"username": "eve", "password": "battery staple 1", "role": "admin"}, nil); code != 201 {
+		t.Fatalf("create user: %d", code)
+	}
+	jar, _ := cookiejar.New(nil)
+	eve := &env{t: t, url: e.url, client: &http.Client{Jar: jar}}
+	var sess struct{ CSRF string }
+	if code := eve.do("POST", "/api/v1/login", map[string]string{"username": "eve", "password": "battery staple 1"}, &sess); code != 200 {
+		t.Fatalf("login: %d", code)
+	}
+	eve.csrf = sess.CSRF
+	var created struct{ Token string }
+	if code := eve.do("POST", "/api/v1/tokens", map[string]any{"name": "t", "role": "admin"}, &created); code != 201 {
+		t.Fatalf("create token: %d", code)
+	}
+	bot := &env{t: t, url: e.url, client: &http.Client{}, token: created.Token}
+
+	if code := e.do("PUT", "/api/v1/users/2", map[string]any{"role": "admin", "password": "another phrase 2"}, nil); code != 200 && code != 204 {
+		t.Fatalf("reset: %d", code)
+	}
+	if code := eve.do("GET", "/api/v1/session", nil, nil); code != 401 {
+		t.Errorf("session survived the password reset: %d", code)
+	}
+	if code := bot.do("GET", "/api/v1/users", nil, nil); code != 200 {
+		t.Errorf("admin token: %d", code)
+	}
+	e.do("PUT", "/api/v1/users/2", map[string]any{"role": "viewer"}, nil)
+	if code := bot.do("GET", "/api/v1/users", nil, nil); code != 403 {
+		t.Errorf("token outranks its demoted creator: %d", code)
+	}
+	e.do("DELETE", "/api/v1/users/2", nil, nil)
+	if code := bot.do("GET", "/api/v1/overview", nil, nil); code != 401 {
+		t.Errorf("token outlived its creator: %d", code)
+	}
+}
+
+func TestParallelLoginsShareTheLimit(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	codes := make(chan int, 30)
+	for range cap(codes) {
+		go func() {
+			resp, err := http.Post(e.url+"/api/v1/login", "application/json",
+				strings.NewReader(`{"username":"admin","password":"nope nope nope"}`))
+			if err != nil {
+				codes <- 0
+				return
+			}
+			resp.Body.Close()
+			codes <- resp.StatusCode
+		}()
+	}
+	got := map[int]int{}
+	for range cap(codes) {
+		got[<-codes]++
+	}
+	if got[401] != 10 || got[429] != 20 {
+		t.Errorf("answers %v", got)
+	}
+}
+
+func TestFloodDoesNotUnlockAnAccount(t *testing.T) {
+	l := newLimiter(3, time.Hour)
+	for range 3 {
+		l.take("user:admin")
+	}
+	for i := range maxLimiterKeys + 10 {
+		l.take(fmt.Sprint(i))
+	}
+	if l.take("user:admin") == 0 {
+		t.Error("the lock is gone")
+	}
+	if len(l.fails) > maxLimiterKeys+1 {
+		t.Errorf("%d keys", len(l.fails))
+	}
+}
+
+func TestStoredCredentialsAreNotSentElsewhere(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	in := map[string]any{"name": "ops", "kind": "ntfy", "enabled": true,
+		"values": map[string]string{"url": "https://ntfy.example.com/hidden-topic", "token": "tk_stored"}}
+	if code := e.do("POST", "/api/v1/channels", in, nil); code != 201 {
+		t.Fatalf("create channel: %d", code)
+	}
+	in["values"] = map[string]string{"url": "https://other.example.com/x"}
+	if code := e.do("PUT", "/api/v1/channels/1", in, nil); code != 400 {
+		t.Errorf("channel moved with its token: %d", code)
+	}
+	in["values"] = map[string]string{"url": "https://other.example.com/x", "token": "tk_new"}
+	if code := e.do("PUT", "/api/v1/channels/1", in, nil); code != 204 {
+		t.Errorf("new address and new token refused: %d", code)
+	}
+
+	src := map[string]any{"name": "pbs", "kind": "pbs", "values": map[string]string{"server": "pbs.example.com",
+		"datastore": "d", "token_id": "a@pbs!b", "token_secret": "s3cret"}}
+	var made struct{ ID int64 }
+	if code := e.do("POST", "/api/v1/sources", src, &made); code != 201 {
+		t.Fatalf("create source: %d", code)
+	}
+	src["id"] = made.ID
+	src["values"] = map[string]string{"server": "evil.example.com", "datastore": "d", "token_id": "a@pbs!b"}
+	if code := e.do("POST", "/api/v1/sources/test", src, nil); code != 400 {
+		t.Errorf("source test sent the stored token elsewhere: %d", code)
+	}
+	src["values"] = map[string]string{"server": "pbs.example.com", "datastore": "other", "token_id": "a@pbs!b"}
+	if code := e.do("PUT", fmt.Sprintf("/api/v1/sources/%d", made.ID), src, nil); code != 200 {
+		t.Errorf("a change on the same server needs the token again: %d", code)
+	}
+
+	// Viewers do not see where alerts go.
+	var tok struct{ Token string }
+	if code := e.do("POST", "/api/v1/tokens", map[string]any{"name": "metrics", "role": "viewer"}, &tok); code != 201 || tok.Token == "" {
+		t.Fatalf("create token: %d", code)
+	}
+	e.token = tok.Token
+	var list json.RawMessage
+	if code := e.do("GET", "/api/v1/channels", nil, &list); code != 200 || strings.Contains(string(list), "example.com") {
+		t.Errorf("%d %s", code, list)
+	}
+}

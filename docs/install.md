@@ -1,0 +1,116 @@
+# Install
+
+Snaphound needs one process, one data directory and read access to your backups. 1 GB of memory is enough for
+file workloads with YARA; ClamAV needs about 2 GB on top.
+
+## Docker Compose
+
+```sh
+cp .env.example .env
+docker compose up -d --build
+docker compose exec snaphound snaphound setup-code
+```
+
+`SNAPHOUND_BACKUPS` is mounted read-only at `/backups`. When you add a source, use the path inside the
+container, for example `/backups/restic-nas`.
+
+### Read access to local repositories
+
+The container runs as user 10001. Repositories are often readable by their owner only. Either run the container
+as that owner:
+
+```sh
+# .env
+SNAPHOUND_UID=1000
+SNAPHOUND_GID=1000
+```
+
+or grant read access with an ACL, including a default for files written later:
+
+```sh
+setfacl -R -m u:10001:rX -m d:u:10001:rX /srv/backups
+```
+
+After changing the user of an existing installation hand the data volume over once:
+
+```sh
+docker compose down
+docker run --rm -v snaphound_data:/data debian:trixie-slim chown -R 1000:1000 /data
+docker compose up -d
+```
+
+If files stay unreadable, snapshots get the verdict *Incomplete* instead of *Clean*.
+
+### ClamAV
+
+```sh
+echo 'SNAPHOUND_CLAMD=clamav:3310' >> .env
+docker compose --profile clamav up -d
+```
+
+ClamAV downloads its signatures on the first start, which takes a few minutes. Scans wait until it answers.
+
+## Proxmox VE
+
+`deploy/proxmox-lxc.sh` runs on the Proxmox VE host. It creates an unprivileged Debian 13 container and runs
+`install.sh` in it:
+
+```sh
+cd deploy
+./proxmox-lxc.sh --binary ../snaphound --backups /tank/backups
+```
+
+`--backups` is optional; for Proxmox Backup Server and other network sources leave it out. Users in an
+unprivileged container are shifted: ID 999 inside is 100999 on the host. Look up the ID with
+`pct exec <id> -- id -u snaphound` and grant access on the host:
+
+```sh
+setfacl -R -m u:100999:rX -m d:u:100999:rX /tank/backups
+```
+
+## Debian 13 without a container
+
+```sh
+cd deploy
+./install.sh --binary ../snaphound
+```
+
+The script installs Borg, YARA and the SSH client from Debian, restic and Kopia from their releases with a
+pinned checksum, and a sandboxed systemd service. Settings live in `/etc/snaphound/snaphound.env`. Run it again to
+update. `snaphound setup-code` shows the setup code again. `ProtectHome` hides `/home`; keep repositories elsewhere or add a drop-in with `BindReadOnlyPaths=`.
+
+## Build the binary
+
+Requires Go and Node.js in the versions named in `go.mod` and `web/package.json`.
+
+```sh
+make
+```
+
+## HTTPS
+
+Put a reverse proxy in front, or set `SNAPHOUND_TLS_CERT` and `SNAPHOUND_TLS_KEY`. Behind a proxy set the
+external address and the proxy's network, otherwise the sign-in limit counts all users as one:
+
+```sh
+SNAPHOUND_PUBLIC_URL=https://snaphound.example.com
+SNAPHOUND_TRUSTED_PROXIES=172.16.0.0/12
+```
+
+## Backup and update
+
+Back up the data directory. It holds the database and `master.key`, which decrypts the stored credentials; keep
+the key separately if the copy leaves your control. Stop the service first or copy the database with
+`sqlite3 snaphound.db ".backup copy.db"`. Schema changes are applied on start.
+
+A lost administrator password is replaced with:
+
+```sh
+docker compose exec -T snaphound snaphound reset-password admin <<< 'new password'
+```
+
+Without Docker, as root:
+
+```sh
+runuser -u snaphound -- snaphound reset-password admin <<< 'new password'
+```

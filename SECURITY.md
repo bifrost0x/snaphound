@@ -1,0 +1,39 @@
+# Security
+
+## Reporting
+
+Please report vulnerabilities through GitHub's private vulnerability reporting for this repository, not in a
+public issue.
+
+## Model
+
+Snaphound holds credentials to your backups and reads files that may be malicious. It assumes that repository
+contents, file names and tool output are hostile, and that the network between browser and service is not trusted
+unless you use HTTPS.
+
+| Topic | Measure |
+| --- | --- |
+| Repositories | read-only access; tools run without locks; local paths are confined to `SNAPHOUND_ALLOWED_ROOTS` after resolving links |
+| Stored credentials | XChaCha20-Poly1305, bound to their record; never returned by the API, and asked for again when the destination changes |
+| Credentials in use | passed in the tool's environment, or as a file on volatile storage if the tool insists |
+| Child processes | argument vectors, no shell, minimal environment, output limits, timeouts |
+| Remote servers | TLS verification, pinned PBS fingerprint, mandatory SSH host keys; no option to switch them off |
+| First start | the administrator can only be created with a one-time code readable on the server |
+| Sign-in | argon2id, limited attempts, `HttpOnly` and `SameSite` cookies, CSRF token and origin check |
+| Roles | administrator and viewer, enforced on the server; changes are written to an audit log |
+| Browser | strict content security policy, no third-party requests |
+| Container | unprivileged user, read-only root file system, no capabilities, `no-new-privileges` |
+
+There is no telemetry and no update check. Outgoing connections go to the sources and alert channels you
+configure, and to ClamAV if enabled. The ClamAV container downloads signatures from its own project.
+
+## Known limits
+
+- Anyone who can read the data directory can read `master.key` and with it all stored credentials. Set
+  `SNAPHOUND_MASTER_KEY` from a secret store to separate the two.
+- restic, Kopia, Borg, YARA and ClamAV parse untrusted data in memory-unsafe or complex code. They run in the same
+  container as the service, without privileges, but not in a sandbox of their own.
+- Administrators can point sources and webhooks at any address the service can reach.
+- Ten failed sign-ins lock an account name for 15 minutes, for its owner as well. Keep the service off the public
+  internet or behind a proxy that limits access.
+- Without HTTPS, passwords and session cookies cross the network in the clear.

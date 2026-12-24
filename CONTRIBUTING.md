@@ -1,0 +1,15 @@
+# Contributing
+
+```sh
+make            # web interface and binary
+make test       # unit tests, vet, formatting
+make image e2e  # container image and end-to-end tests, needs Docker
+```
+
+For the web interface run `npm run dev` in `web/`; it proxies the API to a service on port 8484.
+
+- A bug fix comes with a test that fails without it.
+- Source adapters never write to a repository. The end-to-end test compares checksums before and after.
+- No telemetry, no requests to third parties.
+- New dependencies need a reason and a license compatible with Apache-2.0.
+- `go run ./hack/demodata` writes a set of snapshot directories with an encryption event to try things out.

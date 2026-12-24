@@ -1,0 +1,8 @@
+.git
+web/node_modules
+web/dist
+docs
+site
+test
+brand
+*.md

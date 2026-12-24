@@ -1,0 +1,1092 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bifrost0x/snaphound/internal/engine"
+	"github.com/bifrost0x/snaphound/internal/execx"
+	"github.com/bifrost0x/snaphound/internal/notify"
+	"github.com/bifrost0x/snaphound/internal/service"
+	"github.com/bifrost0x/snaphound/internal/source"
+	"github.com/bifrost0x/snaphound/internal/store"
+)
+
+func (s *Server) routes() {
+	m := s.mux
+	const v = "/api/v1"
+	m.HandleFunc("GET /healthz", s.open(s.healthz))
+	m.HandleFunc("GET "+v+"/setup", s.open(s.setupState))
+	m.HandleFunc("POST "+v+"/setup", s.open(s.setup))
+	m.HandleFunc("POST "+v+"/login", s.open(s.login))
+	m.HandleFunc("POST "+v+"/logout", s.guard(anyRole, s.logout))
+	m.HandleFunc("GET "+v+"/session", s.guard(anyRole, s.session))
+	m.HandleFunc("POST "+v+"/account/password", s.guard(anyRole, s.changePassword))
+
+	m.HandleFunc("GET "+v+"/overview", s.guard(anyRole, s.overview))
+	m.HandleFunc("GET "+v+"/system", s.guard(anyRole, s.system))
+	m.HandleFunc("GET "+v+"/metrics", s.guard(anyRole, s.metrics))
+	m.HandleFunc("GET "+v+"/search", s.guard(anyRole, s.search))
+
+	m.HandleFunc("GET "+v+"/workloads", s.guard(anyRole, s.listWorkloads))
+	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
+	m.HandleFunc("GET "+v+"/workloads/{id}/snapshots", s.guard(anyRole, s.listSnapshots))
+	m.HandleFunc("GET "+v+"/snapshots/{id}", s.guard(anyRole, s.getSnapshot))
+	m.HandleFunc("GET "+v+"/snapshots/{id}/changes", s.guard(anyRole, s.snapshotChanges))
+	m.HandleFunc("GET "+v+"/snapshots/{id}/restore-hint", s.guard(anyRole, s.restoreHint))
+	m.HandleFunc("POST "+v+"/snapshots/{id}/retry", s.guard(admin, s.retrySnapshot))
+
+	m.HandleFunc("GET "+v+"/findings", s.guard(anyRole, s.listFindings))
+	m.HandleFunc("GET "+v+"/findings/{id}", s.guard(anyRole, s.getFinding))
+	m.HandleFunc("POST "+v+"/findings/{id}/status", s.guard(admin, s.setFindingStatus))
+
+	m.HandleFunc("GET "+v+"/source-kinds", s.guard(anyRole, s.sourceKinds))
+	m.HandleFunc("GET "+v+"/sources", s.guard(anyRole, s.listSources))
+	m.HandleFunc("POST "+v+"/sources", s.guard(admin, s.createSource))
+	m.HandleFunc("POST "+v+"/sources/test", s.guard(admin, s.testSource))
+	m.HandleFunc("PUT "+v+"/sources/{id}", s.guard(admin, s.updateSource))
+	m.HandleFunc("DELETE "+v+"/sources/{id}", s.guard(admin, s.deleteSource))
+	m.HandleFunc("POST "+v+"/sources/{id}/sync", s.guard(admin, s.syncSource))
+
+	m.HandleFunc("GET "+v+"/rules", s.guard(anyRole, s.listRules))
+	m.HandleFunc("GET "+v+"/rules/{id}", s.guard(anyRole, s.getRule))
+	m.HandleFunc("POST "+v+"/rules", s.guard(admin, s.saveRule))
+	m.HandleFunc("PUT "+v+"/rules/{id}", s.guard(admin, s.saveRule))
+	m.HandleFunc("DELETE "+v+"/rules/{id}", s.guard(admin, s.deleteRule))
+
+	m.HandleFunc("GET "+v+"/hunts", s.guard(anyRole, s.listHunts))
+	m.HandleFunc("POST "+v+"/hunts", s.guard(admin, s.createHunt))
+	m.HandleFunc("GET "+v+"/hunts/{id}", s.guard(anyRole, s.getHunt))
+	m.HandleFunc("POST "+v+"/hunts/{id}/cancel", s.guard(admin, s.cancelHunt))
+	m.HandleFunc("DELETE "+v+"/hunts/{id}", s.guard(admin, s.deleteHunt))
+
+	m.HandleFunc("GET "+v+"/channel-kinds", s.guard(anyRole, s.channelKinds))
+	m.HandleFunc("GET "+v+"/channels", s.guard(anyRole, s.listChannels))
+	m.HandleFunc("POST "+v+"/channels", s.guard(admin, s.createChannel))
+	m.HandleFunc("PUT "+v+"/channels/{id}", s.guard(admin, s.updateChannel))
+	m.HandleFunc("DELETE "+v+"/channels/{id}", s.guard(admin, s.deleteChannel))
+	m.HandleFunc("POST "+v+"/channels/{id}/test", s.guard(admin, s.testChannel))
+
+	m.HandleFunc("GET "+v+"/users", s.guard(admin, s.listUsers))
+	m.HandleFunc("POST "+v+"/users", s.guard(admin, s.createUser))
+	m.HandleFunc("PUT "+v+"/users/{id}", s.guard(admin, s.updateUser))
+	m.HandleFunc("DELETE "+v+"/users/{id}", s.guard(admin, s.deleteUser))
+	m.HandleFunc("GET "+v+"/tokens", s.guard(admin, s.listTokens))
+	m.HandleFunc("POST "+v+"/tokens", s.guard(admin, s.createToken))
+	m.HandleFunc("DELETE "+v+"/tokens/{id}", s.guard(admin, s.deleteToken))
+	m.HandleFunc("GET "+v+"/audit", s.guard(admin, s.auditLog))
+
+	m.HandleFunc("/", s.static)
+}
+
+func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	ctx := r.Context()
+	o, err := s.Store.Overview(ctx)
+	if err != nil {
+		return err
+	}
+	activity, err := s.Store.RecentActivity(ctx, 12)
+	if err != nil {
+		return err
+	}
+	workloads, err := s.Store.WorkloadSummaries(ctx, 0)
+	if err != nil {
+		return err
+	}
+	// The dashboard leads with what needs attention.
+	rank := map[string]int{store.VerdictInfected: 0, store.VerdictSuspicious: 1, store.VerdictUnknown: 2, store.VerdictClean: 3}
+	sort.SliceStable(workloads, func(i, j int) bool { return rank[workloads[i].Verdict] < rank[workloads[j].Verdict] })
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"summary": o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
+	})
+	return nil
+}
+
+func (s *Server) system(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	tools := map[string]bool{}
+	for _, k := range source.Kinds() {
+		for _, t := range k.Tools {
+			tools[t] = execx.Available(t)
+		}
+	}
+	tools["yara"] = execx.Available("yara")
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"version": s.opt.Version, "engines": s.Svc.Engines.Status(), "tools": tools,
+		"uptime_sec": int(time.Since(s.started).Seconds()),
+	})
+	return nil
+}
+
+func (s *Server) metrics(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	o, err := s.Store.Overview(r.Context())
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	gauge := func(name, help string, v any, labels string) {
+		if help != "" {
+			fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s gauge\n", name, help, name)
+		}
+		fmt.Fprintf(&b, "%s%s %v\n", name, labels, v)
+	}
+	gauge("snaphound_sources", "Configured backup sources.", o.Sources, "")
+	gauge("snaphound_source_errors", "Enabled sources whose last sync failed.", o.SourceErrors, "")
+	gauge("snaphound_snapshots", "Snapshots by scan state.", o.Scanned, `{state="scanned"}`)
+	gauge("snaphound_snapshots", "", o.Pending, `{state="pending"}`)
+	gauge("snaphound_snapshots", "", o.Scanning, `{state="scanning"}`)
+	gauge("snaphound_snapshots", "", o.Failed, `{state="failed"}`)
+	first := true
+	for _, verdict := range []string{store.VerdictClean, store.VerdictSuspicious, store.VerdictInfected, store.VerdictUnknown} {
+		help := ""
+		if first {
+			help, first = "Workloads by the verdict of their newest scanned snapshot.", false
+		}
+		gauge("snaphound_workloads", help, o.Verdicts[verdict], `{verdict="`+verdict+`"}`)
+	}
+	first = true
+	for _, sev := range []string{"critical", "high", "medium", "low", "info"} {
+		help := ""
+		if first {
+			help, first = "Open findings by severity.", false
+		}
+		gauge("snaphound_open_findings", help, o.OpenFindings[sev], `{severity="`+sev+`"}`)
+	}
+	gauge("snaphound_files_indexed", "Files in the newest snapshot of every workload.", o.FilesIndexed, "")
+	if o.LastScanAt != nil {
+		gauge("snaphound_last_scan_timestamp_seconds", "Time the last scan finished.", o.LastScanAt.Unix(), "")
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(b.String()))
+	return nil
+}
+
+func (s *Server) search(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(q) < 3 {
+		return bad("enter at least three characters")
+	}
+	if len(q) > 512 {
+		return bad("the search text is too long")
+	}
+	files, err := s.Store.SearchFiles(r.Context(), q, queryInt(r, "workload"), page(r))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, files)
+	return nil
+}
+
+func (s *Server) listWorkloads(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	list, err := s.Store.WorkloadSummaries(r.Context(), queryInt(r, "source"))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (s *Server) getWorkload(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	wl, err := s.Store.WorkloadSummary(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, wl)
+	return nil
+}
+
+func (s *Server) listSnapshots(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Store.Workload(r.Context(), id); err != nil {
+		return err
+	}
+	list, err := s.Store.Snapshots(r.Context(), id, page(r))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (s *Server) getSnapshot(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	sn, err := s.Store.Snapshot(ctx, id)
+	if err != nil {
+		return err
+	}
+	wl, err := s.Store.WorkloadSummary(ctx, sn.WorkloadID)
+	if err != nil {
+		return err
+	}
+	out := map[string]any{"snapshot": sn, "workload": wl}
+	if sn.Seq != nil {
+		for key, seq := range map[string]int64{"previous_id": *sn.Seq - 1, "next_id": *sn.Seq + 1} {
+			if other, err := s.Store.SnapshotBySeq(ctx, sn.WorkloadID, seq); err == nil {
+				out[key] = other.ID
+			}
+		}
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) snapshotChanges(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	sn, err := s.Store.Snapshot(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	kind := r.URL.Query().Get("kind")
+	switch kind {
+	case "", "added", "removed", "encrypted":
+	default:
+		return bad("unknown change kind")
+	}
+	files, total, err := s.Store.SnapshotChanges(r.Context(), sn, kind, r.URL.Query().Get("q"), page(r))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"items": files, "total": total})
+	return nil
+}
+
+// restoreHint returns the native command that restores a snapshot or one
+// path of it. Snaphound shows the command and never runs it.
+func (s *Server) restoreHint(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	sn, err := s.Store.Snapshot(ctx, id)
+	if err != nil {
+		return err
+	}
+	if sn.Gone {
+		return &httpError{http.StatusConflict,
+			"this snapshot no longer exists in the source; its name may belong to another one by now"}
+	}
+	wl, err := s.Store.Workload(ctx, sn.WorkloadID)
+	if err != nil {
+		return err
+	}
+	a, err := s.Svc.Open(ctx, wl.SourceID)
+	if err != nil {
+		return bad("the source cannot be opened: %s", err.Error())
+	}
+	hint := a.RestoreHint(source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name,
+		Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}, r.URL.Query().Get("path"))
+	s.writeJSON(w, http.StatusOK, map[string]string{"command": hint})
+	return nil
+}
+
+func (s *Server) retrySnapshot(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.RetrySnapshot(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return &httpError{http.StatusConflict,
+				"only a failed snapshot that is newer than everything already scanned can be retried"}
+		}
+		return err
+	}
+	s.audit(r, p, "snapshot.retry", "snapshot:"+strconv.FormatInt(id, 10), "")
+	s.Svc.Kick()
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) listFindings(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	q := r.URL.Query()
+	f := store.FindingFilter{
+		WorkloadID: queryInt(r, "workload"), SnapshotID: queryInt(r, "snapshot"),
+		Kind: q.Get("kind"), Status: q.Get("status"), Severity: q.Get("severity"), Query: q.Get("q"),
+		ExcludeSensitive: q.Get("kind") == "" && q.Get("sensitive") != "1",
+	}
+	list, total, err := s.Store.Findings(r.Context(), f, page(r))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"items": list, "total": total})
+	return nil
+}
+
+func (s *Server) getFinding(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	f, err := s.Store.Finding(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, f)
+	return nil
+}
+
+func (s *Server) setFindingStatus(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Status   string `json:"status"`
+		SameRule bool   `json:"same_rule"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	switch in.Status {
+	case store.StatusOpen, store.StatusAcknowledged, store.StatusFalsePositive:
+	default:
+		return bad("unknown status")
+	}
+	if err := s.Store.SetFindingStatus(r.Context(), id, in.Status, p.Name, in.SameRule); err != nil {
+		return err
+	}
+	detail := in.Status
+	if in.SameRule {
+		detail += " (all findings of this rule in the workload)"
+	}
+	s.audit(r, p, "finding.status", "finding:"+strconv.FormatInt(id, 10), detail)
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) sourceKinds(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	s.writeJSON(w, http.StatusOK, source.Kinds())
+	return nil
+}
+
+type sourceView struct {
+	store.Source
+	// SecretSet names the secret fields that hold a value. The values
+	// themselves never leave the server.
+	SecretSet []string `json:"secret_set"`
+}
+
+func (s *Server) viewSource(src store.Source) sourceView {
+	v := sourceView{Source: src, SecretSet: []string{}}
+	if sec, err := s.Svc.SourceSecret(src); err == nil {
+		for k := range sec {
+			v.SecretSet = append(v.SecretSet, k)
+		}
+		sort.Strings(v.SecretSet)
+	}
+	return v
+}
+
+func (s *Server) listSources(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	list, err := s.Store.Sources(r.Context())
+	if err != nil {
+		return err
+	}
+	out := make([]sourceView, 0, len(list))
+	for _, src := range list {
+		out = append(out, s.viewSource(src))
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+type sourceInput struct {
+	ID          int64             `json:"id"`
+	Name        string            `json:"name"`
+	Kind        string            `json:"kind"`
+	Values      map[string]string `json:"values"`
+	IntervalSec int               `json:"interval_sec"`
+	Backfill    int               `json:"backfill"`
+	Enabled     bool              `json:"enabled"`
+}
+
+var nameRe = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,80}$`)
+
+// resolve validates a submitted source. Secret fields left empty keep the
+// value of the existing source, so the interface never needs to read one.
+func (s *Server) resolve(in *sourceInput, existing *store.Source) (config, secret map[string]string, err error) {
+	in.Name = strings.TrimSpace(in.Name)
+	if !nameRe.MatchString(in.Name) {
+		return nil, nil, bad("a name of up to 80 characters is required")
+	}
+	if in.IntervalSec == 0 {
+		in.IntervalSec = 3600
+	}
+	if in.IntervalSec < 300 || in.IntervalSec > 7*86400 {
+		return nil, nil, bad("the sync interval must be between 5 minutes and 7 days")
+	}
+	if in.Backfill == 0 {
+		in.Backfill = 30
+	}
+	if in.Backfill < 1 || in.Backfill > 10000 {
+		return nil, nil, bad("the backfill must be between 1 and 10000 snapshots")
+	}
+	kind, ok := source.LookupKind(in.Kind)
+	if !ok {
+		return nil, nil, bad("unknown source kind")
+	}
+	values := map[string]string{}
+	for k, v := range in.Values {
+		values[k] = v
+	}
+	var kept []string
+	if existing != nil {
+		old, err := s.Svc.SourceSecret(*existing)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, f := range kind.Fields {
+			if f.Secret && values[f.Key] == "" && old[f.Key] != "" {
+				values[f.Key] = old[f.Key]
+				kept = append(kept, f.Label)
+			}
+		}
+	}
+	config, secret, err = source.Validate(in.Kind, values)
+	if err != nil {
+		return nil, nil, bad("%s", err.Error())
+	}
+	if len(kept) > 0 {
+		for _, f := range kind.Fields {
+			if f.Target && config[f.Key] != existing.Config[f.Key] {
+				return nil, nil, reenter(f.Label, kept)
+			}
+		}
+	}
+	return config, secret, nil
+}
+
+// reenter refuses to use stored credentials for another destination.
+// Otherwise anyone with a session could have them sent to a server of
+// their own.
+func reenter(field string, secrets []string) error {
+	return bad("%s was changed: enter the stored credentials again (%s)", field, strings.Join(secrets, ", "))
+}
+
+func (s *Server) createSource(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in sourceInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	config, secret, err := s.resolve(&in, nil)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	id, err := s.Store.CreateSource(ctx, store.Source{Name: in.Name, Kind: in.Kind, Config: config,
+		IntervalSec: in.IntervalSec, Backfill: in.Backfill, Enabled: in.Enabled})
+	if err != nil {
+		return err
+	}
+	sealed, err := s.Svc.SealSourceSecret(id, secret)
+	if err == nil {
+		err = s.Store.SetSourceSecret(ctx, id, sealed)
+	}
+	if err != nil {
+		// A source without its credentials is useless; do not leave it behind.
+		_ = s.Store.DeleteSource(context.WithoutCancel(ctx), id)
+		return err
+	}
+	s.audit(r, p, "source.create", "source:"+in.Name, in.Kind)
+	src, err := s.Store.Source(ctx, id)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusCreated, s.viewSource(src))
+	return nil
+}
+
+func (s *Server) updateSource(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in sourceInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	old, err := s.Store.Source(ctx, id)
+	if err != nil {
+		return err
+	}
+	in.Kind = old.Kind
+	config, secret, err := s.resolve(&in, &old)
+	if err != nil {
+		return err
+	}
+	sealed, err := s.Svc.SealSourceSecret(id, secret)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.UpdateSource(ctx, store.Source{ID: id, Name: in.Name, Config: config, Secret: sealed,
+		IntervalSec: in.IntervalSec, Backfill: in.Backfill, Enabled: in.Enabled}); err != nil {
+		return err
+	}
+	s.Svc.Forget(id, false)
+	s.audit(r, p, "source.update", "source:"+in.Name, "")
+	src, err := s.Store.Source(ctx, id)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, s.viewSource(src))
+	return nil
+}
+
+func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	src, err := s.Store.Source(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.DeleteSource(r.Context(), id); err != nil {
+		return err
+	}
+	s.Svc.Forget(id, true)
+	s.audit(r, p, "source.delete", "source:"+src.Name, "index and findings removed; the repository is untouched")
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) testSource(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in sourceInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	var existing *store.Source
+	if in.ID != 0 {
+		old, err := s.Store.Source(r.Context(), in.ID)
+		if err != nil {
+			return err
+		}
+		existing, in.Kind = &old, old.Kind
+	}
+	if in.Name == "" {
+		in.Name = "test"
+	}
+	config, secret, err := s.resolve(&in, existing)
+	if err != nil {
+		return err
+	}
+	s.audit(r, p, "source.test", "source:"+in.Name, in.Kind)
+	if err := s.Svc.Test(r.Context(), in.Kind, config, secret); err != nil {
+		s.writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return nil
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+func (s *Server) syncSource(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	src, err := s.Store.Source(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	s.audit(r, p, "source.sync", "source:"+src.Name, "")
+	res, err := s.Svc.Sync(r.Context(), src)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return context.Canceled
+		}
+		if errors.Is(err, service.ErrBusy) {
+			return err
+		}
+		s.writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return nil
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true, "new": res.New, "gone": res.Gone})
+	return nil
+}
+
+func (s *Server) listRules(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	rules, err := s.Store.Rules(r.Context())
+	if err != nil {
+		return err
+	}
+	// Bodies can be megabytes; the list carries only their size.
+	type item struct {
+		store.Rule
+		Body  string `json:"body,omitempty"`
+		Bytes int    `json:"bytes"`
+	}
+	out := make([]item, 0, len(rules))
+	for _, rule := range rules {
+		out = append(out, item{Rule: rule, Bytes: len(rule.Body)})
+		out[len(out)-1].Rule.Body = ""
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) getRule(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	rule, err := s.Store.Rule(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, rule)
+	return nil
+}
+
+func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Kind    string `json:"kind"`
+		Name    string `json:"name"`
+		Body    string `json:"body"`
+		Enabled bool   `json:"enabled"`
+		Note    string `json:"note"`
+	}
+	if err := decode(w, r, ruleBodyLimit, &in); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	rule := store.Rule{Kind: in.Kind, Name: strings.TrimSpace(in.Name), Body: in.Body, Enabled: in.Enabled, Note: in.Note}
+	if r.Method == http.MethodPut {
+		id, err := pathID(r)
+		if err != nil {
+			return err
+		}
+		old, err := s.Store.Rule(ctx, id)
+		if err != nil {
+			return err
+		}
+		rule.ID, rule.Kind = id, old.Kind
+	}
+	if !nameRe.MatchString(rule.Name) {
+		return bad("a name of up to 80 characters is required")
+	}
+	if len(rule.Note) > 500 {
+		return bad("the note is too long")
+	}
+	if strings.TrimSpace(rule.Body) == "" {
+		return bad("the rule text is empty")
+	}
+	switch rule.Kind {
+	case store.RuleHashes:
+		if _, err := store.ParseHashList(rule.Body); err != nil {
+			return bad("%s", err.Error())
+		}
+	case store.RuleYara:
+		if err := engine.CheckRule(rule.Body); err != nil {
+			return bad("%s", err.Error())
+		}
+		// The rule must compile together with the rules already enabled,
+		// otherwise it would take signature scanning down with it.
+		if rule.Enabled {
+			others, err := s.Store.Rules(ctx)
+			if err != nil {
+				return err
+			}
+			bodies := []string{rule.Body}
+			for _, o := range others {
+				if o.Kind == store.RuleYara && o.Enabled && o.ID != rule.ID {
+					bodies = append(bodies, o.Body)
+				}
+			}
+			if err := s.Svc.Engines.Validate(ctx, bodies); err != nil {
+				return bad("%s", err.Error())
+			}
+		}
+	default:
+		return bad("unknown rule kind")
+	}
+	id, err := s.Store.SaveRule(ctx, rule)
+	if err != nil {
+		return err
+	}
+	action := "rule.create"
+	if rule.ID != 0 {
+		action = "rule.update"
+	}
+	s.audit(r, p, action, "rule:"+rule.Name, rule.Kind)
+	out := map[string]any{"id": id}
+	if rule.Kind == store.RuleYara {
+		if err := s.Svc.ReloadRules(context.WithoutCancel(ctx)); err != nil {
+			return err
+		}
+	} else if rule.Enabled {
+		// The rule is stored. A client that gives up now must not leave the
+		// history unchecked.
+		added, err := s.Svc.MatchHashList(context.WithoutCancel(ctx), id)
+		if err != nil {
+			return err
+		}
+		out["matches"] = added
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	rule, err := s.Store.Rule(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.DeleteRule(r.Context(), id); err != nil {
+		return err
+	}
+	s.audit(r, p, "rule.delete", "rule:"+rule.Name, rule.Kind)
+	if rule.Kind == store.RuleYara {
+		if err := s.Svc.ReloadRules(context.WithoutCancel(r.Context())); err != nil {
+			return err
+		}
+	}
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) listHunts(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	hunts, err := s.Store.Hunts(r.Context())
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, hunts)
+	return nil
+}
+
+var sha256Re = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+
+func (s *Server) createHunt(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Name string         `json:"name"`
+		Spec store.HuntSpec `json:"spec"`
+	}
+	if err := decode(w, r, ruleBodyLimit, &in); err != nil {
+		return err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if !nameRe.MatchString(in.Name) {
+		return bad("a name of up to 80 characters is required")
+	}
+	spec := in.Spec
+	clean := func(list []string) []string {
+		var out []string
+		for _, v := range list {
+			if v = strings.TrimSpace(v); v != "" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	spec.Hashes, spec.Paths = clean(spec.Hashes), clean(spec.Paths)
+	if len(spec.Hashes) > 5000 || len(spec.Paths) > 100 || len(spec.WorkloadIDs) > 500 {
+		return bad("too many indicators in one hunt")
+	}
+	for _, h := range spec.Hashes {
+		if !sha256Re.MatchString(h) {
+			return bad("%q is not a SHA-256 hash", h)
+		}
+	}
+	for _, pth := range spec.Paths {
+		if len(pth) < 3 || len(pth) > 512 {
+			return bad("path patterns must have between 3 and 512 characters")
+		}
+	}
+	if strings.TrimSpace(spec.Yara) == "" {
+		spec.Yara = ""
+	} else if err := engine.CheckRule(spec.Yara); err != nil {
+		return bad("%s", err.Error())
+	} else if err := s.Svc.Engines.Validate(r.Context(), []string{spec.Yara}); err != nil {
+		return bad("%s", err.Error())
+	}
+	if len(spec.Hashes) == 0 && len(spec.Paths) == 0 && spec.Yara == "" {
+		return bad("a hunt needs at least one hash, path pattern or YARA rule")
+	}
+	id, err := s.Store.CreateHunt(r.Context(), in.Name, spec, p.Name)
+	if err != nil {
+		return err
+	}
+	s.audit(r, p, "hunt.create", "hunt:"+in.Name, "")
+	s.writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+	return nil
+}
+
+func (s *Server) getHunt(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	h, err := s.Store.Hunt(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	results, err := s.Store.HuntResults(r.Context(), id, page(r))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"hunt": h, "results": results})
+	return nil
+}
+
+func (s *Server) cancelHunt(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := s.Svc.CancelHunt(r.Context(), id); err != nil {
+		return err
+	}
+	s.audit(r, p, "hunt.cancel", "hunt:"+strconv.FormatInt(id, 10), "")
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) deleteHunt(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.DeleteHunt(r.Context(), id); err != nil {
+		return err
+	}
+	s.audit(r, p, "hunt.delete", "hunt:"+strconv.FormatInt(id, 10), "")
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) channelKinds(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	s.writeJSON(w, http.StatusOK, notify.Kinds)
+	return nil
+}
+
+type channelView struct {
+	store.Channel
+	// Config holds the non-secret values; SecretSet names the secret ones
+	// that are set.
+	Config    map[string]string `json:"config"`
+	SecretSet []string          `json:"secret_set"`
+}
+
+func (s *Server) viewChannel(c store.Channel) channelView {
+	v := channelView{Channel: c, Config: map[string]string{}, SecretSet: []string{}}
+	cfg, err := s.Svc.ChannelConfig(c)
+	spec, ok := notify.Spec(c.Kind)
+	if err != nil || !ok {
+		return v
+	}
+	for _, f := range spec.Fields {
+		val := cfg[f.Key]
+		switch {
+		case val == "":
+		case f.Secret:
+			v.SecretSet = append(v.SecretSet, f.Key)
+		default:
+			v.Config[f.Key] = val
+		}
+	}
+	return v
+}
+
+func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, p *principal) error {
+	list, err := s.Store.Channels(r.Context())
+	if err != nil {
+		return err
+	}
+	out := make([]channelView, 0, len(list))
+	for _, c := range list {
+		v := s.viewChannel(c)
+		if p.Role != store.RoleAdmin {
+			// The address of a webhook or topic is often all it takes to
+			// post to it.
+			v.Config = map[string]string{}
+			if v.LastError != "" {
+				v.LastError = "the last delivery failed"
+			}
+		}
+		out = append(out, v)
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+type channelInput struct {
+	Name        string            `json:"name"`
+	Kind        string            `json:"kind"`
+	Values      map[string]string `json:"values"`
+	MinSeverity string            `json:"min_severity"`
+	Enabled     bool              `json:"enabled"`
+}
+
+func (s *Server) resolveChannel(in *channelInput, existing *store.Channel) (map[string]string, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	if !nameRe.MatchString(in.Name) {
+		return nil, bad("a name of up to 80 characters is required")
+	}
+	switch in.MinSeverity {
+	case "":
+		in.MinSeverity = "medium"
+	case "info", "low", "medium", "high", "critical":
+	default:
+		return nil, bad("unknown severity")
+	}
+	spec, ok := notify.Spec(in.Kind)
+	if !ok {
+		return nil, bad("unknown channel kind")
+	}
+	cfg := map[string]string{}
+	for k, v := range in.Values {
+		if v = strings.TrimSpace(v); v != "" {
+			cfg[k] = v
+		}
+	}
+	if existing != nil {
+		var kept []string
+		old, err := s.Svc.ChannelConfig(*existing)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range spec.Fields {
+			if f.Secret && cfg[f.Key] == "" && old[f.Key] != "" {
+				cfg[f.Key] = old[f.Key]
+				kept = append(kept, f.Label)
+			}
+		}
+		for _, f := range spec.Fields {
+			if f.Target && len(kept) > 0 && cfg[f.Key] != old[f.Key] {
+				return nil, reenter(f.Label, kept)
+			}
+		}
+	}
+	if err := notify.Validate(in.Kind, cfg); err != nil {
+		return nil, bad("%s", err.Error())
+	}
+	return cfg, nil
+}
+
+func (s *Server) createChannel(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in channelInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	cfg, err := s.resolveChannel(&in, nil)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	id, err := s.Store.CreateChannel(ctx, store.Channel{Name: in.Name, Kind: in.Kind,
+		MinSeverity: in.MinSeverity, Enabled: in.Enabled})
+	if err != nil {
+		return err
+	}
+	sealed, err := s.Svc.SealChannelConfig(id, cfg)
+	if err == nil {
+		err = s.Store.SetChannelConfig(ctx, id, sealed)
+	}
+	if err != nil {
+		_ = s.Store.DeleteChannel(context.WithoutCancel(ctx), id)
+		return err
+	}
+	s.audit(r, p, "channel.create", "channel:"+in.Name, in.Kind)
+	s.writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+	return nil
+}
+
+func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in channelInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	old, err := s.Store.Channel(ctx, id)
+	if err != nil {
+		return err
+	}
+	in.Kind = old.Kind
+	cfg, err := s.resolveChannel(&in, &old)
+	if err != nil {
+		return err
+	}
+	sealed, err := s.Svc.SealChannelConfig(id, cfg)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.UpdateChannel(ctx, store.Channel{ID: id, Name: in.Name,
+		MinSeverity: in.MinSeverity, Enabled: in.Enabled}); err != nil {
+		return err
+	}
+	if err := s.Store.SetChannelConfig(ctx, id, sealed); err != nil {
+		return err
+	}
+	s.audit(r, p, "channel.update", "channel:"+in.Name, "")
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	c, err := s.Store.Channel(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.DeleteChannel(r.Context(), id); err != nil {
+		return err
+	}
+	s.audit(r, p, "channel.delete", "channel:"+c.Name, "")
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	c, err := s.Store.Channel(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	s.audit(r, p, "channel.test", "channel:"+c.Name, "")
+	err = s.Svc.SendTo(r.Context(), c, notify.Event{
+		Type: "test", Severity: "info", Title: "Snaphound test notification",
+		Message: "This channel is set up correctly.", Time: time.Now().UTC(),
+	})
+	if err != nil {
+		s.writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return nil
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}

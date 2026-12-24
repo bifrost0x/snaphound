@@ -1,0 +1,47 @@
+[Unit]
+Description=Snaphound backup inspection
+Documentation=https://github.com/bifrost0x/snaphound
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=snaphound
+Group=snaphound
+EnvironmentFile=-/etc/snaphound/snaphound.env
+Environment=SNAPHOUND_DATA_DIR=/var/lib/snaphound
+Environment=SNAPHOUND_RUN_DIR=/run/snaphound/work
+ExecStart=/usr/local/bin/snaphound serve
+Restart=on-failure
+RestartSec=5
+StateDirectory=snaphound
+StateDirectoryMode=0700
+RuntimeDirectory=snaphound
+RuntimeDirectoryMode=0700
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

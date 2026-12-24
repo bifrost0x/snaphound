@@ -1,0 +1,589 @@
+package store
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Rule kinds.
+const (
+	RuleYara   = "yara"
+	RuleHashes = "hashes"
+)
+
+type Rule struct {
+	ID        int64     `json:"id"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name"`
+	Body      string    `json:"body"`
+	Enabled   bool      `json:"enabled"`
+	Note      string    `json:"note"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// Entries is the number of hashes in a hash list.
+	Entries int `json:"entries"`
+}
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+
+// IOC is one hash indicator.
+type IOC struct {
+	SHA256 string
+	Label  string
+}
+
+// ParseHashList reads one SHA-256 per line. Anything after the hash is kept
+// as its label; blank lines and lines starting with # are ignored.
+func ParseHashList(body string) ([]IOC, error) {
+	var out []IOC
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(strings.NewReader(body))
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	line := 0
+	for sc.Scan() {
+		line++
+		text := strings.TrimSpace(sc.Text())
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		fields := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == ';' })
+		if len(fields) == 0 || !sha256Hex.MatchString(strings.Trim(fields[0], `"`)) {
+			return nil, fmt.Errorf("line %d is not a SHA-256 hash", line)
+		}
+		h := strings.ToLower(strings.Trim(fields[0], `"`))
+		if seen[h] {
+			continue
+		}
+		seen[h] = true
+		label := strings.Trim(strings.TrimSpace(strings.Join(fields[1:], " ")), `"`)
+		if len(label) > 200 {
+			label = label[:200]
+		}
+		out = append(out, IOC{SHA256: h, Label: label})
+	}
+	return out, sc.Err()
+}
+
+func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
+	var r Rule
+	var created, updated int64
+	err := row.Scan(&r.ID, &r.Kind, &r.Name, &r.Body, &r.Enabled, &r.Note, &created, &updated, &r.Entries)
+	r.CreatedAt, r.UpdatedAt = unix(created), unix(updated)
+	return r, mapErr(err)
+}
+
+const ruleSelect = `SELECT r.id, r.kind, r.name, r.body, r.enabled, r.note, r.created_at, r.updated_at,
+	(SELECT count(*) FROM ioc_hashes i WHERE i.rule_id = r.id) FROM rules r`
+
+func (s *Store) Rules(ctx context.Context) ([]Rule, error) {
+	rows, err := s.r.QueryContext(ctx, ruleSelect+` ORDER BY r.kind, r.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Rule{}
+	for rows.Next() {
+		r, err := scanRule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Rule(ctx context.Context, id int64) (Rule, error) {
+	return scanRule(s.r.QueryRowContext(ctx, ruleSelect+` WHERE r.id = ?`, id))
+}
+
+// EnabledYara returns the bodies of all enabled YARA rules, in a stable order.
+func (s *Store) EnabledYara(ctx context.Context) ([]string, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT body FROM rules WHERE kind = 'yara' AND enabled = 1 ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var b string
+		if err := rows.Scan(&b); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// SaveRule inserts (ID 0) or updates a rule. For hash lists the indicator
+// table is rebuilt in the same transaction.
+func (s *Store) SaveRule(ctx context.Context, r Rule) (int64, error) {
+	var iocs []IOC
+	if r.Kind == RuleHashes {
+		var err error
+		if iocs, err = ParseHashList(r.Body); err != nil {
+			return 0, err
+		}
+	}
+	id := r.ID
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		n := now()
+		if id == 0 {
+			res, err := tx.ExecContext(ctx,
+				`INSERT INTO rules (kind, name, body, enabled, note, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`, r.Kind, r.Name, r.Body, b2i(r.Enabled), r.Note, n, n)
+			if err != nil {
+				return err
+			}
+			id, _ = res.LastInsertId()
+		} else {
+			res, err := tx.ExecContext(ctx,
+				`UPDATE rules SET name = ?, body = ?, enabled = ?, note = ?, updated_at = ?
+				 WHERE id = ? AND kind = ?`, r.Name, r.Body, b2i(r.Enabled), r.Note, n, id, r.Kind)
+			if err != nil {
+				return err
+			}
+			if c, _ := res.RowsAffected(); c == 0 {
+				return ErrNotFound
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM ioc_hashes WHERE rule_id = ?`, id); err != nil {
+				return err
+			}
+		}
+		if len(iocs) > 0 {
+			stmt, err := tx.PrepareContext(ctx,
+				`INSERT OR IGNORE INTO ioc_hashes (sha256, rule_id, label) VALUES (?, ?, ?)`)
+			if err != nil {
+				return err
+			}
+			defer stmt.Close()
+			for _, i := range iocs {
+				if _, err := stmt.ExecContext(ctx, i.SHA256, id, i.Label); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return id, mapErr(err)
+}
+
+func (s *Store) DeleteRule(ctx context.Context, id int64) error {
+	res, err := s.w.ExecContext(ctx, `DELETE FROM rules WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// IOCMatches returns indexed file versions whose content matches an enabled
+// hash list entry of the given rule and has no finding for it yet. It is how
+// a newly added hash list reaches back into history without reading any
+// backup data.
+func (s *Store) IOCMatches(ctx context.Context, ruleID int64, limit int) ([]VersionFinding, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT v.id, r.name, i.label FROM ioc_hashes i
+		 JOIN rules r ON r.id = i.rule_id AND r.enabled = 1
+		 JOIN file_versions v ON v.sha256 = i.sha256
+		 WHERE i.rule_id = ? AND NOT EXISTS (
+		   SELECT 1 FROM findings f WHERE f.file_version_id = v.id AND f.engine = 'hashlist' AND f.rule = r.name)
+		 LIMIT ?`, ruleID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VersionFinding
+	for rows.Next() {
+		var f VersionFinding
+		var label string
+		if err := rows.Scan(&f.FileVersionID, &f.Rule, &label); err != nil {
+			return nil, err
+		}
+		f.Kind, f.Severity, f.Engine = KindIOC, "critical", "hashlist"
+		f.Detail = map[string]string{"label": label}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// Hunt states.
+const (
+	HuntQueued    = "queued"
+	HuntRunning   = "running"
+	HuntDone      = "done"
+	HuntFailed    = "failed"
+	HuntCancelled = "cancelled"
+)
+
+// HuntSpec describes what a hunt looks for and where.
+type HuntSpec struct {
+	Hashes      []string `json:"hashes"`
+	Paths       []string `json:"paths"`
+	Yara        string   `json:"yara"`
+	WorkloadIDs []int64  `json:"workload_ids"`
+	// RaiseFindings turns matches into findings, which changes verdicts.
+	RaiseFindings bool `json:"raise_findings"`
+}
+
+type Hunt struct {
+	ID         int64      `json:"id"`
+	Name       string     `json:"name"`
+	Spec       HuntSpec   `json:"spec"`
+	State      string     `json:"state"`
+	Progress   int        `json:"progress"`
+	Total      int        `json:"total"`
+	Error      string     `json:"error"`
+	CreatedBy  string     `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	StartedAt  *time.Time `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	Matches    int        `json:"matches"`
+}
+
+const huntSelect = `SELECT h.id, h.name, h.spec, h.state, h.progress, h.total, h.error, h.created_by,
+	h.created_at, h.started_at, h.finished_at,
+	(SELECT count(*) FROM hunt_matches m WHERE m.hunt_id = h.id) FROM hunts h`
+
+func scanHunt(row interface{ Scan(...any) error }) (Hunt, error) {
+	var h Hunt
+	var spec string
+	var created int64
+	var started, finished sql.NullInt64
+	err := row.Scan(&h.ID, &h.Name, &spec, &h.State, &h.Progress, &h.Total, &h.Error, &h.CreatedBy,
+		&created, &started, &finished, &h.Matches)
+	if err != nil {
+		return h, mapErr(err)
+	}
+	h.CreatedAt, h.StartedAt, h.FinishedAt = unix(created), nullUnix(started), nullUnix(finished)
+	return h, json.Unmarshal([]byte(spec), &h.Spec)
+}
+
+func (s *Store) CreateHunt(ctx context.Context, name string, spec HuntSpec, by string) (int64, error) {
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return 0, err
+	}
+	res, err := s.w.ExecContext(ctx,
+		`INSERT INTO hunts (name, spec, created_by, created_at) VALUES (?, ?, ?, ?)`, name, string(raw), by, now())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) Hunts(ctx context.Context) ([]Hunt, error) {
+	rows, err := s.r.QueryContext(ctx, huntSelect+` ORDER BY h.id DESC LIMIT 200`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Hunt{}
+	for rows.Next() {
+		h, err := scanHunt(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Hunt(ctx context.Context, id int64) (Hunt, error) {
+	return scanHunt(s.r.QueryRowContext(ctx, huntSelect+` WHERE h.id = ?`, id))
+}
+
+// ClaimHunt marks the oldest queued hunt as running and returns it.
+func (s *Store) ClaimHunt(ctx context.Context) (Hunt, bool, error) {
+	var h Hunt
+	found := false
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		h, err = scanHunt(tx.QueryRowContext(ctx, huntSelect+` WHERE h.state = 'queued' ORDER BY h.id LIMIT 1`))
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		_, err = tx.ExecContext(ctx,
+			`UPDATE hunts SET state = 'running', started_at = ? WHERE id = ?`, now(), h.ID)
+		return err
+	})
+	return h, found, err
+}
+
+func (s *Store) HuntProgress(ctx context.Context, id int64, progress, total int) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE hunts SET progress = ?, total = ? WHERE id = ?`, progress, total, id)
+	return err
+}
+
+// FinishHunt sets the final state unless the hunt was cancelled meanwhile.
+func (s *Store) FinishHunt(ctx context.Context, id int64, state, errText string) error {
+	_, err := s.w.ExecContext(ctx,
+		`UPDATE hunts SET state = ?, error = ?, finished_at = ? WHERE id = ? AND state = 'running'`,
+		state, errText, now(), id)
+	return err
+}
+
+// CancelHunt cancels a queued or running hunt.
+func (s *Store) CancelHunt(ctx context.Context, id int64) error {
+	res, err := s.w.ExecContext(ctx,
+		`UPDATE hunts SET state = 'cancelled', finished_at = ? WHERE id = ? AND state IN ('queued', 'running')`,
+		now(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) HuntState(ctx context.Context, id int64) (string, error) {
+	var st string
+	err := s.r.QueryRowContext(ctx, `SELECT state FROM hunts WHERE id = ?`, id).Scan(&st)
+	return st, mapErr(err)
+}
+
+func (s *Store) DeleteHunt(ctx context.Context, id int64) error {
+	res, err := s.w.ExecContext(ctx, `DELETE FROM hunts WHERE id = ? AND state <> 'running'`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ResetInterruptedHunts requeues hunts that were running at shutdown.
+func (s *Store) ResetInterruptedHunts(ctx context.Context) error {
+	_, err := s.w.ExecContext(ctx,
+		`UPDATE hunts SET state = 'queued', progress = 0, started_at = NULL WHERE state = 'running'`)
+	return err
+}
+
+// HuntMatch is one matched file version.
+type HuntMatch struct {
+	FileVersionID int64
+	WorkloadID    int64
+	Indicator     string
+}
+
+func (s *Store) AddHuntMatches(ctx context.Context, huntID int64, matches []HuntMatch) error {
+	if len(matches) == 0 {
+		return nil
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx,
+			`INSERT OR IGNORE INTO hunt_matches (hunt_id, workload_id, file_version_id, indicator)
+			 VALUES (?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, m := range matches {
+			if _, err := stmt.ExecContext(ctx, huntID, m.WorkloadID, m.FileVersionID, m.Indicator); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func scopeClause(col string, ids []int64) (string, []any) {
+	if len(ids) == 0 {
+		return "", nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	return " AND " + col + " IN (?" + strings.Repeat(", ?", len(ids)-1) + ")", args
+}
+
+// HuntIndexMatches answers the hash and path parts of a hunt from the index
+// alone. Path patterns use GLOB syntax; a pattern without wildcards matches
+// as a substring.
+func (s *Store) HuntIndexMatches(ctx context.Context, spec HuntSpec, limit int) ([]HuntMatch, error) {
+	var out []HuntMatch
+	scope, scopeArgs := scopeClause("v.workload_id", spec.WorkloadIDs)
+	collect := func(q string, args []any, indicator func(string) string) error {
+		rows, err := s.r.QueryContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var m HuntMatch
+			var val string
+			if err := rows.Scan(&m.FileVersionID, &m.WorkloadID, &val); err != nil {
+				return err
+			}
+			m.Indicator = indicator(val)
+			out = append(out, m)
+		}
+		return rows.Err()
+	}
+	for _, h := range spec.Hashes {
+		if len(out) >= limit {
+			break
+		}
+		args := append([]any{strings.ToLower(h)}, scopeArgs...)
+		if err := collect(`SELECT v.id, v.workload_id, v.sha256 FROM file_versions v
+			WHERE v.sha256 = ?`+scope+` LIMIT ?`, append(args, limit-len(out)),
+			func(v string) string { return "sha256:" + v }); err != nil {
+			return nil, err
+		}
+	}
+	for _, p := range spec.Paths {
+		if len(out) >= limit {
+			break
+		}
+		pattern := p
+		if !strings.ContainsAny(p, "*?[") {
+			pattern = "*" + p + "*"
+		}
+		args := append([]any{pattern}, scopeArgs...)
+		label := "path:" + p
+		if err := collect(`SELECT v.id, v.workload_id, v.path FROM file_versions v
+			WHERE v.path GLOB ?`+scope+` LIMIT ?`, append(args, limit-len(out)),
+			func(string) string { return label }); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// HuntResult is a matched file version with the snapshots that contain it.
+type HuntResult struct {
+	WorkloadID   int64      `json:"workload_id"`
+	WorkloadName string     `json:"workload_name"`
+	Path         string     `json:"path"`
+	SHA256       string     `json:"sha256"`
+	Size         int64      `json:"size"`
+	Indicator    string     `json:"indicator"`
+	FirstSeq     int64      `json:"first_seq"`
+	LastSeq      *int64     `json:"last_seq"`
+	FirstSeen    time.Time  `json:"first_seen"`
+	LastSeen     *time.Time `json:"last_seen"`
+	Snapshots    int        `json:"snapshots"`
+}
+
+func (s *Store) HuntResults(ctx context.Context, huntID int64, p Page) ([]HuntResult, error) {
+	limit, offset := p.norm(200, 1000)
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT m.workload_id, w.name, v.path, v.sha256, v.size, m.indicator, v.first_seq, v.last_seq,
+		        (SELECT taken_at FROM snapshots sn WHERE sn.workload_id = v.workload_id AND sn.seq = v.first_seq),
+		        (SELECT taken_at FROM snapshots sn WHERE sn.workload_id = v.workload_id AND sn.seq = v.last_seq),
+		        coalesce(v.last_seq, w.head_seq) - v.first_seq + 1
+		 FROM hunt_matches m
+		 JOIN file_versions v ON v.id = m.file_version_id
+		 JOIN workloads w ON w.id = m.workload_id
+		 WHERE m.hunt_id = ? ORDER BY w.name, v.first_seq, v.path LIMIT ? OFFSET ?`, huntID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []HuntResult{}
+	for rows.Next() {
+		var r HuntResult
+		var last, firstSeen, lastSeen sql.NullInt64
+		if err := rows.Scan(&r.WorkloadID, &r.WorkloadName, &r.Path, &r.SHA256, &r.Size, &r.Indicator,
+			&r.FirstSeq, &last, &firstSeen, &lastSeen, &r.Snapshots); err != nil {
+			return nil, err
+		}
+		if last.Valid {
+			r.LastSeq = &last.Int64
+		}
+		r.FirstSeen = unix(firstSeen.Int64)
+		r.LastSeen = nullUnix(lastSeen)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// HuntVersion is an indexed file version to be read during a content hunt.
+type HuntVersion struct {
+	ID        int64
+	Path      string
+	Size      int64
+	MTime     int64
+	ContentID string
+	SHA256    string
+}
+
+// HuntSnapshots lists the scanned snapshots of a workload that still exist
+// in the source, oldest first.
+func (s *Store) HuntSnapshots(ctx context.Context, workloadID int64) ([]Snapshot, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT `+snapshotCols+` FROM snapshots
+		 WHERE workload_id = ? AND seq IS NOT NULL AND gone = 0 ORDER BY seq`, workloadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Snapshot
+	for rows.Next() {
+		sn, err := scanSnapshot(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sn)
+	}
+	return out, rows.Err()
+}
+
+// VersionsIntroducedBetween returns the file versions that first appeared
+// after seq `after` and are present in snapshot `seq`. Reading exactly these
+// from each surviving snapshot covers every distinct version once.
+func (s *Store) VersionsIntroducedBetween(ctx context.Context, workloadID, after, seq, maxSize int64) ([]HuntVersion, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT id, path, size, mtime, content_id, sha256 FROM file_versions
+		 WHERE workload_id = ? AND first_seq > ? AND first_seq <= ?
+		   AND (last_seq IS NULL OR last_seq >= ?) AND size <= ?`,
+		workloadID, after, seq, seq, maxSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HuntVersion
+	for rows.Next() {
+		var v HuntVersion
+		if err := rows.Scan(&v.ID, &v.Path, &v.Size, &v.MTime, &v.ContentID, &v.SHA256); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// WorkloadIDs returns all workload IDs, or the given ones that exist.
+func (s *Store) WorkloadIDs(ctx context.Context, only []int64) ([]int64, error) {
+	scope, args := scopeClause("id", only)
+	rows, err := s.r.QueryContext(ctx, `SELECT id FROM workloads WHERE 1 = 1`+scope+` ORDER BY id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Snaphound">
+  <rect width="64" height="64" rx="14" fill="#12151c"/>
+  <path d="M22 13l16-1 5 9 15 8.5 1 5.5-4.5 4.500L42 42l-4 11H21l-3-29z" fill="#f2efe8"/>
+  <path d="M53.500 27l4.500 2.500 1 5.500-4-1z" fill="#12151c"/>
+  <circle cx="42" cy="25" r="2.200" fill="#12151c"/>
+  <path d="M15 15l17-2.500 3 17-6.500 19.500L18 41z" fill="#8c9bff"/>
+</svg>

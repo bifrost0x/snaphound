@@ -1,0 +1,12 @@
+Snaphound
+Copyright 2026 bifrost0x
+
+The licenses of the Go modules, scripts and fonts that are part of the program
+are in web/public/third-party-licenses.txt. The web interface serves the same
+file as /third-party-licenses.txt.
+
+The container image additionally contains unmodified copies of restic
+(BSD-2-Clause), Kopia (Apache-2.0), BorgBackup (BSD-3-Clause), YARA
+(BSD-3-Clause) and packages of the Debian distribution under their own
+licenses. They run as separate programs. Their license texts are in
+/usr/share/doc inside the image.

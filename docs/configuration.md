@@ -1,0 +1,36 @@
+# Configuration
+
+All settings are environment variables. Sources, rules, users and alert channels are managed in the web
+interface.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SNAPHOUND_LISTEN` | `:8484` | address of the web interface |
+| `SNAPHOUND_DATA_DIR` | `/var/lib/snaphound` | database, key, tool caches |
+| `SNAPHOUND_RUN_DIR` | `/run/snaphound` | files under scan and credentials that a tool needs as a file; use volatile storage. Its contents are deleted on start |
+| `SNAPHOUND_ALLOWED_ROOTS` | `/backups` | directories local repositories may be in, separated by `:` |
+| `SNAPHOUND_MASTER_KEY` | | base64 key that encrypts stored credentials; replaces the key file |
+| `SNAPHOUND_MASTER_KEY_FILE` | `<data>/master.key` | key file, created on first start |
+| `SNAPHOUND_PUBLIC_URL` | | external address; used in alerts and accepted as origin |
+| `SNAPHOUND_SECURE_COOKIES` | on with HTTPS | mark the session cookie `Secure` |
+| `SNAPHOUND_TRUSTED_PROXIES` | | comma-separated networks whose `X-Forwarded-For` is believed |
+| `SNAPHOUND_TLS_CERT`, `SNAPHOUND_TLS_KEY` | | serve HTTPS directly |
+| `SNAPHOUND_SCAN_WORKERS` | `1` | workloads scanned at the same time, up to 16 |
+| `SNAPHOUND_SCAN_TIMEOUT` | `12h` | limit for one snapshot |
+| `SNAPHOUND_MAX_FILE_SIZE` | `4G` | larger files are not read |
+| `SNAPHOUND_ENGINE_MAX_SIZE` | `64M` | larger files are analysed but not passed to YARA and ClamAV |
+| `SNAPHOUND_SENSITIVE_DATA` | `true` | look for keys, tokens, IBANs and card numbers |
+| `SNAPHOUND_CLAMD` | | `host:port` or socket path of clamd |
+| `SNAPHOUND_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+`compose.yaml` adds `SNAPHOUND_BACKUPS`, `SNAPHOUND_BIND`, `SNAPHOUND_PORT`, `SNAPHOUND_UID`, `SNAPHOUND_GID`
+and `SNAPHOUND_RUN_SIZE`; see `.env.example`.
+
+## API
+
+The web interface uses a REST API under `/api/v1`. Create a token under Settings and send it as
+`Authorization: Bearer shd_…`. A token has at most the rights its creator has at the moment and stops working when
+that account is disabled or deleted. `/api/v1/metrics` serves Prometheus metrics to any token, `/healthz` answers
+without one.
+
+A webhook with a signing secret carries `X-Snaphound-Signature`: the hex HMAC-SHA256 of the request body.

@@ -1,0 +1,744 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// File version flags.
+const (
+	FlagAnalysed  = 1
+	FlagEncrypted = 2 // content looks encrypted where structure was expected
+	FlagSkipped   = 4 // content was not analysed (too large or unreadable)
+	FlagMismatch  = 8 // high-entropy content that contradicts the extension
+	// FlagUnchecked marks content the signature engines did not take because
+	// of its size.
+	FlagUnchecked = 16
+	// FlagIncident marks a file whose new name was part of an anomaly.
+	FlagIncident = 32
+	// FlagAmbiguous marks a path that the snapshot lists more than once.
+	FlagAmbiguous = 64
+	// FlagCarried marks content that goes back to an encrypted file of an
+	// earlier snapshot.
+	FlagCarried = 128
+)
+
+// StagedFile is one manifest entry of a scan in progress.
+type StagedFile struct {
+	Path      string
+	Size      int64
+	MTime     int64
+	ContentID string
+	Ref       string
+	Token     string
+}
+
+// StageManifest stores a batch of manifest entries for a running scan.
+func (s *Store) StageManifest(ctx context.Context, snapshotID int64, files []StagedFile) error {
+	if len(files) == 0 {
+		return nil
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx,
+			// Names that differ only in undecodable bytes end up as the same
+			// path. Only one of them could be read, so neither counts as read.
+			`INSERT INTO stage_manifest (snapshot_id, path, size, mtime, content_id, ref, base, token)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT (snapshot_id, path) DO UPDATE SET mtime = -1, content_id = '', token = '', flags = 64`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, f := range files {
+			if _, err := stmt.ExecContext(ctx, snapshotID, f.Path, f.Size, f.MTime, f.ContentID, f.Ref,
+				stripExt(f.Path), f.Token); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// stripExt returns path without its last extension, or "" when the file
+// name has none.
+func stripExt(p string) string {
+	slash := strings.LastIndexByte(p, '/')
+	dot := strings.LastIndexByte(p, '.')
+	if dot <= slash+1 {
+		return ""
+	}
+	return p[:dot]
+}
+
+// ReadLimits tell ClassifyStage which content a scan is going to read.
+type ReadLimits struct {
+	MaxSize       int64  // largest file that is read at all
+	EngineMaxSize int64  // largest file the signature engines get
+	Ruleset       string // current engine rule set, empty without engines
+}
+
+const liveMatch = `v.workload_id = ? AND v.last_seq IS NULL`
+
+// ClassifyStage compares the staged manifest with the newest indexed state
+// of the workload and marks every staged file as added, modified, renamed or
+// unchanged. Where both sides carry a content ID it alone decides; otherwise
+// size and modification time do. Both can be forged, so a file that looks
+// unchanged but carries a different token is marked for a recheck.
+func (s *Store) ClassifyStage(ctx context.Context, snapshotID, workloadID int64, lim ReadLimits) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		steps := []struct {
+			q    string
+			args []any
+		}{
+			{`UPDATE stage_manifest SET change = 'M' WHERE snapshot_id = ? AND EXISTS (
+			    SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.path
+			      AND CASE WHEN v.content_id <> '' AND stage_manifest.content_id <> ''
+			               THEN v.content_id <> stage_manifest.content_id
+			               ELSE v.size <> stage_manifest.size OR v.mtime <> stage_manifest.mtime END)`,
+				[]any{snapshotID, workloadID}},
+			{`UPDATE stage_manifest SET change = 'A' WHERE snapshot_id = ? AND NOT EXISTS (
+			    SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.path)`,
+				[]any{snapshotID, workloadID}},
+			{`UPDATE stage_manifest SET change = 'R' WHERE snapshot_id = ? AND change = 'A' AND base <> ''
+			    AND EXISTS (SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.base
+			      AND NOT EXISTS (SELECT 1 FROM stage_manifest s2
+			                      WHERE s2.snapshot_id = stage_manifest.snapshot_id AND s2.path = v.path))`,
+				[]any{snapshotID, workloadID}},
+			// Content that was analysed before under the same content ID
+			// does not need to be read again, unless the engines have not
+			// seen it with the current signatures.
+			{`UPDATE stage_manifest SET sha256 = v.sha256, entropy = v.entropy, high_frac = v.high_frac,
+			         ftype = v.ftype,
+			         flags = CASE WHEN ? <> '' AND stage_manifest.size > ? THEN 17 ELSE 1 END
+			  FROM (SELECT content_id, sha256, entropy, high_frac, ftype FROM file_versions
+			        WHERE workload_id = ? AND content_id <> '' AND flags & 1 <> 0 GROUP BY content_id) v
+			  WHERE stage_manifest.snapshot_id = ? AND stage_manifest.change <> ''
+			    AND stage_manifest.content_id <> '' AND v.content_id = stage_manifest.content_id
+			    AND (? = '' OR stage_manifest.size > ? OR EXISTS (
+			      SELECT 1 FROM content_verdicts cv WHERE cv.sha256 = v.sha256 AND cv.ruleset = ? AND cv.complete = 1))`,
+				[]any{lim.Ruleset, lim.EngineMaxSize, workloadID, snapshotID, lim.Ruleset, lim.EngineMaxSize, lim.Ruleset}},
+			{`UPDATE stage_manifest SET flags = 4 WHERE snapshot_id = ? AND change <> '' AND flags = 0 AND size > ?`,
+				[]any{snapshotID, lim.MaxSize}},
+			{`UPDATE stage_manifest SET recheck = 1
+			  WHERE snapshot_id = ? AND change = '' AND token <> '' AND size <= ? AND EXISTS (
+			    SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.path
+			      AND v.token <> '' AND v.token <> stage_manifest.token AND v.flags & 1 <> 0)`,
+				[]any{snapshotID, lim.MaxSize, workloadID}},
+		}
+		for _, st := range steps {
+			if _, err := tx.ExecContext(ctx, st.q, st.args...); err != nil {
+				return fmt.Errorf("classify staged manifest: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// unreadVersion matches indexed files whose content could not be read when
+// they were scanned, as opposed to files left out for their size.
+const unreadVersion = `v.flags & 5 = 0`
+
+// StageWanted returns the files whose content still has to be read: changed
+// ones, those to recheck, and with retryUnread also unchanged ones that an
+// earlier scan could not read.
+func (s *Store) StageWanted(ctx context.Context, snapshotID, workloadID int64, retryUnread bool) ([]StagedFile, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT path, size, mtime, content_id, ref FROM stage_manifest
+		 WHERE snapshot_id = ? AND flags = 0 AND (change <> '' OR recheck = 1 OR (? AND EXISTS (
+		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path AND `+unreadVersion+`)))`,
+		snapshotID, retryUnread, workloadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StagedFile
+	for rows.Next() {
+		var f StagedFile
+		if err := rows.Scan(&f.Path, &f.Size, &f.MTime, &f.ContentID, &f.Ref); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// StageCount returns the number of staged files and how many of them changed.
+func (s *Store) StageCount(ctx context.Context, snapshotID int64) (total, changed int64, err error) {
+	err = s.r.QueryRowContext(ctx,
+		`SELECT count(*), coalesce(sum(change <> ''), 0) FROM stage_manifest WHERE snapshot_id = ?`,
+		snapshotID).Scan(&total, &changed)
+	return
+}
+
+// Analysed is the result of reading one file's content.
+type Analysed struct {
+	Path      string
+	ContentID string
+	SHA256    string
+	Entropy   float64
+	HighFrac  float64
+	Type      string
+	Flags     int
+}
+
+// StageAnalysis stores analysis results. A result with a content ID applies
+// to every staged file that shares it.
+func (s *Store) StageAnalysis(ctx context.Context, snapshotID int64, batch []Analysed) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		byPath, err := tx.PrepareContext(ctx,
+			`UPDATE stage_manifest SET sha256 = ?, entropy = ?, high_frac = ?, ftype = ?, flags = ?
+			 WHERE snapshot_id = ? AND path = ?`)
+		if err != nil {
+			return err
+		}
+		defer byPath.Close()
+		byContent, err := tx.PrepareContext(ctx,
+			`UPDATE stage_manifest SET sha256 = ?, entropy = ?, high_frac = ?, ftype = ?, flags = ?
+			 WHERE snapshot_id = ? AND content_id = ? AND flags = 0`)
+		if err != nil {
+			return err
+		}
+		defer byContent.Close()
+		for _, a := range batch {
+			if _, err := byPath.ExecContext(ctx, a.SHA256, a.Entropy, a.HighFrac, a.Type, a.Flags,
+				snapshotID, a.Path); err != nil {
+				return err
+			}
+			if a.ContentID != "" {
+				// The extension mismatch flag is specific to one path.
+				if _, err := byContent.ExecContext(ctx, a.SHA256, a.Entropy, a.HighFrac, a.Type,
+					a.Flags&^FlagMismatch, snapshotID, a.ContentID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// ResolveRechecks turns rechecked files into modified ones when their content
+// differs from the index after all, or when it could not be read. Files that
+// earlier scans could not read get a version of their own once they are read:
+// what the earlier snapshots hold is still unknown.
+func (s *Store) ResolveRechecks(ctx context.Context, snapshotID, workloadID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE stage_manifest SET change = 'M'
+		 WHERE snapshot_id = ? AND recheck = 1 AND (flags & 1 = 0 OR NOT EXISTS (
+		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path
+		     AND v.sha256 = stage_manifest.sha256))`, snapshotID, workloadID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx,
+			`UPDATE stage_manifest SET change = 'U'
+		 WHERE snapshot_id = ? AND change = '' AND flags & 5 <> 0 AND EXISTS (
+		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path AND `+unreadVersion+`)`,
+			snapshotID, workloadID)
+		return err
+	})
+}
+
+// MarkUnchecked records what the signature engines did not look at. Content
+// they refused for its size is flagged; content they failed on counts as
+// unread, which keeps the snapshot from being called clean.
+func (s *Store) MarkUnchecked(ctx context.Context, snapshotID int64, refused, failed []string) error {
+	if len(refused)+len(failed) == 0 {
+		return nil
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for _, sha := range refused {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE stage_manifest SET flags = flags | 16 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
+				return err
+			}
+		}
+		for _, sha := range failed {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE stage_manifest SET flags = flags & ~1 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// MarkIncident flags files whose names belong to an anomaly, so that later
+// snapshots that still hold them inherit the verdict.
+func (s *Store) MarkIncident(ctx context.Context, snapshotID int64, paths []string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx,
+			`UPDATE stage_manifest SET flags = flags | 32 WHERE snapshot_id = ? AND path = ?`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, p := range paths {
+			if _, err := stmt.ExecContext(ctx, snapshotID, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// lastRead selects the newest version of a path whose content was read.
+const lastRead = `SELECT max(p.id) FROM file_versions p
+	WHERE p.workload_id = ? AND p.flags & 1 <> 0 AND p.path = `
+
+// MarkEncrypted flags staged files that look encrypted: a changed or renamed
+// file, or one read for the first time, whose content lost the structure it
+// had when it was last read and turned high-entropy, or a new file whose high-entropy content contradicts its
+// extension. It returns the number of flagged files.
+func (s *Store) MarkEncrypted(ctx context.Context, snapshotID, workloadID int64) (int64, error) {
+	var n int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE stage_manifest SET flags = flags | 2
+			 WHERE snapshot_id = ? AND change IN ('M', 'R', 'U') AND flags & 1 <> 0 AND size >= 4096
+			   AND ftype = 'data' AND high_frac >= 0.5
+			   AND EXISTS (SELECT 1 FROM file_versions v
+			     WHERE v.id = coalesce(
+			       CASE stage_manifest.change WHEN 'R' THEN NULL ELSE (`+lastRead+`stage_manifest.path) END,
+			       (`+lastRead+`stage_manifest.base))
+			     AND v.entropy >= 1.0 AND (v.ftype <> 'data' OR v.high_frac < 0.2))`,
+			snapshotID, workloadID, workloadID)
+		if err != nil {
+			return err
+		}
+		a, _ := res.RowsAffected()
+		res, err = tx.ExecContext(ctx,
+			`UPDATE stage_manifest SET flags = flags | 2
+			 WHERE snapshot_id = ? AND change IN ('A', 'U') AND flags & 10 = 8`, snapshotID)
+		if err != nil {
+			return err
+		}
+		b, _ := res.RowsAffected()
+		n = a + b
+		return nil
+	})
+	return n, err
+}
+
+// CarryIncidents links changed files to the incident their content comes from.
+// Otherwise touching, copying or encrypting the files once more would make
+// later snapshots look clean.
+func (s *Store) CarryIncidents(ctx context.Context, snapshotID, workloadID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for _, st := range []struct {
+			q    string
+			args []any
+		}{
+			// The same encrypted content, wherever it is now.
+			{`UPDATE stage_manifest SET flags = stage_manifest.flags | 128, incident = v.incident
+			  FROM (SELECT sha256, max(incident) AS incident FROM file_versions
+			        WHERE workload_id = ? AND incident > 0 AND flags & 130 <> 0 AND sha256 <> '' GROUP BY sha256) v
+			  WHERE stage_manifest.snapshot_id = ? AND stage_manifest.change <> ''
+			    AND stage_manifest.flags & 1 <> 0
+			    AND v.sha256 = stage_manifest.sha256`, []any{workloadID, snapshotID}},
+			// An encrypted file replaced by other high-entropy data, and a
+			// file that still has the name the incident gave it. Versions
+			// nobody could read in between say nothing and are passed over.
+			{`UPDATE stage_manifest SET incident = v.incident,
+			         flags = stage_manifest.flags | CASE WHEN v.flags & 130 <> 0 THEN 128 ELSE 0 END
+			  FROM (SELECT id, incident, flags FROM file_versions
+			        WHERE workload_id = ? AND incident > 0) v
+			  WHERE stage_manifest.snapshot_id = ? AND stage_manifest.change IN ('M', 'R', 'U')
+			    AND stage_manifest.incident = 0
+			    AND v.id = (` + lastRead + `CASE stage_manifest.change WHEN 'R' THEN stage_manifest.base ELSE stage_manifest.path END)
+			    AND (v.flags & 130 = 0 OR (stage_manifest.ftype = 'data' AND stage_manifest.high_frac >= 0.5))`,
+				[]any{workloadID, snapshotID, workloadID}},
+		} {
+			if _, err := tx.ExecContext(ctx, st.q, st.args...); err != nil {
+				return fmt.Errorf("carry incidents: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// MarkHighEntropy flags every changed high-entropy entry as encrypted and
+// returns their number. It serves disk images, whose blocks carry no type.
+func (s *Store) MarkHighEntropy(ctx context.Context, snapshotID int64) (int64, error) {
+	res, err := s.w.ExecContext(ctx,
+		`UPDATE stage_manifest SET flags = flags | 2
+		 WHERE snapshot_id = ? AND change <> '' AND flags & 1 <> 0 AND high_frac >= 0.9`, snapshotID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ScanFacts are the raw counts of a scan, before scoring.
+type ScanFacts struct {
+	Files     int64 `json:"files"`
+	PrevFiles int64 `json:"prev_files"`
+	Added     int64 `json:"added"`
+	Modified  int64 `json:"modified"`
+	Renamed   int64 `json:"renamed"`
+	Removed   int64 `json:"removed"`
+	// Caught counts files that are the same as before but were read for the
+	// first time.
+	Caught       int64 `json:"caught_up"`
+	BytesChanged int64 `json:"bytes_changed"`
+	Encrypted    int64 `json:"encrypted"`
+	Analysed     int64 `json:"analysed"`
+	NotAnalysed  int64 `json:"not_analysed"`
+	// Unchecked counts changed files too large for the signature engines.
+	Unchecked int64 `json:"unchecked"`
+	// Unread counts all files of the snapshot, changed or not, whose content
+	// could not be read.
+	Unread        int64 `json:"unread"`
+	HighEntropy   int64 `json:"high_entropy"`
+	EntropyChange int64 `json:"entropy_change"`
+}
+
+func (s *Store) ScanFacts(ctx context.Context, snapshotID, workloadID int64) (ScanFacts, error) {
+	var f ScanFacts
+	err := s.r.QueryRowContext(ctx,
+		`SELECT count(*),
+		        coalesce(sum(change = 'A'), 0), coalesce(sum(change = 'M'), 0), coalesce(sum(change = 'R'), 0), coalesce(sum(change = 'U'), 0),
+		        coalesce(sum(CASE WHEN change <> '' THEN size ELSE 0 END), 0),
+		        coalesce(sum(change <> '' AND flags & 2 <> 0), 0),
+		        coalesce(sum(change <> '' AND flags & 1 <> 0), 0),
+		        coalesce(sum(change <> '' AND flags & 1 = 0), 0),
+		        coalesce(sum(change <> '' AND flags & 16 <> 0), 0),
+		        coalesce(sum(change <> '' AND flags & 1 <> 0 AND high_frac >= 0.9), 0)
+		 FROM stage_manifest WHERE snapshot_id = ?`, snapshotID).
+		Scan(&f.Files, &f.Added, &f.Modified, &f.Renamed, &f.Caught, &f.BytesChanged, &f.Encrypted,
+			&f.Analysed, &f.NotAnalysed, &f.Unchecked, &f.HighEntropy)
+	if err != nil {
+		return f, err
+	}
+	err = s.r.QueryRowContext(ctx,
+		`SELECT count(*),
+		        coalesce(sum(NOT EXISTS (SELECT 1 FROM stage_manifest s
+		                                 WHERE s.snapshot_id = ? AND s.path = v.path)), 0)
+		 FROM file_versions v WHERE `+liveMatch, snapshotID, workloadID).Scan(&f.PrevFiles, &f.Removed)
+	if err != nil {
+		return f, err
+	}
+	err = s.r.QueryRowContext(ctx,
+		`SELECT count(*) FROM stage_manifest s WHERE s.snapshot_id = ? AND s.flags & 5 = 0
+		   AND (s.change <> '' OR EXISTS (
+		     SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = s.path AND `+unreadVersion+`))`,
+		snapshotID, workloadID).Scan(&f.Unread)
+	if err != nil {
+		return f, err
+	}
+	// A renamed file leaves its old path behind; that is not a deletion.
+	f.Removed -= f.Renamed
+	if f.Removed < 0 {
+		f.Removed = 0
+	}
+	return f, nil
+}
+
+// StagedChange is a changed file of a scan in progress.
+type StagedChange struct {
+	Path   string
+	Base   string
+	Change string
+	Flags  int
+}
+
+// EachStagedChange calls fn for every added or renamed file.
+func (s *Store) EachStagedChange(ctx context.Context, snapshotID int64, fn func(StagedChange) error) error {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT path, base, change, flags FROM stage_manifest
+		 WHERE snapshot_id = ? AND change IN ('A', 'R')`, snapshotID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c StagedChange
+		if err := rows.Scan(&c.Path, &c.Base, &c.Change, &c.Flags); err != nil {
+			return err
+		}
+		if err := fn(c); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// StagedEncryptedSample returns up to limit paths flagged as encrypted.
+func (s *Store) StagedEncryptedSample(ctx context.Context, snapshotID int64, limit int) ([]string, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT path FROM stage_manifest WHERE snapshot_id = ? AND change <> '' AND flags & 2 <> 0
+		 ORDER BY path LIMIT ?`, snapshotID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// History returns the stats of the most recent scanned snapshots of a
+// workload, newest first.
+func (s *Store) History(ctx context.Context, workloadID int64, limit int) ([]json.RawMessage, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT stats FROM snapshots WHERE workload_id = ? AND seq IS NOT NULL
+		 ORDER BY seq DESC LIMIT ?`, workloadID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var st string
+		if err := rows.Scan(&st); err != nil {
+			return nil, err
+		}
+		out = append(out, json.RawMessage(st))
+	}
+	return out, rows.Err()
+}
+
+// NewFinding is a finding produced by a scan or hunt.
+type NewFinding struct {
+	Kind     string
+	Severity string
+	Engine   string
+	Rule     string
+	// Path binds the finding to the file version live at that path. Empty
+	// for findings about the snapshot as a whole.
+	Path   string
+	SHA256 string
+	Detail any
+}
+
+// ScanOutcome is everything a finished scan commits.
+type ScanOutcome struct {
+	Stats    any
+	Score    float64
+	Findings []NewFinding
+}
+
+// ApplyScan commits a finished scan: the staged manifest becomes the
+// workload's newest indexed state, findings are stored, and verdicts are
+// recomputed. It is a single transaction; a crash before it leaves the index
+// untouched.
+func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out ScanOutcome) error {
+	stats, err := json.Marshal(out.Stats)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		// The source may have been deleted while the scan was running.
+		var head int64
+		if err := tx.QueryRowContext(ctx,
+			`SELECT w.head_seq FROM workloads w JOIN snapshots sn ON sn.workload_id = w.id
+			 WHERE w.id = ? AND sn.id = ? AND sn.state = 'scanning'`, workloadID, snapshotID).Scan(&head); err != nil {
+			return fmt.Errorf("the snapshot is no longer being scanned: %w", mapErr(err))
+		}
+		seq := head + 1
+		// Flagged files start an incident only if the scan raised an alarm.
+		// Otherwise they stay with the incident they came from.
+		raised := slices.ContainsFunc(out.Findings, func(f NewFinding) bool { return f.Kind == KindAnomaly })
+
+		// Close versions that are gone or superseded.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE file_versions SET last_seq = ?
+			 WHERE workload_id = ? AND last_seq IS NULL AND NOT EXISTS (
+			   SELECT 1 FROM stage_manifest s
+			   WHERE s.snapshot_id = ? AND s.path = file_versions.path AND s.change = '')`,
+			head, workloadID, snapshotID); err != nil {
+			return fmt.Errorf("close file versions: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO file_versions (workload_id, path, size, mtime, content_id, token, sha256, entropy,
+			                            high_frac, ftype, flags, first_seq, incident)
+			 SELECT ?, path, size, mtime, content_id, token, sha256, entropy, high_frac, ftype, flags, ?,
+			        CASE WHEN ? AND flags & 34 <> 0 THEN ? ELSE incident END
+			 FROM stage_manifest WHERE snapshot_id = ? AND change <> ''`,
+			workloadID, seq, raised, seq, snapshotID); err != nil {
+			return fmt.Errorf("insert file versions: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE file_versions AS v SET token = s.token FROM stage_manifest s
+			 WHERE s.snapshot_id = ? AND s.change = '' AND v.workload_id = ? AND v.last_seq IS NULL
+			   AND v.path = s.path AND v.token <> s.token`, snapshotID, workloadID); err != nil {
+			return fmt.Errorf("update file tokens: %w", err)
+		}
+
+		n := now()
+		for _, f := range out.Findings {
+			detail, err := json.Marshal(f.Detail)
+			if err != nil {
+				return err
+			}
+			var version sql.NullInt64
+			if f.Path != "" {
+				err := tx.QueryRowContext(ctx,
+					`SELECT id FROM file_versions WHERE workload_id = ? AND last_seq IS NULL AND path = ?`,
+					workloadID, f.Path).Scan(&version.Int64)
+				if err == sql.ErrNoRows {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				version.Valid = true
+				// Content that is read a second time is not a second finding.
+				var known bool
+				if err := tx.QueryRowContext(ctx,
+					`SELECT EXISTS (SELECT 1 FROM findings WHERE file_version_id = ? AND engine = ? AND rule = ?)`,
+					version.Int64, f.Engine, f.Rule).Scan(&known); err != nil {
+					return err
+				}
+				if known {
+					continue
+				}
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO findings (workload_id, snapshot_id, file_version_id, kind, severity, engine,
+				                       rule, path, sha256, detail, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				workloadID, snapshotID, version, f.Kind, f.Severity, f.Engine, f.Rule, f.Path, f.SHA256,
+				string(detail), n); err != nil {
+				return fmt.Errorf("insert finding: %w", err)
+			}
+		}
+
+		// A hash list saved while the scan was finishing has not seen these
+		// files yet, and the scan has not seen the list.
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO findings (workload_id, snapshot_id, file_version_id, kind, severity, engine,
+			                       rule, path, sha256, detail, created_at)
+			 SELECT v.workload_id, ?, v.id, ?, 'critical', 'hashlist', r.name, v.path, v.sha256,
+			        json_object('label', i.label), ?
+			 FROM file_versions v JOIN ioc_hashes i ON i.sha256 = v.sha256
+			 JOIN rules r ON r.id = i.rule_id AND r.enabled = 1
+			 WHERE v.workload_id = ? AND v.first_seq = ? AND v.sha256 <> '' AND NOT EXISTS (
+			   SELECT 1 FROM findings f WHERE f.file_version_id = v.id AND f.engine = 'hashlist' AND f.rule = r.name)`,
+			snapshotID, KindIOC, n, workloadID, seq); err != nil {
+			return fmt.Errorf("match hash lists: %w", err)
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE snapshots SET state = 'scanned', seq = ?, score = ?, stats = ?, scanned_at = ?, error = '', alert = 'verdict'
+			 WHERE id = ?`, seq, out.Score, string(stats), n, snapshotID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE workloads SET head_seq = ? WHERE id = ?`, seq, workloadID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stage_manifest WHERE snapshot_id = ?`, snapshotID); err != nil {
+			return err
+		}
+		return recomputeVerdicts(ctx, tx, workloadID)
+	})
+}
+
+// SkipScan marks a snapshot as not scannable, with the reason.
+func (s *Store) SkipScan(ctx context.Context, snapshotID int64, reason string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stage_manifest WHERE snapshot_id = ?`, snapshotID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx,
+			// Not worth an alert for a workload that never was readable.
+			`UPDATE snapshots SET state = 'skipped', error = ?,
+			   alert = CASE WHEN (SELECT head_seq FROM workloads w WHERE w.id = workload_id) > 0 THEN 'unscanned' ELSE '' END
+			 WHERE id = ? AND state = 'scanning'`, reason, snapshotID)
+		return err
+	})
+}
+
+// recomputeVerdicts derives every scanned snapshot's verdict from the
+// findings. A finding counts until it is marked as a false positive: knowing
+// about malware does not remove it from the backup.
+//
+//   - infected: a malware or IOC finding is bound to a file version
+//     that the snapshot contains.
+//   - suspicious: the snapshot has an anomaly finding of its own, or it
+//     still contains files from it, or copies of them, that amount to at
+//     least half of what an earlier anomaly flagged. Encrypted files do not become clean by being
+//     backed up a second time.
+//   - unknown: neither, but the content of some file could not be read. A
+//     snapshot is never called clean on the strength of files nobody saw.
+//     Disk images are exempt: their blocks are read only on demand.
+//   - clean: none of the above.
+func recomputeVerdicts(ctx context.Context, tx *sql.Tx, workloadID int64) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE snapshots SET verdict = CASE
+		   WHEN EXISTS (
+		     SELECT 1 FROM findings f JOIN file_versions v ON v.id = f.file_version_id
+		     WHERE f.workload_id = snapshots.workload_id AND f.status <> 'false_positive' AND f.kind IN ('malware', 'ioc')
+		       AND v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq))
+		     THEN 'infected'
+		   WHEN EXISTS (
+		     SELECT 1 FROM findings f
+		     WHERE f.snapshot_id = snapshots.id AND f.status <> 'false_positive' AND f.kind = 'anomaly')
+		     THEN 'suspicious'
+		   WHEN (SELECT kind FROM workloads w WHERE w.id = snapshots.workload_id) = 'files' AND EXISTS (
+		     SELECT 1 FROM file_versions v
+		     WHERE v.workload_id = snapshots.workload_id AND `+unreadVersion+`
+		       AND v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq))
+		     THEN 'unknown'
+		   ELSE 'clean' END
+		 WHERE workload_id = ? AND seq IS NOT NULL`, workloadID); err != nil {
+		return fmt.Errorf("recompute verdicts: %w", err)
+	}
+
+	type anomaly struct{ seq, flagged int64 }
+	rows, err := tx.QueryContext(ctx,
+		`SELECT sn.seq, (SELECT count(*) FROM file_versions v
+		                 WHERE v.workload_id = sn.workload_id AND v.first_seq = sn.seq AND v.incident = sn.seq)
+		 FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id
+		 WHERE f.workload_id = ? AND f.status <> 'false_positive' AND f.kind = 'anomaly' AND sn.seq IS NOT NULL
+		 GROUP BY sn.seq`, workloadID)
+	if err != nil {
+		return err
+	}
+	var anomalies []anomaly
+	for rows.Next() {
+		var a anomaly
+		if err := rows.Scan(&a.seq, &a.flagged); err != nil {
+			rows.Close()
+			return err
+		}
+		if a.flagged > 0 {
+			anomalies = append(anomalies, a)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, a := range anomalies {
+		// Later snapshots that still hold at least half of the flagged files.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE snapshots SET verdict = 'suspicious'
+			 WHERE workload_id = ? AND seq > ? AND verdict IN ('clean', 'unknown')
+			   AND (SELECT count(*) FROM file_versions v
+			        WHERE v.workload_id = snapshots.workload_id AND v.incident = ?
+			          AND v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq)) * 2 >= ?`,
+			workloadID, a.seq, a.seq, a.flagged); err != nil {
+			return fmt.Errorf("propagate anomaly: %w", err)
+		}
+	}
+	return nil
+}
+
+// RecomputeVerdicts refreshes the verdicts of a workload after findings
+// changed outside a scan.
+func (s *Store) RecomputeVerdicts(ctx context.Context, workloadID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error { return recomputeVerdicts(ctx, tx, workloadID) })
+}

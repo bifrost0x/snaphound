@@ -1,0 +1,85 @@
+# Sources
+
+Use credentials that can only read. Snaphound opens repositories without locks, but a read-only credential is
+what guarantees it.
+
+The first sync queues the newest snapshots of each workload up to the backfill you choose; older ones are listed
+as skipped. The first scan reads everything, later ones only what changed.
+
+## Proxmox Backup Server
+
+Create a user and a token. A token never has more rights than its user, so **both** need the role:
+
+```sh
+proxmox-backup-manager user create snaphound@pbs
+proxmox-backup-manager user generate-token snaphound@pbs read
+proxmox-backup-manager acl update /datastore/main DatastoreReader --auth-id 'snaphound@pbs'
+proxmox-backup-manager acl update /datastore/main DatastoreReader --auth-id 'snaphound@pbs!read'
+proxmox-backup-manager cert info | grep Fingerprint
+```
+
+The fingerprint is required for the self-signed certificate PBS ships with.
+
+- Container and host backups are read file by file, in both archive formats.
+- VM disks are compared by block. Block contents are read only when an unusual share of them changed.
+- Host backups that hold file archives and disk images are read for the files only. Those with nothing but disk
+  images form a workload of their own.
+- Hard links are listed once, under the name that holds the data.
+- Client-side encrypted backups cannot be read by the server and are skipped.
+
+## restic
+
+The location is what you would pass to `restic -r`, for example `/backups/restic`, `rest:https://nas:8000/host/`,
+`s3:https://s3.example.com/bucket` or `sftp:user@nas:/srv/restic`. User names and passwords have their own fields.
+
+Azure, Google Cloud Storage and Swift locations are accepted, but the interface has no fields for their
+credentials. They work only where the tool finds credentials without environment variables.
+
+## Kopia
+
+Snaphound connects read-only and under its own name, so it never becomes the maintenance owner. For an S3
+endpoint without TLS write `http://host:port`. A Kopia repository server is not supported; connect to the storage.
+
+## BorgBackup
+
+Borg 1.x. Archives are grouped into workloads by their name without the trailing date. For SSH restrict the key
+on the server:
+
+```
+command="borg serve --append-only --restrict-to-repository /srv/borg/nas",restrict ssh-ed25519 AAAA… snaphound
+```
+
+Hard links are read and listed once, under the name that holds the data.
+
+## Snapshot directories
+
+Every direct subdirectory is one snapshot. The time comes from the name (`daily-2026-11-01`) or, failing that,
+from the modification time. Symbolic links are not followed. Names that start with a dot or `_delete.` are ignored.
+
+Snapshots are recognised by the modification time of their directory, because names such as rsnapshot's `daily.0` or
+a number per weekday are handed on. If the newest snapshot is written again under the same dated name, it is scanned
+again; an older one is reported as not scanned. A backup that leaves the directory's own time alone goes unnoticed,
+so do not write to finished snapshots. Snapper snapshots are recognised by their number. rsnapshot sets it after every backup. Plain `rsync -a` copies it from the source instead, so two
+snapshots can end up with the same time; the source then reports an error rather than guess. Use names with a date,
+or run `touch` on the directory after each backup.
+
+An empty root is reported as an error, because a missing mount looks the same.
+
+## SSH host keys
+
+SSH and SFTP sources need the server's host keys. Paste **all** lines that `ssh-keyscan nas` prints and compare
+the fingerprints with the server's own. Unknown or changed keys are refused.
+
+## What has been tested
+
+`test/e2e` runs against real repositories in containers:
+
+| Source | Automated test |
+| --- | --- |
+| PBS | container and host archives in both formats, VM disk, encrypted backup, wrong token and fingerprint |
+| restic | local, REST server with a private CA, S3 gateway, SFTP |
+| Kopia | local, S3 gateway, SFTP |
+| Borg | local, SSH |
+| Directories | local |
+
+Not tested: B2, Azure, Google Cloud Storage, Swift, PBS namespaces against a real server.

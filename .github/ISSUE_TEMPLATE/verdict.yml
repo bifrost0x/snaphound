@@ -1,0 +1,28 @@
+name: Wrong verdict
+description: A snapshot was marked although it is fine, or was called clean although it is not.
+labels: [detection]
+body:
+  - type: markdown
+    attributes:
+      value: Do not attach malware or files from your backups. For a clean verdict that hides an attack, report it privately instead.
+  - type: dropdown
+    id: verdict
+    attributes:
+      label: Verdict shown
+      options: [Clean, Suspicious, Infected, Incomplete]
+    validations:
+      required: true
+  - type: textarea
+    id: reasons
+    attributes:
+      label: Reasons and counts from the snapshot page
+      description: Score, churn, number of files that look encrypted. No file names needed.
+    validations:
+      required: true
+  - type: textarea
+    id: cause
+    attributes:
+      label: What really happened
+      description: For example a system upgrade, a moved photo library, or an encrypted container.
+    validations:
+      required: true

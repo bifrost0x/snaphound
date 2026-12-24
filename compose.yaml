@@ -1,0 +1,50 @@
+# Snaphound
+#
+#   docker compose up -d                      service only
+#   docker compose --profile clamav up -d     with ClamAV as a second engine
+#
+# Settings go into a .env file next to this one; see .env.example.
+name: snaphound
+
+services:
+  snaphound:
+    image: ${SNAPHOUND_IMAGE:-snaphound:local}
+    build: .
+    restart: unless-stopped
+    init: true
+    user: "${SNAPHOUND_UID:-10001}:${SNAPHOUND_GID:-10001}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    ports:
+      - "${SNAPHOUND_BIND:-127.0.0.1}:${SNAPHOUND_PORT:-8484}:8484"
+    environment:
+      SNAPHOUND_PUBLIC_URL: ${SNAPHOUND_PUBLIC_URL:-}
+      SNAPHOUND_TRUSTED_PROXIES: ${SNAPHOUND_TRUSTED_PROXIES:-}
+      SNAPHOUND_SCAN_WORKERS: ${SNAPHOUND_SCAN_WORKERS:-1}
+      SNAPHOUND_SENSITIVE_DATA: ${SNAPHOUND_SENSITIVE_DATA:-true}
+      SNAPHOUND_LOG_LEVEL: ${SNAPHOUND_LOG_LEVEL:-info}
+      SNAPHOUND_CLAMD: ${SNAPHOUND_CLAMD:-}
+    volumes:
+      - data:/var/lib/snaphound
+      # Local repositories, read-only. Everything Snaphound may open on the
+      # local file system has to be below /backups.
+      - "${SNAPHOUND_BACKUPS:-./backups}:/backups:ro"
+    tmpfs:
+      # Credentials and files under scan live here and never reach a disk.
+      - "/run/snaphound:size=${SNAPHOUND_RUN_SIZE:-512m},mode=0700,noexec,nosuid,nodev,uid=${SNAPHOUND_UID:-10001},gid=${SNAPHOUND_GID:-10001}"
+      - /tmp:size=64m,noexec,nosuid,nodev
+
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: [clamav]
+    restart: unless-stopped
+    volumes:
+      - clamav:/var/lib/clamav
+    # Reachable from the snaphound container only; no port is published.
+    expose: ["3310"]
+
+volumes:
+  data:
+  clamav:
