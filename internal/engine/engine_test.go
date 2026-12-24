@@ -296,6 +296,20 @@ rule VENDOR_Hacktool_Socat_Strings
 	condition:
 		false
 }
+rule HKTL_Mimikatz_Strings
+{
+	meta:
+		score = 75
+	condition:
+		false
+}
+rule MAL_APT_Known
+{
+	meta:
+		score = 70
+	condition:
+		false
+}
 rule SUSP_Mine
 {
 	meta:

@@ -360,7 +360,7 @@ func markReplaced(ctx context.Context, tx *sql.Tx, snapshotID, workloadID int64)
 	const dir = `rtrim(path, replace(path, '/', ''))`
 	// Content that was there before under another name was only moved.
 	const opaque = `snapshot_id = ? AND change = 'A' AND flags & 11 = 1 AND size >= 4096 AND ftype = 'data' AND high_frac >= 0.9
-		AND sha256 NOT IN (SELECT sha256 FROM file_versions WHERE workload_id = ?)`
+		AND NOT EXISTS (SELECT 1 FROM file_versions o WHERE o.sha256 = stage_manifest.sha256 AND o.sha256 <> '' AND o.workload_id = ?)`
 	var n int64
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stage_manifest WHERE `+opaque, snapshotID, workloadID).Scan(&n); err != nil {
 		return 0, err

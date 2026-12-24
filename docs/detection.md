@@ -75,11 +75,11 @@ until an administrator asks for it. From then on the server fetches the package 
 nothing but the request. A package that is damaged, too small or does not compile is refused and the old rules stay. The
 rules are protected by HTTPS only, there is no signature. Many of them have no license, so do not pass the package on.
 
-Not every match of these rules makes a backup *infected*. Rules with a score below 75, whose authors call a match
-suspicious rather than malicious, and rules for tools (`Tool`, `Hacktool` or `HKTL` in the name) only add an entry of
-the kind *Indicator* to the findings. Otherwise an ordinary `socat` or `nmap` would mark every backup of a server. The
-other side of this: a tool that an attacker left behind, such as a password dumper, raises no alert either unless
-ClamAV or another rule knows it. Your own rules always count in full.
+Not every match of these rules makes a backup *infected*. Two kinds only add an entry of the kind *Indicator* to the
+findings and send no alert: rules that call a match suspicious and have a score below 75, and rules for socat, nping,
+nmap, nbtscan, microsocks, chisel, gost, frp, ngrok, Process Hacker and AdvancedRun. Otherwise an ordinary `socat` would
+mark every backup of a server. Attackers use these programs too, so have a look at the list now and then. Rules for
+tools made for attacks, such as Mimikatz, and your own rules count in full.
 
 Rules are stored in encoded form, so that a backup of Snaphound's own database does not match them.
 

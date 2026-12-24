@@ -135,7 +135,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
 	}
-	return nil
+	return s.packRules(ctx)
 }
 
 func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {

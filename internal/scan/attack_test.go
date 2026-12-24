@@ -3,13 +3,14 @@ package scan
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/bifrost0x/snaphound/internal/engine"
+	"github.com/bifrost0x/snaphound/internal/execx"
 	"github.com/bifrost0x/snaphound/internal/store"
 )
 
@@ -128,10 +129,30 @@ func TestSlowEncryptionAddsUp(t *testing.T) {
 }
 
 func TestWeakRulesDoNotInfect(t *testing.T) {
-	set := &engine.Set{}
-	hits := []store.ContentHit{{Path: "/a", Matches: `[{"engine":"yara","rule":"r"},{"engine":"clamav","rule":"c"}]`}}
-	got := hitFindings(hits, set)
-	if len(got) != 2 || got[0].Kind != store.KindMalware || got[1].Severity != "critical" {
-		t.Errorf("without a feed: %+v", got)
+	if !execx.Available("yara") {
+		t.Skip("yara is not installed")
+	}
+	for _, tc := range []struct {
+		mark, verdict, kind string
+	}{
+		{"MARK-ODD", "clean", store.KindIndicator},
+		{"MARK-BAD", "infected", store.KindMalware},
+	} {
+		f := newFixture(t)
+		ctx := context.Background()
+		feed := "rule SUSP_Odd\n{\n\tmeta:\n\t\tscore = 65\n\tstrings:\n\t\t$a = \"MARK-ODD\"\n\tcondition:\n\t\t$a\n}\n" +
+			"rule HKTL_Mimikatz\n{\n\tmeta:\n\t\tscore = 75\n\tstrings:\n\t\t$a = \"MARK-BAD\"\n\tcondition:\n\t\t$a\n}\n"
+		if _, err := f.sc.Engines.Build(ctx, nil, feed); err != nil {
+			t.Fatal(err)
+		}
+		f.write(day(1), "a.txt", []byte("some text with "+tc.mark))
+		f.scanAll()
+		if got := f.verdicts()[day(1)]; got != "scanned/"+tc.verdict {
+			t.Errorf("%s: %s", tc.mark, got)
+		}
+		list, _, err := f.st.Findings(ctx, store.FindingFilter{Kind: tc.kind}, store.Page{})
+		if err != nil || len(list) != 1 {
+			t.Errorf("%s: %d findings of the kind %s, %v", tc.mark, len(list), tc.kind, err)
+		}
 	}
 }

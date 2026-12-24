@@ -20,7 +20,8 @@ Counted are messages that a channel would have received, not entries in a table.
 | Windows programs, 4,600 to 6,500 files | 7 | 4 of 8 snapshots infected: a file of VSCodium | none |
 | Data directory of Snaphound, 6 copies | 5 | every snapshot infected: its own rules | none |
 
-"After" was measured with the rules alone and once more with ClamAV. The messages were the same. A first version of the
+"After" was measured with the rules alone on the final version, and with ClamAV on the version before the checks were made
+faster. The messages were the same. A first version of the
 fix raised a false alarm of its own on the Debian upgrade and was changed.
 
 In both document sets the user encrypts 30 files with GnuPG on one day. That raises an alarm, which is right and not
@@ -29,7 +30,8 @@ counted above.
 No alarm in 104 daily changes does not mean that there will never be one. If they were independent, it would only say
 that the rate is probably below 3 %. The sets are few and similar to each other.
 
-The rule hits that are gone from the alerts are still in the list of findings, as indicators.
+The rule hits that are gone from the alerts are still in the list of findings, as indicators. Part of the improvement is
+therefore a decision about what deserves an alert, not a better recognition. [Detection](detection.md) names the rules.
 
 The Debian set was also read without root, as the user of the image. 44 to 60 files such as `/etc/shadow` were out of
 reach. That gave one message about an incomplete backup, and no snapshot was called clean.
@@ -48,9 +50,9 @@ One night with an attack after ten ordinary days, in both document sets. The num
 | overwritten with zeros | never | 50 |
 | encrypted and written as base64 | never | 50 |
 | every other 16 KiB block encrypted, header kept | never | 100 |
-| 5 files a night | never in ten nights | 6th night (A), 5th night (B) |
-| 10 files a night | never in ten nights | 3rd night |
-| 20 files a night | A: never in ten nights, B: 3rd night | 2nd night |
+| 5 files a night | never in ten nights | 7th night (A), 6th night (B) |
+| 10 files a night | never in ten nights | 4th night |
+| 20 files a night | never in ten nights (A), 4th night (B) | 3rd night |
 | attack before the first snapshot | never | never |
 
 5, 10 and 20 files in a single night stay unnoticed in most variants. Tested were 5, 10, 20, 50, 100, 300 and all
@@ -61,10 +63,11 @@ and Office files look the same before and after.
 
 A virtual machine on Proxmox Backup Server with 19 GB of data in 96,000 files, 12 GB of it pictures that do not
 compress, read by file from a server on the same host (16 threads, SSD, no real network). The next two days changed
-about 13,000 and 18,000 files.
+about 13,000 and 18,000 files with 2.0 and 2.4 GB.
 
 | | First scan | Next day | Day after | Peak memory |
 | --- | --- | --- | --- | --- |
+| No rules, after | 2:30 min | 0:26 min | 0:30 min | 525 MB |
 | YARA Forge, before | 8:24 min | 1:08 min | 1:23 min | 782 MB |
 | YARA Forge, after | 2:40 min | 0:27 min | 0:32 min | 798 MB |
 | YARA Forge and ClamAV, before | stopped unfinished after 22 min | | | |
@@ -74,11 +77,13 @@ Before, every batch of files compiled all rules again, files went to ClamAV one 
 the engines worked.
 
 The memory is that of the whole container without the file cache, but with the files that wait for the engines in
-memory. ClamAV ran in a container of its own and needed another 1.1 GB.
+memory. With 30 random files of 62 MB each it was 519 MB. ClamAV ran in a container of its own and needed another 1.1 GB.
 
 Without ClamAV that is about 120 MB/s, as much as a gigabit network carries. For 2 to 3 TB in use the first scan would
 take 5 to 7 hours at that rate, with ClamAV 10 to 15. This is extrapolated, not measured; hard disks, many small files
-or a small server make it longer. Files above 64 MB are not passed to the engines and go faster.
+or a small server make it longer. Files above 64 MB are not passed to the engines and go
+faster. Every older snapshot that is included adds the time for what changed in it. By default one machine is scanned
+after the other. Memory was measured with 96,000 files; how it grows with millions is not known.
 
 ## What this does not show
 
@@ -86,8 +91,8 @@ or a small server make it longer. Files above 64 MB are not passed to the engine
   hit raises an alarm.
 - **Real Windows systems.** The set holds open-source programs, not an installation.
 - **Independence.** The Debian set and documents A were used for tuning. The Windows set and the data directory were not
-  meant to be, but their results led to the lower rank of weak rules and to the encoding of stored rules. Only Ubuntu and
-  documents B had no part in any change.
+  meant to be, but their results led to the lower rank of weak rules and to the encoding of stored rules. Results on
+  documents B were known when the detection was changed. No limit was tuned to them or to Ubuntu.
 - **Attacks on a busy machine.** The attacks hit document folders with few other changes. On a day with a large system
   update, 50 encrypted files are a small share of all changes and may not raise an alarm.
 - **Real ransomware.** The attacks are scripts that do to files what is known of such programs.

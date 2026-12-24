@@ -36,6 +36,19 @@ func TestRulesAreNotStoredInPlainText(t *testing.T) {
 	if err != nil || len(mine) != 2 || mine[0] != own || mine[1] != "rule c { condition: false }" || len(feeds) != 1 || feeds[0] != feed {
 		t.Errorf("enabled rules: %q %q %v", mine, feeds, err)
 	}
+	long := "rule d { strings: $a = \"PLANTED-OLD\" condition: $a } // " + strings.Repeat("PLANTED-OLD ", 5000)
+	if _, err := s.w.ExecContext(ctx, `UPDATE rules SET body = ? WHERE name = 'old'`, long); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if mine, _, err := s.EnabledYara(ctx); err != nil || len(mine) != 2 || mine[1] != long {
+		t.Errorf("after the upgrade: %d rules, %v", len(mine), err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}

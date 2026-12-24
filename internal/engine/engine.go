@@ -45,33 +45,37 @@ type Set struct {
 }
 
 // Weak tells whether a rule of a feed only claims that something is unusual, or
-// recognises a tool that administrators use as well, such as socat or nmap. A
-// match is worth a look but does not make a backup infected.
+// recognises a program that administrators use as well, such as socat. A match
+// is worth a look but does not make a backup infected.
 func (s *Set) Weak(rule string) bool { return s != nil && s.weak[rule] }
 
-// weakScore is the score below which YARA Forge rules count as weak. Forge gives
-// 75 to rules without a score of their own and less to those whose authors call
-// a match suspicious rather than malicious.
+// weakScore is the score below which a YARA Forge rule for something suspicious
+// counts as weak. Forge gives 75 to rules without a score of their own. The
+// score alone does not decide: some rules for known malware have less.
 const weakScore = 75
 
 var (
 	ruleName  = regexp.MustCompile(`^(?:(?:private|global)\s+)*rule\s+(\w+)`)
-	toolRule  = regexp.MustCompile(`(?i)(?:^|_)(?:hktl|hacktool|tool)(?:_|$)`)
 	ruleScore = regexp.MustCompile(`^\s*score\s*=\s*(\d+)\s*$`)
+	suspRule  = regexp.MustCompile(`(?i)(?:^|_)(?:susp|sus|suspicious)(?:_|$)`)
+	toolRule  = regexp.MustCompile(`(?i)(?:^|_)(?:hktl|hacktool|tool)(?:_|$)`)
+	// commonTool names programs with an everyday use. Tools made for attacks,
+	// such as Mimikatz, are not among them.
+	commonTool = regexp.MustCompile(`(?i)(?:^|_)(?:socat|nping|nmap|nbtscan|microsocks|chisel|gost|frp|ngrok|processhacker|advancedrun)(?:_|$)`)
 )
 
-// weakRules lists the rules of a feed with a low score and those for tools.
+// weakRules lists the weak rules of a feed.
 func weakRules(feed string) map[string]bool {
 	weak := map[string]bool{}
 	name := ""
 	for line := range strings.Lines(feed) {
 		if m := ruleName.FindStringSubmatch(line); m != nil {
 			name = m[1]
-			if toolRule.MatchString(name) {
+			if toolRule.MatchString(name) && commonTool.MatchString(name) {
 				weak[name] = true
 			}
 		} else if m := ruleScore.FindStringSubmatch(line); m != nil && name != "" {
-			if n, err := strconv.Atoi(m[1]); err == nil && n < weakScore {
+			if n, err := strconv.Atoi(m[1]); err == nil && n < weakScore && suspRule.MatchString(name) {
 				weak[name] = true
 			}
 			name = "" // only the first score belongs to the metadata
@@ -449,8 +453,9 @@ func (s *Set) ScanDir(ctx context.Context, dir string) (Result, error) {
 	return out, nil
 }
 
-// clamParallel is the number of files clamd checks at the same time. It stays
-// below the ten threads that clamd has by default.
+// clamParallel is the number of files of one batch that clamd checks at the same
+// time. A scan has two batches under way, which stays below the ten threads clamd
+// has by default; what more scans send at once waits in its queue.
 const clamParallel = 4
 
 // clam passes the files to clamd. The first failure of clamd itself ends the

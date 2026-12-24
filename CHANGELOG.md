@@ -31,8 +31,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Matches of YARA Forge rules with a low score, and of its rules for tools such as socat or nmap, are listed as
-  indicators and no longer mark a backup as infected.
+- Matches of YARA Forge rules for suspicious content with a low score, and of its rules for a few common programs such
+  as socat, are listed as indicators. They no longer mark a backup as infected and send no alert.
 - Checks with YARA and ClamAV run beside the reading, with rules that are compiled once. In the measurements the first
   scan took a third of the time.
 

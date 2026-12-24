@@ -116,6 +116,45 @@ func unpackBody(body string) (string, error) {
 	return string(out), nil
 }
 
+// packRules encodes the rules an earlier version stored in plain text and
+// overwrites what is left of them in the file.
+func (s *Store) packRules(ctx context.Context) error {
+	plain := map[int64]string{}
+	rows, err := s.w.QueryContext(ctx, `SELECT id, body FROM rules WHERE kind = 'yara' AND body NOT LIKE 'gz:%'`)
+	if err != nil {
+		return fmt.Errorf("find plain rules: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var body string
+		if err := rows.Scan(&id, &body); err != nil {
+			return err
+		}
+		plain[id] = body
+	}
+	if err := rows.Err(); err != nil || len(plain) == 0 {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	// The setting belongs to the connection, of which there is only one.
+	if _, err := s.w.ExecContext(ctx, `PRAGMA secure_delete = ON`); err != nil {
+		return err
+	}
+	for id, body := range plain {
+		if _, err := s.w.ExecContext(ctx, `UPDATE rules SET body = ? WHERE id = ?`, packBody(RuleYara, body), id); err != nil {
+			return fmt.Errorf("encode rule %d: %w", id, err)
+		}
+	}
+	if _, err := s.w.ExecContext(ctx, `PRAGMA secure_delete = OFF`); err != nil {
+		return err
+	}
+	_, err = s.w.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
 func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 	var r Rule
 	var created, updated int64
