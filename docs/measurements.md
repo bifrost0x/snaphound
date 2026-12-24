@@ -1,0 +1,94 @@
+# Measurements
+
+Taken in December 2026 with the scripts in [hack/measure](../hack/measure) (`run.sh` starts a run). The [plan](../hack/measure/PLAN.md) with the
+data, the attacks and the pass criteria was written before the first run. The first run found weaknesses, they were
+fixed, and every set was measured again. Both results are given.
+
+Rules: YARA Forge Core 0.9.1 of 2026-12-20, 5,088 rules. ClamAV 1.5.5, database 28221. Default settings, 1 GiB memory
+limit for the container.
+
+## False alarms
+
+Counted are messages that a channel would have received, not entries in a table.
+
+| Set | Daily changes | Before | After |
+| --- | --- | --- | --- |
+| Debian server, 12 to 13, up to 47,000 files | 23 | every snapshot infected: `socat`, `nping` | none |
+| Ubuntu server, 24.04 to 26.04, up to 39,000 files | 23 | every snapshot infected: `socat`, `nping` | none |
+| Documents A, 1,000 files | 23 | 1 encryption alarm: text files compressed | none |
+| Documents B, 1,000 files | 23 | 1 encryption alarm: text files compressed | none |
+| Windows programs, 4,600 to 6,500 files | 7 | 4 of 8 snapshots infected: a file of VSCodium | none |
+| Data directory of Snaphound, 6 copies | 5 | every snapshot infected: its own rules | none |
+
+"After" was measured with the rules alone and once more with ClamAV. The messages were the same. A first version of the
+fix raised a false alarm of its own on the Debian upgrade and was changed.
+
+In both document sets the user encrypts 30 files with GnuPG on one day. That raises an alarm, which is right and not
+counted above.
+
+No alarm in 104 daily changes does not mean that there will never be one. If they were independent, it would only say
+that the rate is probably below 3 %. The sets are few and similar to each other.
+
+The rule hits that are gone from the alerts are still in the list of findings, as indicators.
+
+The Debian set was also read without root, as the user of the image. 44 to 60 files such as `/etc/shadow` were out of
+reach. That gave one message about an incomplete backup, and no snapshot was called clean.
+
+## Attacks
+
+One night with an attack after ten ordinary days, in both document sets. The numbers are files hit in that night.
+
+| Variant | Before: alarm from | After: alarm from |
+| --- | --- | --- |
+| encrypted, new extension | 50 | 50 |
+| encrypted in place | 50 | 50 |
+| only the first 64 KiB encrypted | 50 | 50 |
+| every other 16 KiB block encrypted, header included | 50 | 50 |
+| encrypted, random names, originals deleted | never, not even with all files | 50 (A), 20 (B) |
+| overwritten with zeros | never | 50 |
+| encrypted and written as base64 | never | 50 |
+| every other 16 KiB block encrypted, header kept | never | 100 |
+| 5 files a night | never in ten nights | 6th night (A), 5th night (B) |
+| 10 files a night | never in ten nights | 3rd night |
+| 20 files a night | A: never in ten nights, B: 3rd night | 2nd night |
+| attack before the first snapshot | never | never |
+
+5, 10 and 20 files in a single night stay unnoticed in most variants. Tested were 5, 10, 20, 50, 100, 300 and all
+files, nothing in between. With the header kept, only about one file in six is recognised even if all are hit: PDF, pictures
+and Office files look the same before and after.
+
+## Duration
+
+A virtual machine on Proxmox Backup Server with 19 GB of data in 96,000 files, 12 GB of it pictures that do not
+compress, read by file from a server on the same host (16 threads, SSD, no real network). The next two days changed
+about 13,000 and 18,000 files.
+
+| | First scan | Next day | Day after | Peak memory |
+| --- | --- | --- | --- | --- |
+| YARA Forge, before | 8:24 min | 1:08 min | 1:23 min | 782 MB |
+| YARA Forge, after | 2:40 min | 0:27 min | 0:32 min | 798 MB |
+| YARA Forge and ClamAV, before | stopped unfinished after 22 min | | | |
+| YARA Forge and ClamAV, after | 6:13 min | 0:44 min | 0:54 min | 804 MB |
+
+Before, every batch of files compiled all rules again, files went to ClamAV one by one, and reading stood still while
+the engines worked.
+
+The memory is that of the whole container without the file cache, but with the files that wait for the engines in
+memory. ClamAV ran in a container of its own and needed another 1.1 GB.
+
+Without ClamAV that is about 120 MB/s, as much as a gigabit network carries. For 2 to 3 TB in use the first scan would
+take 5 to 7 hours at that rate, with ClamAV 10 to 15. This is extrapolated, not measured; hard disks, many small files
+or a small server make it longer. Files above 64 MB are not passed to the engines and go faster.
+
+## What this does not show
+
+- **Hit rate for malware.** None was downloaded. An EICAR file and one rule in the end-to-end tests only prove that a
+  hit raises an alarm.
+- **Real Windows systems.** The set holds open-source programs, not an installation.
+- **Independence.** The Debian set and documents A were used for tuning. The Windows set and the data directory were not
+  meant to be, but their results led to the lower rank of weak rules and to the encoding of stored rules. Only Ubuntu and
+  documents B had no part in any change.
+- **Attacks on a busy machine.** The attacks hit document folders with few other changes. On a day with a large system
+  update, 50 encrypted files are a small share of all changes and may not raise an alarm.
+- **Real ransomware.** The attacks are scripts that do to files what is known of such programs.
+- **Your data.** Other programs, databases and habits can lead to other results.

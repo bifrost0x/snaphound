@@ -85,7 +85,8 @@ hardened systemd service on Debian 13. See [docs/install.md](docs/install.md).
 "Clean" is only as good as the rules you load: without YARA rules, ClamAV or hash lists there is no malware
 detection, only change analysis. Inside virtual machines not every file system can be read; what cannot is never called
 clean.
-[docs/detection.md](docs/detection.md) explains the method and its limits.
+[docs/detection.md](docs/detection.md) explains the method and its limits, [docs/measurements.md](docs/measurements.md)
+how it did on real systems and simulated attacks.
 
 ## Documentation
 
@@ -93,6 +94,7 @@ clean.
 [Configuration](docs/configuration.md) ·
 [Sources](docs/sources.md) ·
 [Detection](docs/detection.md) ·
+[Measurements](docs/measurements.md) ·
 [Architecture](docs/architecture.md) ·
 [Security](SECURITY.md) ·
 [Contributing](CONTRIBUTING.md)

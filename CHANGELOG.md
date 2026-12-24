@@ -22,6 +22,21 @@ All notable changes to this project are documented here. The format follows
 - Download of files and folders from a scanned snapshot.
 - YARA Forge Core as an optional rule set that is updated weekly.
 - Alerts about incomplete backups.
+- Detection of files that were encrypted under random names, overwritten with zeros or encoded afterwards, and of
+  attacks spread over several nights.
+- Measurements of false alarms, detection and duration, with the scripts to repeat them.
 - A note on each source whether its credentials could delete backups.
 - An overview that draws the backups of each workload as the stripes of a hound, with a collar on the last clean one.
 - Installation with Docker Compose, as an LXC container on Proxmox VE and as a systemd service.
+
+### Changed
+
+- Matches of YARA Forge rules with a low score, and of its rules for tools such as socat or nmap, are listed as
+  indicators and no longer mark a backup as infected.
+- Checks with YARA and ClamAV run beside the reading, with rules that are compiled once. In the measurements the first
+  scan took a third of the time.
+
+### Fixed
+
+- Compressing many files, or renaming them without a change to their content, raised an encryption alarm.
+- A backup of Snaphound's own database matched the YARA rules stored in it.
