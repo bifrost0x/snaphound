@@ -62,6 +62,39 @@ func (s *Store) QueueNotification(ctx context.Context, channels []int64, event s
 	})
 }
 
+// QueueOverdue stores the alert about missing backups and remembers which
+// outage of each workload it was about.
+func (s *Store) QueueOverdue(ctx context.Context, channels []int64, event string, newest map[int64]int64) error {
+	n := now()
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for _, id := range channels {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO notifications (channel_id, event, next_at, created_at) VALUES (?, ?, ?, ?)`, id, event, n, n); err != nil {
+				return err
+			}
+		}
+		for id, at := range newest {
+			if _, err := tx.ExecContext(ctx, `UPDATE workloads SET overdue_for = ? WHERE id = ?`, at, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// QueueReport stores a summary for one channel and starts its next period.
+func (s *Store) QueueReport(ctx context.Context, channel int64, event string, from time.Time) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO notifications (channel_id, event, next_at, created_at) VALUES (?1, ?2, ?3, ?3)`,
+			channel, event, now()); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE channels SET report_from = ? WHERE id = ?`, from.Unix(), channel)
+		return err
+	})
+}
+
 // DueNotifications returns the alerts whose delivery to a channel should be
 // tried now.
 func (s *Store) DueNotifications(ctx context.Context, channelID int64) ([]Notification, error) {

@@ -284,10 +284,17 @@ func TestEndToEnd(t *testing.T) {
 			}
 			var summary struct {
 				LastCleanID *int64 `json:"last_clean_id"`
+				Incident    *struct {
+					FirstID  int64 `json:"first_id"`
+					Affected int   `json:"affected"`
+				} `json:"incident"`
 			}
 			c.do("GET", fmt.Sprintf("/api/v1/workloads/%d", w.ID), nil, &summary)
 			if summary.LastCleanID == nil || *summary.LastCleanID != snaps[6].ID {
 				t.Errorf("last clean snapshot is %v, want %d", summary.LastCleanID, snaps[6].ID)
+			}
+			if in := summary.Incident; in == nil || in.FirstID != snaps[7].ID || in.Affected < 150 {
+				t.Errorf("incident: %+v", in)
 			}
 		})
 	}

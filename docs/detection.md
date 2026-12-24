@@ -19,6 +19,27 @@ least half of the first count. Touching, copying or encrypting them again does n
 VM disks have no files to look at. There, an alarm needs both an unusual share of changed blocks and nearly all of
 them being random data.
 
+## Simulated attack
+
+![Simulated attack](screenshots/self-test.png)
+
+Once a week, and on request, Snaphound tests each workload whose newest snapshot is clean. It takes the files of that
+snapshot from the index, replaces them on paper with random data and lets the same code judge the result that judges
+real scans. It tries all files encrypted in place, all files encrypted and renamed, and then looks for the smallest
+number of files that still raises an alarm. For images it does the same with blocks. Neither the repository nor the
+index changes.
+
+The result holds for an attack in one night on files like those in the snapshot. It does not cover an attacker who
+encrypts a few files per night, or one who disguises the encrypted data.
+
+## Missing backups
+
+After four backups at different times Snaphound knows the usual interval. The next backup is overdue after twice that
+time, but never sooner than six hours. If the schedule has a pause that comes back every week, such as nights or
+weekends, the limit is a quarter more than that pause; the hour of the day is not taken into account. In the first
+week, before a weekend has been seen, it is at least 90 hours. The check needs a
+source that could be read since. Switch it off on the workload page for machines that are no longer backed up.
+
 ## Signatures
 
 Changed files are passed to YARA and ClamAV. Verdicts are cached by content and rule set, so identical files are

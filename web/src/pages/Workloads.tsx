@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorText } from '../api/client';
-import type { Snapshot, Workload } from '../api/types';
+import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
+import { DrillPanel, IncidentPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { TimelineStrip } from '../components/Timeline';
 import {
@@ -245,7 +246,7 @@ export function WorkloadPage() {
   const { toast } = useFeedback();
   const [offset, setOffset] = useState(0);
   const [restoreOpen, setRestoreOpen] = useState(false);
-  const workload = useApi<Workload>(`/workloads/${id}`, { poll: 12_000 });
+  const workload = useApi<WorkloadDetail>(`/workloads/${id}`, { poll: 12_000 });
   const base = `/workloads/${id}/snapshots?limit=${PAGE}`;
   const snapshots = useApi<Snapshot[]>(offset ? `${base}&offset=${offset}` : base, { poll: 12_000 });
 
@@ -297,8 +298,13 @@ export function WorkloadPage() {
                   </p>
                 </Notice>
               )}
-              <CleanCallout workload={wl} onRestore={() => setRestoreOpen(true)} />
+              <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
+              {!wl.incident && <CleanCallout workload={wl} onRestore={() => setRestoreOpen(true)} />}
               {wl.kind === 'image' && <ImageScopeNote />}
+              <div className="panel-pair">
+                <DrillPanel workload={wl} onChanged={workload.reload} />
+                <SchedulePanel workload={wl} onChanged={workload.reload} />
+              </div>
             </div>
           )}
         </Async>

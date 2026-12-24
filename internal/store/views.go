@@ -29,6 +29,8 @@ type WorkloadSummary struct {
 	// Recent holds the verdicts of the newest scanned snapshots, oldest
 	// first, for the timeline strip.
 	Recent []string `json:"recent"`
+	Freshness
+	Drill *Drill `json:"drill"`
 }
 
 // Unscanned is a snapshot that has no verdict.
@@ -114,11 +116,39 @@ func (s *Store) WorkloadSummaries(ctx context.Context, sourceID int64) ([]Worklo
 		}
 		out = append(out, w)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, s.annotate(ctx, out)
 }
 
 func (s *Store) WorkloadSummary(ctx context.Context, id int64) (WorkloadSummary, error) {
-	return scanWorkloadSummary(s.r.QueryRowContext(ctx, workloadSummarySelect+` WHERE w.id = ?`, id))
+	w, err := scanWorkloadSummary(s.r.QueryRowContext(ctx, workloadSummarySelect+` WHERE w.id = ?`, id))
+	if err != nil {
+		return w, err
+	}
+	list := []WorkloadSummary{w}
+	err = s.annotate(ctx, list)
+	return list[0], err
+}
+
+// annotate adds what is not part of the main query.
+func (s *Store) annotate(ctx context.Context, list []WorkloadSummary) error {
+	fresh, err := s.Freshness(ctx)
+	if err != nil {
+		return err
+	}
+	drills, err := s.Drills(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		list[i].Freshness = fresh[list[i].ID]
+		if d, ok := drills[list[i].ID]; ok {
+			list[i].Drill = &d
+		}
+	}
+	return nil
 }
 
 // Overview is the dashboard aggregate.
@@ -416,15 +446,22 @@ type Channel struct {
 	Enabled     bool      `json:"enabled"`
 	LastError   string    `json:"last_error"`
 	CreatedAt   time.Time `json:"created_at"`
+	// LastOKAt is when the destination last accepted a message.
+	LastOKAt *time.Time `json:"last_ok_at"`
+	// Report is "", weekly or monthly.
+	Report     string    `json:"report"`
+	ReportFrom time.Time `json:"-"`
 }
 
-const channelCols = `id, name, kind, config, min_severity, enabled, last_error, created_at`
+const channelCols = `id, name, kind, config, min_severity, enabled, last_error, created_at, last_ok_at, report, report_from`
 
 func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	var c Channel
-	var created int64
-	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Config, &c.MinSeverity, &c.Enabled, &c.LastError, &created)
-	c.CreatedAt = unix(created)
+	var created, from int64
+	var okAt sql.NullInt64
+	err := row.Scan(&c.ID, &c.Name, &c.Kind, &c.Config, &c.MinSeverity, &c.Enabled, &c.LastError, &created,
+		&okAt, &c.Report, &from)
+	c.CreatedAt, c.LastOKAt, c.ReportFrom = unix(created), nullUnix(okAt), unix(from)
 	return c, mapErr(err)
 }
 
@@ -451,8 +488,9 @@ func (s *Store) Channel(ctx context.Context, id int64) (Channel, error) {
 
 func (s *Store) CreateChannel(ctx context.Context, c Channel) (int64, error) {
 	res, err := s.w.ExecContext(ctx,
-		`INSERT INTO channels (name, kind, config, min_severity, enabled, created_at) VALUES (?, ?, x'', ?, ?, ?)`,
-		c.Name, c.Kind, c.MinSeverity, b2i(c.Enabled), now())
+		`INSERT INTO channels (name, kind, config, min_severity, enabled, created_at, report, report_from)
+		 VALUES (?, ?, x'', ?, ?, ?, ?, ?)`,
+		c.Name, c.Kind, c.MinSeverity, b2i(c.Enabled), now(), c.Report, now())
 	if err != nil {
 		return 0, mapErr(err)
 	}
@@ -461,8 +499,9 @@ func (s *Store) CreateChannel(ctx context.Context, c Channel) (int64, error) {
 
 func (s *Store) UpdateChannel(ctx context.Context, c Channel) error {
 	res, err := s.w.ExecContext(ctx,
-		`UPDATE channels SET name = ?, min_severity = ?, enabled = ? WHERE id = ?`,
-		c.Name, c.MinSeverity, b2i(c.Enabled), c.ID)
+		`UPDATE channels SET name = ?, min_severity = ?, enabled = ?,
+		   report_from = CASE WHEN report = ? THEN report_from ELSE ? END, report = ? WHERE id = ?`,
+		c.Name, c.MinSeverity, b2i(c.Enabled), c.Report, now(), c.Report, c.ID)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -472,13 +511,23 @@ func (s *Store) UpdateChannel(ctx context.Context, c Channel) error {
 	return nil
 }
 
+// ForgetChannelResult is called when a channel was changed: earlier messages
+// say nothing about the new settings.
+func (s *Store) ForgetChannelResult(ctx context.Context, id int64) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE channels SET last_error = '', last_ok_at = NULL WHERE id = ?`, id)
+	return err
+}
+
 func (s *Store) SetChannelConfig(ctx context.Context, id int64, sealed []byte) error {
 	_, err := s.w.ExecContext(ctx, `UPDATE channels SET config = ? WHERE id = ?`, sealed, id)
 	return err
 }
 
-func (s *Store) SetChannelError(ctx context.Context, id int64, errText string) error {
-	_, err := s.w.ExecContext(ctx, `UPDATE channels SET last_error = ? WHERE id = ?`, errText, id)
+// SetChannelResult records whether the destination accepted a message.
+func (s *Store) SetChannelResult(ctx context.Context, id int64, errText string) error {
+	_, err := s.w.ExecContext(ctx,
+		`UPDATE channels SET last_error = ?1, last_ok_at = CASE WHEN ?1 = '' THEN ?2 ELSE last_ok_at END WHERE id = ?3`,
+		errText, now(), id)
 	return err
 }
 

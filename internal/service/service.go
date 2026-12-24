@@ -64,6 +64,7 @@ type Service struct {
 
 	wake   chan struct{}
 	alerts chan struct{}
+	drill  chan struct{}
 	wg     sync.WaitGroup
 
 	engineMu      sync.Mutex
@@ -114,6 +115,7 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 		hunts:   map[int64]context.CancelFunc{},
 		wake:    make(chan struct{}, 1),
 		alerts:  make(chan struct{}, 1),
+		drill:   make(chan struct{}, 1),
 	}
 	s.Scanner = &scan.Scanner{Store: st, Engines: engines, Options: cfg.Scan, Log: log}
 	return s, nil
@@ -158,7 +160,8 @@ func (s *Service) Start(ctx context.Context) error {
 		// A rule that no longer compiles must not keep the service down.
 		s.Log.Error("signature rules could not be loaded; scans wait until this is fixed", "error", err)
 	}
-	s.wg.Add(4 + s.cfg.ScanWorkers)
+	s.wg.Add(5 + s.cfg.ScanWorkers)
+	go s.drillLoop(ctx)
 	go s.matchHashLists(ctx)
 	go s.alertLoop(ctx)
 	go s.syncLoop(ctx)
@@ -399,9 +402,9 @@ func (s *Service) Sync(ctx context.Context, src store.Source) (store.SyncResult,
 	// failed attempt.
 	if err != nil && src.LastError == "" {
 		s.notify(ctx, notify.Event{
-			Type: "source_error", Severity: "medium",
+			Type: "source_error", Severity: "high",
 			Title:   "Backup source unreachable: " + src.Name,
-			Message: "Snaphound could not read " + src.Name + ": " + errText,
+			Message: "Snaphound could not read " + src.Name + ": " + errText + ". Its new backups are not checked until this is fixed.",
 			URL:     s.link("/sources"),
 		})
 	}
@@ -676,8 +679,8 @@ func (s *Service) SendTo(ctx context.Context, c store.Channel, ev notify.Event) 
 	if err != nil {
 		text = err.Error()
 	}
-	if text != c.LastError {
-		_ = s.Store.SetChannelError(ctx, c.ID, text)
+	if serr := s.Store.SetChannelResult(context.WithoutCancel(ctx), c.ID, text); serr != nil {
+		s.Log.Error("record delivery", "channel", c.Name, "error", serr)
 	}
 	return err
 }
@@ -701,17 +704,26 @@ func (s *Service) queue(ctx context.Context, ev *notify.Event, settled ...int64)
 	if err != nil {
 		return err
 	}
-	channels, err := s.Store.Channels(ctx)
+	ids, err := s.receivers(ctx, ev.Severity)
 	if err != nil {
 		return err
 	}
+	return s.Store.QueueNotification(ctx, ids, string(body), settled...)
+}
+
+// receivers returns the channels that want events of a severity.
+func (s *Service) receivers(ctx context.Context, severity string) ([]int64, error) {
+	channels, err := s.Store.Channels(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var ids []int64
 	for _, c := range channels {
-		if c.Enabled && notify.Rank(ev.Severity) >= notify.Rank(c.MinSeverity) {
+		if c.Enabled && notify.Rank(severity) >= notify.Rank(c.MinSeverity) {
 			ids = append(ids, c.ID)
 		}
 	}
-	return s.Store.QueueNotification(ctx, ids, string(body), settled...)
+	return ids, nil
 }
 
 func (s *Service) kickAlerts() {
@@ -728,6 +740,12 @@ func (s *Service) alertLoop(ctx context.Context) {
 	for {
 		if err := s.announce(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("queue alerts", "error", err)
+		}
+		if err := s.announceOverdue(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look for missing backups", "error", err)
+		}
+		if err := s.queueReports(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			s.Log.Error("write report", "error", err)
 		}
 		if err := s.deliver(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("deliver notifications", "error", err)

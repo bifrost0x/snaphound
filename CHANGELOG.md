@@ -11,5 +11,9 @@ All notable changes to this project are documented here. The format follows
 - Read-only sources: Proxmox Backup Server, restic, Kopia, BorgBackup and snapshot directories.
 - Detection of encryption events by comparing consecutive snapshots.
 - Malware checks with YARA rules, ClamAV and SHA-256 lists, and hunts across all indexed snapshots.
-- Web interface with roles, audit log and API tokens; alerts through ntfy, webhook and e-mail.
+- Web interface with roles, audit log and API tokens; alerts through ntfy, Gotify, Telegram, WhatsApp,
+  webhook and e-mail.
+- Alerts about missing backups, and a weekly or monthly report.
+- A weekly simulated attack per workload that shows what the detection would notice.
+- Step-by-step help on the page of a workload with a finding.
 - Installation with Docker Compose, as an LXC container on Proxmox VE and as a systemd service.

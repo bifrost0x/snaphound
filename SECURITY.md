@@ -34,6 +34,8 @@ configure, and to ClamAV if enabled. The ClamAV container downloads signatures f
 - restic, Kopia, Borg, YARA and ClamAV parse untrusted data in memory-unsafe or complex code. They run in the same
   container as the service, without privileges, but not in a sandbox of their own.
 - Administrators can point sources and webhooks at any address the service can reach.
+- Alerts name workloads, snapshots and up to a few reasons. ntfy.sh, Telegram, Meta and mail providers can read them.
+  Use a self-hosted service if they must not.
 - Ten failed sign-ins lock an account name for 15 minutes, for its owner as well. Keep the service off the public
   internet or behind a proxy that limits access.
 - Without HTTPS, passwords and session cookies cross the network in the clear.

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, Workload } from '../api/types';
 import { EngineList, EngineNotice } from '../components/EngineStatus';
 import { IconPlus } from '../components/icons';
+import { ProtectionPanel } from '../components/Protection';
 import { TimelineStrip } from '../components/Timeline';
 import {
   Async,
@@ -33,7 +34,14 @@ function headline(o: OverviewData): string {
   if (waiting === workloads) return 'Waiting for the first scan results';
   if (incomplete === workloads)
     return workloads === 1 ? 'Your workload could not be read completely' : 'No workload could be read completely';
-  const rest = [incomplete > 0 && `, ${incomplete} incomplete`, waiting > 0 && `, ${waiting} not scanned yet`].filter(Boolean).join('');
+  const late = o.workloads.filter((w) => w.overdue).length;
+  const rest = [
+    incomplete > 0 && `, ${incomplete} incomplete`,
+    waiting > 0 && `, ${waiting} not scanned yet`,
+    late > 0 && `, ${late} without a new backup`,
+  ]
+    .filter(Boolean)
+    .join('');
   if (alarming > 0) {
     return workloads === 1
       ? 'Your workload needs attention'
@@ -85,6 +93,11 @@ export function WorkloadCard({ workload: w }: { workload: Workload }) {
           <span className="muted">No open findings</span>
         )}
         {w.pending > 0 && <span className="muted">{plural(w.pending, 'scan')} pending</span>}
+        {w.overdue && (
+          <Link to={`/workloads/${w.id}`} className="text-warning">
+            No backup since <RelativeTime value={w.newest_at} />
+          </Link>
+        )}
         {w.unscanned && (
           <Link to={`/snapshots/${w.unscanned.id}`} className="text-warning">
             Newest snapshot not scanned
@@ -151,7 +164,7 @@ export function Overview() {
           )
         }
       />
-      {summary.sources > 0 && <EngineNotice engines={engines} />}
+      {summary.sources > 0 && engines.problem && <EngineNotice engines={engines} />}
       <Async state={overview}>
         {() =>
           summary.sources === 0 ? (
@@ -185,6 +198,7 @@ export function Overview() {
                   New snapshots from there are not being checked.
                 </Notice>
               )}
+              <ProtectionPanel overview={overview.data!} />
               <section>
                 <h2 className="section-title">Workloads</h2>
                 {workloads.length > 0 ? (

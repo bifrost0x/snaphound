@@ -89,6 +89,15 @@ export function formatInterval(sec: number): string {
   return `every ${Math.round(sec / 60)} minutes`;
 }
 
+/** A measured interval, rounded to what a schedule looks like. */
+export function formatRhythm(sec: number): string {
+  const hours = Math.round(sec / 3600);
+  if (hours <= 1) return 'every hour';
+  if (hours < 22) return `every ${hours} hours`;
+  if (hours <= 26) return 'every day';
+  return `every ${Math.round(hours / 24)} days`;
+}
+
 /** Turns a snake_case key into a label. */
 export function humanize(key: string): string {
   const s = key.replace(/[_-]+/g, ' ').trim();

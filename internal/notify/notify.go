@@ -1,4 +1,5 @@
-// Package notify delivers alerts to webhook, ntfy and SMTP destinations.
+// Package notify delivers alerts to push services, messengers, webhooks and
+// mail servers.
 package notify
 
 import (
@@ -37,7 +38,7 @@ func Rank(sev string) int {
 
 // Event is one alert.
 type Event struct {
-	Type     string    `json:"type"` // verdict, source_error, test
+	Type     string    `json:"type"` // verdict, snapshot_unscanned, backup_overdue, source_error, report, test
 	Severity string    `json:"severity"`
 	Title    string    `json:"title"`
 	Message  string    `json:"message"`
@@ -52,8 +53,10 @@ type Event struct {
 // Kinds lists the channel kinds and their configuration keys. Keys marked
 // secret are never returned by the API.
 type KindSpec struct {
-	ID     string      `json:"id"`
-	Name   string      `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Setup lists what has to be done on the other side first.
+	Setup  []string    `json:"setup"`
 	Fields []FieldSpec `json:"fields"`
 }
 
@@ -66,20 +69,64 @@ type FieldSpec struct {
 	Target      bool   `json:"-"`
 	Required    bool   `json:"required"`
 	Placeholder string `json:"placeholder,omitempty"`
+	Default     string `json:"default,omitempty"`
 	Help        string `json:"help,omitempty"`
 }
 
 var Kinds = []KindSpec{
-	{ID: "ntfy", Name: "ntfy", Fields: []FieldSpec{
+	{ID: "ntfy", Name: "ntfy", Setup: []string{
+		"Install the ntfy app and subscribe to a topic. On the public server anyone who knows the topic can read it, so pick a name nobody can guess.",
+		"Enter the address of the topic here.",
+	}, Fields: []FieldSpec{
 		{Key: "url", Label: "Topic URL", Type: "text", Target: true, Required: true, Placeholder: "https://ntfy.example.com/backups"},
 		{Key: "token", Label: "Access token", Type: "password", Secret: true},
 	}},
-	{ID: "webhook", Name: "Webhook", Fields: []FieldSpec{
+	{ID: "gotify", Name: "Gotify", Setup: []string{
+		"In Gotify open Apps and create an application.",
+		"Copy its token. A client token does not work.",
+	}, Fields: []FieldSpec{
+		{Key: "url", Label: "Server URL", Type: "text", Target: true, Required: true, Placeholder: "https://gotify.example.com"},
+		{Key: "token", Label: "Application token", Type: "password", Secret: true, Required: true},
+	}},
+	{ID: "telegram", Name: "Telegram", Setup: []string{
+		"Write to @BotFather in Telegram, send /newbot and copy the token.",
+		"Open the new bot and send it any message, or add it to a group and write there. A bot cannot write first.",
+		"Enter the token here and look up the chat.",
+	}, Fields: []FieldSpec{
+		{Key: "token", Label: "Bot token", Type: "password", Secret: true, Required: true},
+		{Key: "chat", Label: "Chat ID", Type: "text", Required: true, Placeholder: "123456789",
+			Help: "A number, negative for groups, or @name for a public channel."},
+		{Key: "topic", Label: "Topic ID", Type: "text", Help: "Only for groups with topics."},
+	}},
+	{ID: "whatsapp", Name: "WhatsApp (Meta Cloud API)", Setup: []string{
+		"Create an app with WhatsApp at developers.facebook.com. Note the phone number ID and create a permanent access token.",
+		"WhatsApp only allows alerts that use an approved template. Create one of the category Utility with the body: Snaphound reports: {{1}}. Details: {{2}}. Check your backups.",
+		"Wait until Meta has approved the template, then enter its name and language here.",
+	}, Fields: []FieldSpec{
+		{Key: "phone_id", Label: "Phone number ID", Type: "text", Required: true, Placeholder: "106540352242922",
+			Help: "The ID of the sending number, not the number itself."},
+		{Key: "token", Label: "Access token", Type: "password", Secret: true, Required: true},
+		{Key: "to", Label: "Recipient", Type: "text", Required: true, Placeholder: "+49 151 23456789",
+			Help: "With country code. The recipient must have agreed to get messages."},
+		{Key: "template", Label: "Template name", Type: "text", Required: true, Default: "snaphound_alert"},
+		{Key: "language", Label: "Template language", Type: "text", Required: true, Default: "en_US"},
+	}},
+	{ID: "waha", Name: "WhatsApp (own WAHA server)", Setup: []string{
+		"Run WAHA, a self-hosted WhatsApp gateway, and link it to an account with the QR code.",
+		"WAHA is not made by WhatsApp. WhatsApp may block accounts that are used this way, so do not link your main number.",
+	}, Fields: []FieldSpec{
+		{Key: "url", Label: "Server URL", Type: "text", Target: true, Required: true, Placeholder: "http://waha:3000"},
+		{Key: "key", Label: "API key", Type: "password", Secret: true},
+		{Key: "to", Label: "Recipient", Type: "text", Required: true, Placeholder: "+49 151 23456789",
+			Help: "A number with country code, or a chat ID such as 1203630...@g.us for a group."},
+		{Key: "session", Label: "Session", Type: "text", Default: "default"},
+	}},
+	{ID: "webhook", Name: "Webhook", Setup: []string{"Sends each event as JSON with a POST request."}, Fields: []FieldSpec{
 		{Key: "url", Label: "URL", Type: "text", Target: true, Required: true, Placeholder: "https://hooks.example.com/snaphound"},
 		{Key: "secret", Label: "Signing secret", Type: "password", Secret: true,
 			Help: "When set, each request carries an X-Snaphound-Signature header: the hex HMAC-SHA256 of the body."},
 	}},
-	{ID: "smtp", Name: "E-mail (SMTP)", Fields: []FieldSpec{
+	{ID: "smtp", Name: "E-mail (SMTP)", Setup: []string{}, Fields: []FieldSpec{
 		{Key: "host", Label: "Server", Type: "text", Target: true, Required: true, Placeholder: "mail.example.com"},
 		{Key: "port", Label: "Port", Type: "text", Target: true, Placeholder: "587"},
 		{Key: "username", Label: "User", Type: "text"},
@@ -122,13 +169,38 @@ func Validate(kind string, cfg map[string]string) error {
 		}
 	}
 	switch kind {
-	case "ntfy", "webhook":
+	case "ntfy", "webhook", "gotify", "waha":
 		u, err := url.Parse(cfg["url"])
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return errors.New("URL must start with http:// or https://")
 		}
 		if u.User != nil {
 			return errors.New("put credentials in the token or secret field, not in the URL")
+		}
+		if (kind == "gotify" || kind == "waha") && (u.RawQuery != "" || u.Fragment != "") {
+			return errors.New("enter only the address of the server, without ? or #")
+		}
+		if kind == "waha" {
+			if _, err := wahaChat(cfg["to"]); err != nil {
+				return err
+			}
+		}
+	case "telegram":
+		if !telegramToken.MatchString(cfg["token"]) {
+			return errors.New("Bot token must look like 123456789:AAE...")
+		}
+		if !telegramChat.MatchString(cfg["chat"]) {
+			return errors.New("Chat ID must be a number or start with @")
+		}
+		if t := cfg["topic"]; t != "" && !digits.MatchString(t) {
+			return errors.New("Topic ID must be a number")
+		}
+	case "whatsapp":
+		if !digits.MatchString(cfg["phone_id"]) {
+			return errors.New("Phone number ID must be a number")
+		}
+		if _, err := phone(cfg["to"]); err != nil {
+			return err
 		}
 	case "smtp":
 		if _, err := mail.ParseAddress(cfg["from"]); err != nil {
@@ -152,7 +224,35 @@ var httpClient = &http.Client{
 func Send(ctx context.Context, kind string, cfg map[string]string, ev Event) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	return redact(send(ctx, kind, cfg, ev), kind, cfg)
+}
+
+// redact removes secrets from an error, which is stored and shown. Telegram
+// has the token in the address, and a server may repeat what it was sent.
+func redact(err error, kind string, cfg map[string]string) error {
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	spec, _ := Spec(kind)
+	for _, f := range spec.Fields {
+		if v := cfg[f.Key]; f.Secret && v != "" {
+			text = strings.ReplaceAll(strings.ReplaceAll(text, v, "***"), url.PathEscape(v), "***")
+		}
+	}
+	return errors.New(text)
+}
+
+func send(ctx context.Context, kind string, cfg map[string]string, ev Event) error {
 	switch kind {
+	case "gotify":
+		return sendGotify(ctx, cfg, ev)
+	case "telegram":
+		return sendTelegram(ctx, cfg, ev)
+	case "whatsapp":
+		return sendWhatsApp(ctx, cfg, ev)
+	case "waha":
+		return sendWAHA(ctx, cfg, ev)
 	case "ntfy":
 		return sendNtfy(ctx, cfg, ev)
 	case "webhook":

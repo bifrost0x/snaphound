@@ -30,6 +30,18 @@ type Stats struct {
 	Reasons        []string `json:"reasons"`
 	DurationMS     int64    `json:"duration_ms"`
 	First          bool     `json:"first"`
+
+	// spread is the usual deviation from the baseline churn.
+	spread float64
+}
+
+// deviation returns how far the churn is from the baseline, 0 while there is
+// too little history.
+func (s *Stats) deviation() float64 {
+	if s.BaselineSize < minBaseline {
+		return 0
+	}
+	return math.Round((s.Churn-s.BaselineChurn)/s.spread*10) / 10
 }
 
 // Thresholds of the two-stage detection. Stage one asks whether the amount
@@ -90,10 +102,8 @@ func (s *Stats) baseline(history []json.RawMessage) {
 	s.BaselineChurn = med
 	// A workload that barely changes has a MAD near zero; the floor keeps a
 	// handful of edited files from looking like a hundred-sigma event.
-	scale := math.Max(1.4826*mad, 0.01)
-	if len(churns) >= minBaseline {
-		s.ChurnDeviation = math.Round((s.Churn-med)/scale*10) / 10
-	}
+	s.spread = math.Max(1.4826*mad, 0.01)
+	s.ChurnDeviation = s.deviation()
 }
 
 func median(v []float64) float64 {

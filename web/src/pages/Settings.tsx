@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { api, errorText, query } from '../api/client';
-import type { APIToken, AuditEntry, Channel, ChannelInput, ChannelKind, Role, Severity, SystemInfo, TestResult, User } from '../api/types';
+import type { APIToken, AuditEntry, Channel, ChannelInput, ChannelKind, ReportInterval, Role, Severity, SystemInfo, TelegramChat, TestResult, User } from '../api/types';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { DynamicFields, initialValues } from '../components/DynamicFields';
 import { EngineList } from '../components/EngineStatus';
@@ -108,17 +108,28 @@ function ChannelDialog({
   const [values, setValues] = useState(() => initialValues(fields, channel?.config));
   const [minSeverity, setMinSeverity] = useState<Severity>(channel?.min_severity ?? 'medium');
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
+  const [report, setReport] = useState<ReportInterval>(channel ? channel.report : 'weekly');
+  const { toast } = useFeedback();
+  const setup = kinds.find((k) => k.id === kindId)?.setup ?? [];
   const form = useSubmit(async () => {
-    const input: ChannelInput = { name: name.trim(), kind: kindId, values, min_severity: minSeverity, enabled };
+    const input: ChannelInput = { name: name.trim(), kind: kindId, values, min_severity: minSeverity, enabled, report };
     if (channel) await api.put(`/channels/${channel.id}`, input);
-    else await api.post('/channels', input);
+    else {
+      const made = await api.post<{ id: number }>('/channels', input);
+      if (enabled) {
+        // The channel exists by now; a failed test shows on its card.
+        const res = await api.post<TestResult>(`/channels/${made.id}/test`).catch(() => null);
+        if (res?.ok) toast('Channel added. Check that the test message has arrived.');
+        else toast('Channel added, but the test message failed', 'error');
+      }
+    }
     onSaved();
   });
 
   return (
     <FormDialog
       title={channel ? 'Edit channel' : 'Add channel'}
-      submitLabel={channel ? 'Save changes' : 'Add channel'}
+      submitLabel={channel ? 'Save changes' : enabled ? 'Add and send test' : 'Add channel'}
       form={form}
       onClose={onClose}
     >
@@ -138,6 +149,13 @@ function ChannelDialog({
           ))}
         </SelectField>
       )}
+      {!channel && setup.length > 0 && (
+        <ol className="setup-steps">
+          {setup.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ol>
+      )}
       <TextField label="Name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
       <DynamicFields
         fields={fields}
@@ -145,6 +163,9 @@ function ChannelDialog({
         secretSet={channel?.secret_set ?? []}
         onChange={(key, value) => setValues((prev) => ({ ...prev, [key]: value }))}
       />
+      {kindId === 'telegram' && (
+        <ChatFinder channelId={channel?.id} token={values.token ?? ''} onPick={(chat) => setValues((prev) => ({ ...prev, chat }))} />
+      )}
       <SelectField
         label="Notify from severity"
         help="Less severe events are not sent."
@@ -157,8 +178,66 @@ function ChannelDialog({
           </option>
         ))}
       </SelectField>
+      <SelectField
+        label="Regular report"
+        help="A summary on Monday or the first of the month, whatever the severity. If it stays away, something is wrong with Snaphound itself."
+        value={report}
+        onChange={(e) => setReport(e.target.value as ReportInterval)}
+      >
+        <option value="weekly">Every week</option>
+        <option value="monthly">Every month</option>
+        <option value="">None</option>
+      </SelectField>
       <Checkbox label="Enabled" checked={enabled} onChange={setEnabled} />
     </FormDialog>
+  );
+}
+
+/** Looks up who wrote to the bot, because Telegram shows chat IDs nowhere. */
+function ChatFinder({ channelId, token, onPick }: { channelId?: number; token: string; onPick: (chat: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [chats, setChats] = useState<TelegramChat[] | null>(null);
+  const find = async () => {
+    setBusy(true);
+    setError('');
+    setChats(null);
+    try {
+      const list = await api.post<TelegramChat[]>('/channels/telegram-chats', { id: channelId ?? 0, token });
+      setChats(list);
+      const [only, more] = list;
+      if (only && !more) onPick(only.id);
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="chat-finder">
+      <Button small busy={busy} disabled={!token && !channelId} onClick={find}>
+        Find my chat
+      </Button>
+      {error && (
+        <Notice tone="error">
+          <span className="verbatim">{error}</span>
+        </Notice>
+      )}
+      {chats?.length === 0 && <p className="help">Nobody has written to the bot in the last day. Send it a message and try again.</p>}
+      {chats && chats.length > 0 && (
+        <ul>
+          {chats.map((c) => (
+            <li key={c.id}>
+              <Button small onClick={() => onPick(c.id)}>
+                {visible(c.name || c.id)}
+              </Button>{' '}
+              <span className="muted">
+                {c.type}, {c.id}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -177,6 +256,12 @@ function ChannelCard({
 }) {
   const { confirm, toast } = useFeedback();
   const [test, setTest] = useState<TestResult | null>(null);
+  const send = (what: 'test' | 'report') =>
+    run(async () => {
+      setTest(null);
+      setTest(await api.post<TestResult>(`/channels/${c.id}/${what}`));
+    });
+  const target = c.config.url || c.config.to || c.config.chat;
   const [busy, setBusy] = useState(false);
 
   const run = async (fn: () => Promise<void>) => {
@@ -218,10 +303,10 @@ function ChannelCard({
           <h2 className="path">{visible(c.name)}</h2>
           <p className="muted">
             {kind?.name ?? c.kind}
-            {(c.config.url || c.config.to) && (
+            {target && (
               <>
                 {' '}
-                to <PathText>{c.config.url || c.config.to || ''}</PathText>
+                to <PathText>{target}</PathText>
               </>
             )}
           </p>
@@ -233,7 +318,7 @@ function ChannelCard({
             disabled={busy}
             onChange={(enabled) =>
               run(() => {
-                const input: ChannelInput = { name: c.name, kind: c.kind, values: { ...c.config }, min_severity: c.min_severity, enabled };
+                const input: ChannelInput = { name: c.name, kind: c.kind, values: { ...c.config }, min_severity: c.min_severity, enabled, report: c.report };
                 return api.put(`/channels/${c.id}`, input);
               })
             }
@@ -242,26 +327,29 @@ function ChannelCard({
           <span className="tag">{c.enabled ? 'Enabled' : 'Disabled'}</span>
         )}
       </div>
-      <p className="source-state">Sends events of severity {severityLabel[c.min_severity].toLowerCase()} and above.</p>
-      {test?.ok && <Notice tone="success">The test notification was accepted.</Notice>}
+      <p className="source-state">Sends events of severity {severityLabel[c.min_severity].toLowerCase()} and above
+        {c.report === 'weekly' ? ', and a report every week' : c.report === 'monthly' ? ', and a report every month' : ''}.{' '}
+        {c.last_ok_at ? (
+          <>
+            Last message accepted <RelativeTime value={c.last_ok_at} />.
+          </>
+        ) : (
+          'No message has been sent yet.'
+        )}
+      </p>
+      {test?.ok && <Notice tone="success">The service accepted the message. Check that it has arrived on your device.</Notice>}
       {!test?.ok && error && (
-        <Notice tone="error" title={test ? 'The test notification failed' : 'The last notification failed'}>
+        <Notice tone="error" title={test ? 'The message could not be sent' : 'The last notification failed'}>
           <span className="verbatim">{error}</span>
         </Notice>
       )}
       {isAdmin && (
         <div className="button-row">
-          <Button
-            small
-            busy={busy}
-            onClick={() =>
-              run(async () => {
-                setTest(null);
-                setTest(await api.post<TestResult>(`/channels/${c.id}/test`));
-              })
-            }
-          >
+          <Button small busy={busy} onClick={() => send('test')}>
             Send test
+          </Button>
+          <Button small disabled={busy} onClick={() => send('report')}>
+            Send report now
           </Button>
           <Button small onClick={onEdit}>
             Edit
@@ -289,7 +377,7 @@ function Notifications() {
   return (
     <>
       <SectionHead action={channels.data && channels.data.length > 0 && add}>
-        Where Snaphound reports suspicious or infected snapshots and failing sources.
+        Where Snaphound reports findings, missing backups and sources it cannot read.
       </SectionHead>
       <Async state={channels}>
         {(list) =>

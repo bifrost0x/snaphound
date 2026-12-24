@@ -67,8 +67,8 @@ An empty root is reported as an error, because a missing mount looks the same.
 
 ## Unreachable sources
 
-When a source cannot be read, one alert of severity medium goes out and its scans wait. It is tried again every five
-minutes until it answers. A channel that only takes high or critical alerts does not report this.
+When a source cannot be read, one alert of severity high goes out and its scans wait. It is tried again every five
+minutes until it answers. Meanwhile nobody knows whether backups are missing there, so none are reported.
 
 ## SSH host keys
 

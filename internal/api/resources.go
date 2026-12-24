@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"sort"
@@ -37,6 +38,8 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET "+v+"/workloads", s.guard(anyRole, s.listWorkloads))
 	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
+	m.HandleFunc("PUT "+v+"/workloads/{id}", s.guard(admin, s.updateWorkload))
+	m.HandleFunc("POST "+v+"/workloads/{id}/drill", s.guard(admin, s.requestDrill))
 	m.HandleFunc("GET "+v+"/workloads/{id}/snapshots", s.guard(anyRole, s.listSnapshots))
 	m.HandleFunc("GET "+v+"/snapshots/{id}", s.guard(anyRole, s.getSnapshot))
 	m.HandleFunc("GET "+v+"/snapshots/{id}/changes", s.guard(anyRole, s.snapshotChanges))
@@ -70,6 +73,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/channel-kinds", s.guard(anyRole, s.channelKinds))
 	m.HandleFunc("GET "+v+"/channels", s.guard(anyRole, s.listChannels))
 	m.HandleFunc("POST "+v+"/channels", s.guard(admin, s.createChannel))
+	m.HandleFunc("POST "+v+"/channels/telegram-chats", s.guard(admin, s.telegramChats))
+	m.HandleFunc("POST "+v+"/channels/{id}/report", s.guard(admin, s.sendReport))
 	m.HandleFunc("PUT "+v+"/channels/{id}", s.guard(admin, s.updateChannel))
 	m.HandleFunc("DELETE "+v+"/channels/{id}", s.guard(admin, s.deleteChannel))
 	m.HandleFunc("POST "+v+"/channels/{id}/test", s.guard(admin, s.testChannel))
@@ -103,10 +108,48 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 	// The dashboard leads with what needs attention.
 	rank := map[string]int{store.VerdictInfected: 0, store.VerdictSuspicious: 1, store.VerdictUnknown: 2, store.VerdictClean: 3}
 	sort.SliceStable(workloads, func(i, j int) bool { return rank[workloads[i].Verdict] < rank[workloads[j].Verdict] })
+	record, err := s.Store.RecordSince(ctx, 0, time.Now().AddDate(0, 0, -recordDays))
+	if err != nil {
+		return err
+	}
+	channels, err := s.Store.Channels(ctx)
+	if err != nil {
+		return err
+	}
+	var alerts alertState
+	for _, c := range channels {
+		if !c.Enabled {
+			continue
+		}
+		// Encryption and missing backups are reported as high.
+		if notify.Rank(c.MinSeverity) > notify.Rank("high") {
+			alerts.Partial++
+			continue
+		}
+		alerts.Channels++
+		switch {
+		case c.LastError != "":
+			alerts.Failing++
+		case c.LastOKAt != nil:
+			alerts.Proven++
+		}
+	}
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"summary": o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
+		"record": record, "alerts": alerts,
 	})
 	return nil
+}
+
+// recordDays is the period the interface sums up.
+const recordDays = 90
+
+// alertState tells whether anybody would hear about a finding.
+type alertState struct {
+	Channels int `json:"channels"` // enabled ones that take all serious alerts
+	Partial  int `json:"partial"`  // enabled ones that take only critical alerts
+	Proven   int `json:"proven"`   // whose last message was accepted
+	Failing  int `json:"failing"`
 }
 
 func (s *Server) system(w http.ResponseWriter, r *http.Request, _ *principal) error {
@@ -202,7 +245,61 @@ func (s *Server) getWorkload(w http.ResponseWriter, r *http.Request, _ *principa
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, wl)
+	incident, err := s.Store.Incident(r.Context(), wl, 200)
+	if err != nil {
+		return err
+	}
+	record, err := s.Store.RecordSince(r.Context(), id, time.Now().AddDate(0, 0, -recordDays))
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, struct {
+		store.WorkloadSummary
+		Incident *store.Incident `json:"incident"`
+		Record   store.Record    `json:"record"`
+	}{wl, incident, record})
+	return nil
+}
+
+func (s *Server) updateWorkload(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Watch *bool `json:"watch"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if in.Watch == nil {
+		return bad("watch is required")
+	}
+	if err := s.Store.SetWatch(r.Context(), id, *in.Watch); err != nil {
+		return err
+	}
+	s.audit(r, p, "workload.watch", "workload:"+strconv.FormatInt(id, 10), strconv.FormatBool(*in.Watch))
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) requestDrill(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	wl, err := s.Store.WorkloadSummary(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if wl.Verdict != store.VerdictClean {
+		return &httpError{http.StatusConflict, "the test needs a clean newest snapshot to start from"}
+	}
+	if err := s.Svc.RequestDrill(r.Context(), id); err != nil {
+		return err
+	}
+	s.audit(r, p, "workload.drill", "workload:"+strconv.FormatInt(id, 10), "")
+	s.writeJSON(w, http.StatusAccepted, nil)
 	return nil
 }
 
@@ -941,6 +1038,7 @@ type channelInput struct {
 	Values      map[string]string `json:"values"`
 	MinSeverity string            `json:"min_severity"`
 	Enabled     bool              `json:"enabled"`
+	Report      string            `json:"report"`
 }
 
 func (s *Server) resolveChannel(in *channelInput, existing *store.Channel) (map[string]string, error) {
@@ -954,6 +1052,9 @@ func (s *Server) resolveChannel(in *channelInput, existing *store.Channel) (map[
 	case "info", "low", "medium", "high", "critical":
 	default:
 		return nil, bad("unknown severity")
+	}
+	if in.Report != "" && in.Report != "weekly" && in.Report != "monthly" {
+		return nil, bad("a report is sent weekly or monthly")
 	}
 	spec, ok := notify.Spec(in.Kind)
 	if !ok {
@@ -1000,7 +1101,7 @@ func (s *Server) createChannel(w http.ResponseWriter, r *http.Request, p *princi
 	}
 	ctx := r.Context()
 	id, err := s.Store.CreateChannel(ctx, store.Channel{Name: in.Name, Kind: in.Kind,
-		MinSeverity: in.MinSeverity, Enabled: in.Enabled})
+		MinSeverity: in.MinSeverity, Enabled: in.Enabled, Report: in.Report})
 	if err != nil {
 		return err
 	}
@@ -1036,16 +1137,25 @@ func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, p *princi
 	if err != nil {
 		return err
 	}
+	before, err := s.Svc.ChannelConfig(old)
+	if err != nil {
+		return err
+	}
 	sealed, err := s.Svc.SealChannelConfig(id, cfg)
 	if err != nil {
 		return err
 	}
 	if err := s.Store.UpdateChannel(ctx, store.Channel{ID: id, Name: in.Name,
-		MinSeverity: in.MinSeverity, Enabled: in.Enabled}); err != nil {
+		MinSeverity: in.MinSeverity, Enabled: in.Enabled, Report: in.Report}); err != nil {
 		return err
 	}
 	if err := s.Store.SetChannelConfig(ctx, id, sealed); err != nil {
 		return err
+	}
+	if !maps.Equal(before, cfg) {
+		if err := s.Store.ForgetChannelResult(ctx, id); err != nil {
+			return err
+		}
 	}
 	s.audit(r, p, "channel.update", "channel:"+in.Name, "")
 	s.writeJSON(w, http.StatusNoContent, nil)
@@ -1080,9 +1190,67 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, p *principa
 	}
 	s.audit(r, p, "channel.test", "channel:"+c.Name, "")
 	err = s.Svc.SendTo(r.Context(), c, notify.Event{
-		Type: "test", Severity: "info", Title: "Snaphound test notification",
-		Message: "This channel is set up correctly.", Time: time.Now().UTC(),
+		// As loud as a real alert, or the test would prove nothing.
+		Type: "test", Severity: "high", Title: "Snaphound test notification",
+		Message: "If you can read this, alerts about your backups reach you.", Time: time.Now().UTC(),
 	})
+	return s.writeResult(w, err)
+}
+
+// sendReport sends the report of the last seven days right away.
+func (s *Server) sendReport(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	c, err := s.Store.Channel(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	ev, err := s.Svc.Report(r.Context(), time.Now().AddDate(0, 0, -7))
+	if err != nil {
+		return err
+	}
+	s.audit(r, p, "channel.report", "channel:"+c.Name, "")
+	return s.writeResult(w, s.Svc.SendTo(r.Context(), c, ev))
+}
+
+// telegramChats lists the chats a bot was written to from. It takes the token
+// from the form or, for an existing channel, the stored one.
+func (s *Server) telegramChats(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		ID    int64  `json:"id"`
+		Token string `json:"token"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	token := strings.TrimSpace(in.Token)
+	if token == "" && in.ID != 0 {
+		c, err := s.Store.Channel(r.Context(), in.ID)
+		if err != nil {
+			return err
+		}
+		cfg, err := s.Svc.ChannelConfig(c)
+		if err != nil {
+			return err
+		}
+		if c.Kind == "telegram" {
+			token = cfg["token"]
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	chats, err := notify.TelegramChats(ctx, token)
+	if err != nil {
+		return bad("%s", err.Error())
+	}
+	s.writeJSON(w, http.StatusOK, chats)
+	return nil
+}
+
+// writeResult answers with the outcome of a delivery.
+func (s *Server) writeResult(w http.ResponseWriter, err error) error {
 	if err != nil {
 		s.writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return nil

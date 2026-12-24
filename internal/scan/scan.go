@@ -93,46 +93,9 @@ func (sc *Scanner) Scan(ctx context.Context, src source.Source, wl store.Workloa
 		}
 	}
 
-	if wl.Kind == source.KindFiles {
-		if err := sc.Store.ResolveRechecks(ctx, sn.ID, wl.ID); err != nil {
-			return err
-		}
-		if _, err := sc.Store.MarkEncrypted(ctx, sn.ID, wl.ID); err != nil {
-			return err
-		}
-	}
-	if stats.ScanFacts, err = sc.Store.ScanFacts(ctx, sn.ID, wl.ID); err != nil {
-		return err
-	}
-	stats.baseline(hist)
-	if wl.Kind == source.KindImage && stats.imageEncrypted() {
-		// The marks are what lets later snapshots that still hold these
-		// blocks inherit the verdict.
-		if stats.Encrypted, err = sc.Store.MarkHighEntropy(ctx, sn.ID); err != nil {
-			return err
-		}
-	}
-
-	var findings []store.NewFinding
-	var incident []string
-	if wl.Kind == source.KindFiles && !stats.First {
-		notes, paths, err := sc.nameIndicators(ctx, sn.ID, &stats)
-		if err != nil {
-			return err
-		}
-		findings, incident = append(findings, notes...), paths
-	}
-
-	samples, err := sc.Store.StagedEncryptedSample(ctx, sn.ID, 25)
+	score, findings, err := sc.judge(ctx, sn.ID, wl, &stats, hist)
 	if err != nil {
 		return err
-	}
-	score, anomaly := stats.evaluate(samples)
-	if anomaly != nil {
-		findings = append(findings, *anomaly)
-		if err := sc.Store.MarkIncident(ctx, sn.ID, incident); err != nil {
-			return err
-		}
 	}
 	if wl.Kind == source.KindFiles {
 		if err := sc.Store.CarryIncidents(ctx, sn.ID, wl.ID); err != nil {
@@ -149,6 +112,54 @@ func (sc *Scanner) Scan(ctx context.Context, src source.Source, wl store.Workloa
 
 	stats.DurationMS = time.Since(start).Milliseconds()
 	return sc.Store.ApplyScan(ctx, sn.ID, wl.ID, store.ScanOutcome{Stats: stats, Score: score, Findings: findings})
+}
+
+// judge decides from the staged and analysed files whether the snapshot looks
+// like the result of an attack. Scans and drills share it.
+func (sc *Scanner) judge(ctx context.Context, snapshotID int64, wl store.Workload, stats *Stats,
+	hist []json.RawMessage) (score float64, findings []store.NewFinding, err error) {
+
+	if wl.Kind == source.KindFiles {
+		if err := sc.Store.ResolveRechecks(ctx, snapshotID, wl.ID); err != nil {
+			return 0, nil, err
+		}
+		if _, err := sc.Store.MarkEncrypted(ctx, snapshotID, wl.ID); err != nil {
+			return 0, nil, err
+		}
+	}
+	if stats.ScanFacts, err = sc.Store.ScanFacts(ctx, snapshotID, wl.ID); err != nil {
+		return 0, nil, err
+	}
+	stats.baseline(hist)
+	if wl.Kind == source.KindImage && stats.imageEncrypted() {
+		// The marks are what lets later snapshots that still hold these
+		// blocks inherit the verdict.
+		if stats.Encrypted, err = sc.Store.MarkHighEntropy(ctx, snapshotID); err != nil {
+			return 0, nil, err
+		}
+	}
+
+	var incident []string
+	if wl.Kind == source.KindFiles && !stats.First {
+		notes, paths, err := sc.nameIndicators(ctx, snapshotID, stats)
+		if err != nil {
+			return 0, nil, err
+		}
+		findings, incident = append(findings, notes...), paths
+	}
+
+	samples, err := sc.Store.StagedEncryptedSample(ctx, snapshotID, 25)
+	if err != nil {
+		return 0, nil, err
+	}
+	score, anomaly := stats.evaluate(samples)
+	if anomaly != nil {
+		findings = append(findings, *anomaly)
+		if err := sc.Store.MarkIncident(ctx, snapshotID, incident); err != nil {
+			return 0, nil, err
+		}
+	}
+	return score, findings, nil
 }
 
 // stage loads the manifest into the staging table and records its total size

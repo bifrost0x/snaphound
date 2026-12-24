@@ -87,3 +87,154 @@ func TestValidate(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+var pushEvent = Event{Type: "verdict", Severity: "critical", Title: "Malware found in a backup of nas\nforged: line",
+	Message: "The snapshot contains files.", Reasons: []string{"[a](http://evil.example) *b*", "second"}, URL: "https://s.example/snapshots/7"}
+
+// reply starts a server that answers with body and returns what it was sent.
+func reply(t *testing.T, status int, body string) (string, func() (*http.Request, map[string]any)) {
+	var req *http.Request
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req, sent = r, nil
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, func() (*http.Request, map[string]any) { return req, sent }
+}
+
+const botToken = "123456789:AAEhBOweik6ad9r_QXMENQjcrGbqCr4K"
+
+func TestGotify(t *testing.T) {
+	url, got := reply(t, 200, `{"id":5}`)
+	cfg := map[string]string{"url": url + "/", "token": "app-token"}
+	if err := Send(context.Background(), "gotify", cfg, pushEvent); err != nil {
+		t.Fatal(err)
+	}
+	r, m := got()
+	if r.URL.Path != "/message" || r.Header.Get("X-Gotify-Key") != "app-token" || m["priority"] != 10.0 || strings.Contains(m["title"].(string), "\n") {
+		t.Errorf("%s %v", r.URL.Path, m)
+	}
+	cfg["url"], _ = reply(t, 401, `{"errorDescription":"you need to provide a valid access token app-token"}`)
+	if err := Send(context.Background(), "gotify", cfg, pushEvent); err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "app-token") {
+		t.Errorf("refusal: %v", err)
+	}
+	// Another web server on that address must not look like a delivery.
+	cfg["url"], _ = reply(t, 200, `<html>`)
+	if err := Send(context.Background(), "gotify", cfg, pushEvent); err == nil {
+		t.Error("a web page was taken for Gotify")
+	}
+}
+
+func TestTelegram(t *testing.T) {
+	old := telegramAPI
+	defer func() { telegramAPI = old }()
+	cfg := map[string]string{"token": botToken, "chat": "-1001234567890", "topic": "7"}
+	if err := Validate("telegram", cfg); err != nil {
+		t.Fatal(err)
+	}
+	var got func() (*http.Request, map[string]any)
+	telegramAPI, got = reply(t, 200, `{"ok":true,"result":{}}`)
+	long := pushEvent
+	long.Message = strings.Repeat("ä", 5000)
+	if err := Send(context.Background(), "telegram", cfg, long); err != nil {
+		t.Fatal(err)
+	}
+	r, m := got()
+	if r.URL.Path != "/bot"+botToken+"/sendMessage" || m["chat_id"] != "-1001234567890" || m["message_thread_id"] != 7.0 || m["parse_mode"] != nil {
+		t.Errorf("%s %v", r.URL.Path, m)
+	}
+	if n := len([]rune(m["text"].(string))); n > 4096 {
+		t.Errorf("text has %d characters", n)
+	}
+	for body, want := range map[string]string{
+		`{"ok":false,"description":"Bad Request: chat not found"}`:                          "message first",
+		`{"ok":false,"description":"upgraded","parameters":{"migrate_to_chat_id":-100999}}`: "-100999",
+		`{"ok":false,"description":"echo ` + botToken + `"}`:                                "***",
+		`not json`: "answered 400",
+	} {
+		telegramAPI, _ = reply(t, 400, body)
+		if err := Send(context.Background(), "telegram", cfg, pushEvent); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), botToken) {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+	telegramAPI = "http://127.0.0.1:1"
+	if err := Send(context.Background(), "telegram", cfg, pushEvent); err == nil || strings.Contains(err.Error(), botToken) {
+		t.Errorf("connection error: %v", err)
+	}
+}
+
+func TestTelegramChats(t *testing.T) {
+	old := telegramAPI
+	defer func() { telegramAPI = old }()
+	telegramAPI, _ = reply(t, 200, `{"ok":true,"result":[
+		{"message":{"chat":{"id":42,"type":"private","first_name":"Ada"}}},
+		{"message":{"chat":{"id":42,"type":"private","first_name":"Ada"}}},
+		{"my_chat_member":{"chat":{"id":-100123,"type":"supergroup","title":"Home"}}},{"poll":{}}]}`)
+	list, err := TelegramChats(context.Background(), botToken)
+	if err != nil || len(list) != 2 || list[0] != (Chat{"-100123", "Home", "supergroup"}) || list[1].ID != "42" {
+		t.Errorf("%+v %v", list, err)
+	}
+}
+
+func TestWhatsApp(t *testing.T) {
+	old := graphAPI
+	defer func() { graphAPI = old }()
+	cfg := map[string]string{"phone_id": "106540352242922", "token": "EAAG", "to": "+49 (151) 234-56789", "template": "snaphound_alert", "language": "en_US"}
+	if err := Validate("whatsapp", cfg); err != nil {
+		t.Fatal(err)
+	}
+	var got func() (*http.Request, map[string]any)
+	graphAPI, got = reply(t, 200, `{"messages":[{"id":"wamid.1"}]}`)
+	if err := Send(context.Background(), "whatsapp", cfg, pushEvent); err != nil {
+		t.Fatal(err)
+	}
+	r, m := got()
+	raw, _ := json.Marshal(m)
+	if r.URL.Path != "/106540352242922/messages" || r.Header.Get("Authorization") != "Bearer EAAG" || m["to"] != "+4915123456789" ||
+		strings.Count(string(raw), `"type":"text"`) != 2 || strings.Contains(string(raw), `\n`) {
+		t.Errorf("%s %s", r.URL.Path, raw)
+	}
+	for body, want := range map[string]string{
+		`{"error":{"code":190,"message":"EAAG expired"}}`:                                                "expired",
+		`{"error":{"code":132001,"message":"x"}}`:                                                        "approved",
+		`{"error":{"code":131026,"message":"Undeliverable","error_data":{"details":"not on WhatsApp"}}}`: "not on WhatsApp",
+	} {
+		graphAPI, _ = reply(t, 400, body)
+		if err := Send(context.Background(), "whatsapp", cfg, pushEvent); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "EAAG") {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}
+
+func TestWAHA(t *testing.T) {
+	url, got := reply(t, 201, `{"id":"x"}`)
+	cfg := map[string]string{"url": url, "key": "k3y", "to": "+49 151 23456789"}
+	if err := Send(context.Background(), "waha", cfg, pushEvent); err != nil {
+		t.Fatal(err)
+	}
+	r, m := got()
+	if r.URL.Path != "/api/sendText" || r.Header.Get("X-Api-Key") != "k3y" || m["chatId"] != "4915123456789@c.us" || m["session"] != "default" {
+		t.Errorf("%s %v", r.URL.Path, m)
+	}
+	cfg["url"], _ = reply(t, 422, `{"error":"Session status is not as expected","status":"SCAN_QR_CODE"}`)
+	if err := Send(context.Background(), "waha", cfg, pushEvent); err == nil || !strings.Contains(err.Error(), "SCAN_QR_CODE") {
+		t.Errorf("%v", err)
+	}
+	for to, valid := range map[string]bool{"120363000000@g.us": true, "0151 234567": false, "a b@c.us": false, "x@evil.example": false} {
+		cfg["to"] = to
+		if err := Validate("waha", cfg); (err == nil) != valid {
+			t.Errorf("%s: %v", to, err)
+		}
+	}
+}
+
+func TestUnresolvableNameIsExplained(t *testing.T) {
+	cfg := map[string]string{"url": "http://gotify.invalid", "token": "app-token"}
+	err := Send(context.Background(), "gotify", cfg, pushEvent)
+	if err == nil || !strings.Contains(err.Error(), "gotify.invalid cannot be resolved") {
+		t.Errorf("%v", err)
+	}
+}

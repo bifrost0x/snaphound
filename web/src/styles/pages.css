@@ -264,7 +264,7 @@ main {
 
 .workload-card {
   display: grid;
-  grid-template-columns: minmax(180px, 1.1fr) minmax(170px, 0.9fr) minmax(200px, 1.2fr) minmax(120px, auto);
+  grid-template-columns: minmax(180px, 1.1fr) minmax(170px, 0.9fr) minmax(200px, 1.2fr) minmax(120px, 0.9fr);
   align-items: center;
   gap: 12px 28px;
   padding: 16px 20px;
@@ -836,4 +836,121 @@ progress::-moz-progress-bar {
   .stats {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.checks {
+  display: grid;
+  gap: 14px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel > .panel-body > .checks {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+}
+
+.check {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: start;
+}
+
+.check .icon {
+  margin-top: 2px;
+}
+
+.check-ok .icon {
+  color: var(--clean);
+}
+
+.check-warn .icon {
+  color: var(--suspicious);
+}
+
+.check-wait .icon {
+  color: var(--muted);
+}
+
+.check p {
+  overflow-wrap: anywhere;
+}
+
+.record {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.panel-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.incident {
+  padding: 20px 24px;
+  border: 1px solid var(--suspicious);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.incident h2 {
+  margin-bottom: 6px;
+  font-size: var(--text-lg);
+}
+
+.incident ol {
+  display: grid;
+  gap: 12px;
+  max-width: 78ch;
+  margin: 14px 0 0;
+  list-style: decimal;
+  padding-inline-start: 22px;
+}
+
+.incident strong .num {
+  font-family: inherit;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.incident .button-row {
+  margin-top: 10px;
+}
+
+.incident-files {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-steps {
+  list-style: decimal;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 14px 12px 32px;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.chat-finder {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.chat-finder ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

@@ -33,4 +33,6 @@ The web interface uses a REST API under `/api/v1`. Create a token under Settings
 that account is disabled or deleted. `/api/v1/metrics` serves Prometheus metrics to any token, `/healthz` answers
 without one.
 
+Alert channels are described in [notifications.md](notifications.md).
+
 A webhook with a signing secret carries `X-Snaphound-Signature`: the hex HMAC-SHA256 of the request body.

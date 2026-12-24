@@ -46,6 +46,54 @@ export interface Workload {
   last_clean_at: string | null;
   open_findings: number;
   recent: Verdict[];
+  /** Whether missing backups are reported. */
+  watch: boolean;
+  newest_at: string | null;
+  /** Usual time between backups in seconds, 0 while unknown. */
+  every_sec: number;
+  due_at: string | null;
+  overdue: boolean;
+  /** False while the source is off or cannot be read. */
+  judged: boolean;
+  drill: Drill | null;
+}
+
+export interface DrillCase {
+  name: 'in_place' | 'renamed' | 'smallest';
+  files: number;
+  detected: boolean;
+  reasons: string[] | null;
+}
+
+/** The last simulated attack. */
+export interface Drill {
+  ran_at: string;
+  error: string;
+  result: { files?: number; cases?: DrillCase[] | null; smallest?: number };
+}
+
+export interface Record90 {
+  days: number;
+  checked: number;
+  files: number;
+  read: number;
+  alarms: number;
+  false_alarms: number;
+}
+
+export interface Incident {
+  first_id: number;
+  first_at: string;
+  first_verdict: Verdict;
+  clean_id: number | null;
+  affected: number;
+  newer: number;
+  newer_paths: string[];
+}
+
+export interface WorkloadDetail extends Workload {
+  incident: Incident | null;
+  record: Record90;
 }
 
 /** Scan statistics. Unscanned snapshots carry an empty object. */
@@ -150,6 +198,8 @@ export interface Overview {
   activity: Activity[];
   workloads: Workload[];
   engines: EngineStatus;
+  record: Record90;
+  alerts: { channels: number; partial: number; proven: number; failing: number };
 }
 
 export interface SystemInfo {
@@ -323,6 +373,8 @@ export interface HuntResult {
 export interface ChannelKind {
   id: string;
   name: string;
+  /** What has to be done on the other side first. */
+  setup: string[];
   fields: FieldSpec[];
 }
 
@@ -335,7 +387,18 @@ export interface Channel {
   min_severity: Severity;
   enabled: boolean;
   last_error: string;
+  /** When the destination last accepted a message. */
+  last_ok_at: string | null;
+  report: ReportInterval;
   created_at: string;
+}
+
+export type ReportInterval = '' | 'weekly' | 'monthly';
+
+export interface TelegramChat {
+  id: string;
+  name: string;
+  type: string;
 }
 
 export interface ChannelInput {
@@ -344,6 +407,7 @@ export interface ChannelInput {
   values: Record<string, string>;
   min_severity: Severity;
   enabled: boolean;
+  report: ReportInterval;
 }
 
 export interface APIToken {
