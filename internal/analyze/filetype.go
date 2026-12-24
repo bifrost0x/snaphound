@@ -3,6 +3,7 @@ package analyze
 import (
 	"bytes"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -168,6 +169,16 @@ func Ext(name string) string {
 		return ""
 	}
 	return strings.ToLower(e[1:])
+}
+
+// Compressed reports whether typ, a detected type name, is the compressed format
+// that the extension ext promises.
+func Compressed(ext, typ string) bool {
+	switch ext {
+	case "gz", "tgz", "bz2", "xz", "zst", "7z", "rar", "zip":
+		return slices.Contains(expectedByExt[ext], typ)
+	}
+	return ext == "lz4" && typ == "lz4"
 }
 
 // TypeMismatch reports whether content of the given type contradicts the

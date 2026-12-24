@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 
 	"github.com/bifrost0x/snaphound/internal/analyze"
+	"github.com/bifrost0x/snaphound/internal/engine"
 	"github.com/bifrost0x/snaphound/internal/store"
 )
 
@@ -49,15 +51,48 @@ func (s *spool) add(path, sha string, size int64) {
 	s.bytes += size
 }
 
-func (s *spool) reset() {
-	for _, name := range s.files {
-		os.Remove(filepath.Join(s.dir, name))
-	}
-	s.files = map[string]string{}
-	s.bytes = 0
+func (s *spool) close() { os.RemoveAll(s.dir) }
+
+// engineWorkers is the number of spools checked while the next one fills. With
+// spoolBytes and the size limit of the engines it bounds the space in use.
+const engineWorkers = 2
+
+// checks runs the signature engines beside the reading of the backup.
+type checks struct {
+	sc     *Scanner
+	set    *engine.Set
+	cancel context.CancelCauseFunc // stops the reading when an engine fails
+	slots  chan struct{}
+	wg     sync.WaitGroup
+
+	mu              sync.Mutex
+	refused, failed []string // digests the engines did not check
+	err             error
 }
 
-func (s *spool) close() { os.RemoveAll(s.dir) }
+// start checks a full spool and removes it afterwards. It waits for a free
+// worker, so that reading cannot run ahead of the engines.
+func (c *checks) start(ctx context.Context, sp *spool) {
+	c.slots <- struct{}{}
+	c.wg.Go(func() {
+		defer func() { <-c.slots }()
+		defer sp.close()
+		no, bad, err := c.sc.runEngines(ctx, c.set, sp)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.refused, c.failed = append(c.refused, no...), append(c.failed, bad...)
+		if err != nil && c.err == nil {
+			c.err = err
+			c.cancel(err)
+		}
+	})
+}
+
+// wait returns when all spools are checked.
+func (c *checks) wait() error {
+	c.wg.Wait()
+	return c.err
+}
 
 func topCategory(counts map[string]int) string {
 	keys := make([]string, 0, len(counts))
@@ -79,10 +114,10 @@ func topCategory(counts map[string]int) string {
 // nameIndicators inspects the names of added and renamed files: ransom note
 // names, extensions used by ransomware, and a mass rename that appends one
 // common extension. paths are the files with one of those extensions.
-func (sc *Scanner) nameIndicators(ctx context.Context, snapshotID int64, stats *Stats) (notes []store.NewFinding, paths []string, err error) {
+func (sc *Scanner) nameIndicators(ctx context.Context, snapshotID, workloadID int64, stats *Stats) (notes []store.NewFinding, paths []string, err error) {
 	appended := map[string]int64{}
 	byExt := map[string][]string{}
-	err = sc.Store.EachStagedChange(ctx, snapshotID, func(c store.StagedChange) error {
+	err = sc.Store.EachStagedChange(ctx, snapshotID, workloadID, func(c store.StagedChange) error {
 		if analyze.IsRansomNote(c.Path) {
 			stats.RansomNotes++
 			if len(notes) < maxNotes {
@@ -97,7 +132,9 @@ func (sc *Scanner) nameIndicators(ctx context.Context, snapshotID int64, stats *
 			paths = append(paths, c.Path)
 		}
 		if c.Change == "R" {
-			if ext, ok := analyze.AppendedExt(c.Base, c.Path); ok {
+			// Compressing files, or renaming them without touching their
+			// content, is ordinary work.
+			if ext, ok := analyze.AppendedExt(c.Base, c.Path); ok && !c.Same && !analyze.Compressed(ext, c.Type) {
 				appended[ext]++
 				if !analyze.IsRansomExt(c.Path) {
 					byExt[ext] = append(byExt[ext], c.Path)

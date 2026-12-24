@@ -30,6 +30,14 @@ type Stats struct {
 	Reasons        []string `json:"reasons"`
 	DurationMS     int64    `json:"duration_ms"`
 	First          bool     `json:"first"`
+	// Alarm is set if the scan itself raised the anomaly finding, as opposed to
+	// inheriting the verdict.
+	Alarm bool `json:"alarm,omitempty"`
+	// EarlierEncrypted counts files flagged in the snapshots since the last
+	// alarm, EarlierDays the snapshots that had any. A slow attack stays below
+	// the limits of a single day.
+	EarlierEncrypted int64 `json:"earlier_encrypted,omitempty"`
+	EarlierDays      int   `json:"earlier_days,omitempty"`
 
 	// spread is the usual deviation from the baseline churn.
 	spread float64
@@ -60,6 +68,9 @@ const (
 	massRenameMin  = 50
 	ransomExtMin   = 20
 
+	slowCount = 30 // over several snapshots
+	slowDays  = 3
+
 	imageMinBlocks = 64 // 256 MiB of 4 MiB blocks
 	imageEncRatio  = 0.80
 )
@@ -89,6 +100,7 @@ func (s *Stats) baseline(history []json.RawMessage) {
 		}
 		churns = append(churns, h.Churn)
 	}
+	s.earlier(history)
 	s.BaselineSize = len(churns)
 	if len(churns) == 0 {
 		return
@@ -104,6 +116,25 @@ func (s *Stats) baseline(history []json.RawMessage) {
 	// handful of edited files from looking like a hundred-sigma event.
 	s.spread = math.Max(1.4826*mad, 0.01)
 	s.ChurnDeviation = s.deviation()
+}
+
+// earlier adds up what the snapshots since the last alarm had flagged without
+// raising one. The history starts with the newest snapshot.
+func (s *Stats) earlier(history []json.RawMessage) {
+	s.EarlierEncrypted, s.EarlierDays = 0, 0
+	for _, raw := range history {
+		var h Stats
+		if json.Unmarshal(raw, &h) != nil {
+			continue
+		}
+		if h.Alarm || h.First {
+			return
+		}
+		if h.Encrypted > 0 {
+			s.EarlierEncrypted += h.Encrypted
+			s.EarlierDays++
+		}
+	}
 }
 
 func median(v []float64) float64 {
@@ -188,11 +219,16 @@ func (s *Stats) evaluate(samples []string) (score float64, finding *store.NewFin
 		if s.Encrypted >= encStrongCount && encRatio >= encStrongRatio {
 			suspicious = true
 			s.Reasons = append(s.Reasons, fmt.Sprintf(
-				"%d changed files lost their file structure and became high-entropy", s.Encrypted))
+				"%d changed files lost their file structure, as after encryption", s.Encrypted))
 		} else if stage1 && s.Encrypted >= encModerate {
 			suspicious = true
 			s.Reasons = append(s.Reasons, fmt.Sprintf(
 				"%d changed files look encrypted while the change rate is unusual", s.Encrypted))
+		} else if s.Encrypted > 0 && s.EarlierDays+1 >= slowDays && s.EarlierEncrypted+s.Encrypted >= slowCount {
+			suspicious = true
+			s.Reasons = append(s.Reasons, fmt.Sprintf(
+				"%d files lost their file structure little by little in %d backups; the clean backups before this one already hold some of them",
+				s.EarlierEncrypted+s.Encrypted, s.EarlierDays+1))
 		}
 		if s.AppendedCount >= massRenameMin {
 			suspicious = true
@@ -233,6 +269,7 @@ func (s *Stats) evaluate(samples []string) (score float64, finding *store.NewFin
 	if score < 50 {
 		score = 50
 	}
+	s.Alarm = true
 	return score, &store.NewFinding{
 		Kind:     store.KindAnomaly,
 		Severity: severity,

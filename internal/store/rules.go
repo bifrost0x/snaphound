@@ -2,11 +2,14 @@ package store
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -75,15 +78,58 @@ func ParseHashList(body string) ([]IOC, error) {
 	return out, sc.Err()
 }
 
+// packed marks the text of a rule that packBody has encoded.
+const packed = "gz:"
+
+// packBody encodes the text of YARA rules. In plain text the database would
+// match the very rules it holds as soon as a backup of it is scanned. The
+// compression alone does not hide the text: it leaves short rules as they are.
+func packBody(kind, body string) string {
+	if kind != RuleYara {
+		return body
+	}
+	var b strings.Builder
+	b.WriteString(packed)
+	enc := base64.NewEncoder(base64.StdEncoding, &b)
+	w := gzip.NewWriter(enc)
+	// Writing to memory does not fail.
+	_, _ = w.Write([]byte(body))
+	_ = w.Close()
+	_ = enc.Close()
+	return b.String()
+}
+
+// unpackBody also takes the plain text that earlier versions stored.
+func unpackBody(body string) (string, error) {
+	enc, ok := strings.CutPrefix(body, packed)
+	if !ok {
+		return body, nil
+	}
+	r, err := gzip.NewReader(base64.NewDecoder(base64.StdEncoding, strings.NewReader(enc)))
+	if err != nil {
+		return "", fmt.Errorf("stored rule: %w", err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		return "", fmt.Errorf("stored rule: %w", err)
+	}
+	return string(out), nil
+}
+
 func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 	var r Rule
 	var created, updated int64
 	var checked sql.NullInt64
-	err := row.Scan(&r.ID, &r.Kind, &r.Name, &r.Body, &r.Enabled, &r.Note, &created, &updated, &r.Entries,
+	var body string
+	err := row.Scan(&r.ID, &r.Kind, &r.Name, &body, &r.Enabled, &r.Note, &created, &updated, &r.Entries,
 		&r.Feed, &checked, &r.FeedError)
 	r.CheckedAt = nullUnix(checked)
 	r.CreatedAt, r.UpdatedAt = unix(created), unix(updated)
-	return r, mapErr(err)
+	if err != nil {
+		return r, mapErr(err)
+	}
+	r.Body, err = unpackBody(body)
+	return r, err
 }
 
 const ruleSelect = `SELECT r.id, r.kind, r.name, r.body, r.enabled, r.note, r.created_at, r.updated_at,
@@ -120,9 +166,13 @@ func (s *Store) EnabledYara(ctx context.Context) (own, feeds []string, err error
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var b string
+		var raw string
 		var feed bool
-		if err := rows.Scan(&b, &feed); err != nil {
+		if err := rows.Scan(&raw, &feed); err != nil {
+			return nil, nil, err
+		}
+		b, err := unpackBody(raw)
+		if err != nil {
 			return nil, nil, err
 		}
 		if feed {
@@ -150,7 +200,7 @@ func (s *Store) SaveRule(ctx context.Context, r Rule) (int64, error) {
 		if id == 0 {
 			res, err := tx.ExecContext(ctx,
 				`INSERT INTO rules (kind, name, body, enabled, note, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?)`, r.Kind, r.Name, r.Body, b2i(r.Enabled), r.Note, n, n)
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`, r.Kind, r.Name, packBody(r.Kind, r.Body), b2i(r.Enabled), r.Note, n, n)
 			if err != nil {
 				return err
 			}
@@ -158,7 +208,7 @@ func (s *Store) SaveRule(ctx context.Context, r Rule) (int64, error) {
 		} else {
 			res, err := tx.ExecContext(ctx,
 				`UPDATE rules SET name = ?, body = ?, enabled = ?, note = ?, updated_at = ?
-				 WHERE id = ? AND kind = ?`, r.Name, r.Body, b2i(r.Enabled), r.Note, n, id, r.Kind)
+				 WHERE id = ? AND kind = ?`, r.Name, packBody(r.Kind, r.Body), b2i(r.Enabled), r.Note, n, id, r.Kind)
 			if err != nil {
 				return err
 			}
@@ -601,8 +651,8 @@ func (s *Store) WorkloadIDs(ctx context.Context, only []int64) ([]int64, error) 
 }
 
 // SaveFeed stores the rules of a feed. A feed that was switched off stays off.
-func (s *Store) SaveFeed(ctx context.Context, feed, name, body, note string) error {
-	n := now()
+func (s *Store) SaveFeed(ctx context.Context, feed, name, text, note string) error {
+	n, body := now(), packBody(RuleYara, text)
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE rules SET note = ?, checked_at = ?, feed_error = '', updated_at = CASE WHEN body = ? THEN updated_at ELSE ? END, body = ?

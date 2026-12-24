@@ -8,11 +8,19 @@ it asks two questions.
 1. **Is the amount of change unusual?** The share of modified, renamed and removed files is compared with the
    median of the last snapshots, scaled by their usual spread. With fewer than five earlier snapshots a fixed
    threshold of 30 % applies.
-2. **Do the changes look like encryption?** A file counts as encrypted if it had a recognisable structure before
-   and is random data now, or if a new file is random data although its extension promises something else. Added to
-   that are mass renames that append one extension, extensions known from ransomware, and ransom note names.
+2. **Do the changes look like encryption?** A file counts as encrypted or destroyed if
+   - it had a recognisable structure before and is random data now;
+   - it was of a known binary format and is of none now, for example overwritten with zeros;
+   - it kept its beginning while the rest became much more random;
+   - it is new and random although its extension promises something else;
+   - it is new, random and of no known type, and files with a structure disappeared from the same directory.
 
-Enough encrypted files raise an alarm even when the amount of change is normal. A large but ordinary change, such
+   Added to that are mass renames that append one extension, extensions known from ransomware, and ransom note
+   names. Compressing files, or renaming them without a change to their content, does not count.
+
+Enough encrypted files raise an alarm even when the amount of change is normal. Fewer add up: 30 files on at least
+three days among the last 15 snapshots, counted from the last alarm, raise one as well. The snapshots before it stay clean although they hold the first of
+these files, and the alarm says so. A large but ordinary change, such
 as a system upgrade, does not. Later snapshots stay suspicious for as long as the encrypted files in them amount to at
 least half of the first count. Touching, copying or encrypting them again does not change that.
 
@@ -30,7 +38,8 @@ number of files that still raises an alarm. For images it does the same with blo
 index changes.
 
 The result holds for an attack in one night on files like those in the snapshot. It does not cover an attacker who
-encrypts a few files per night, or one who disguises the encrypted data.
+encrypts a few files per night, or one who disguises the encrypted data. [Measurements](measurements.md) shows how
+such attacks fared.
 
 ## Read test
 
@@ -66,6 +75,14 @@ until an administrator asks for it. From then on the server fetches the package 
 nothing but the request. A package that is damaged, too small or does not compile is refused and the old rules stay. The
 rules are protected by HTTPS only, there is no signature. Many of them have no license, so do not pass the package on.
 
+Not every match of these rules makes a backup *infected*. Rules with a score below 75, whose authors call a match
+suspicious rather than malicious, and rules for tools (`Tool`, `Hacktool` or `HKTL` in the name) only add an entry of
+the kind *Indicator* to the findings. Otherwise an ordinary `socat` or `nmap` would mark every backup of a server. The
+other side of this: a tool that an attacker left behind, such as a password dumper, raises no alert either unless
+ClamAV or another rule knows it. Your own rules always count in full.
+
+Rules are stored in encoded form, so that a backup of Snaphound's own database does not match them.
+
 ## Incomplete snapshots
 
 A snapshot is shown as *incomplete* instead of clean when a file could not be read to the end, when an engine
@@ -85,7 +102,8 @@ backup. Marking it as a false positive removes it from the verdict.
 
 ## Limits
 
-- Encryption that keeps file headers, or that touches a few files per day, can stay below the thresholds.
+- Encryption that keeps file headers is seen only in formats that are not compressed. PDF, pictures and Office files
+  encrypted this way go unnoticed. A few files per day are noticed late or, below 30 in 15 snapshots, not at all.
 - Files that were random to begin with (archives, media, encrypted containers) cannot lose structure. They are
   recognised as encrypted only by renames, extensions, or a lost file header.
 - The first snapshot of a workload has nothing to compare with. If it was taken after the attack, only signatures
@@ -97,7 +115,9 @@ backup. Marking it as a false positive removes it from the verdict.
   An attacker can restore both. restic, Borg and snapshot directories on Linux also have the change time (for
   hard-linked files in directories the inode), and a difference there leads to a second look. Proxmox Backup
   Server offers no such hint for containers and hosts: a rewrite that keeps size and time goes unnoticed there.
-- Databases that keep random data, or replacing a large media library, can cause false alarms.
-- The thresholds were set with synthetic data. There are no measured detection or false alarm rates.
+- Databases that keep random data, replacing a large media library, or encrypting many files yourself can cause false
+  alarms.
+- [Measurements](measurements.md) covers a few machines and document folders, not your data. No malware was used, so
+  there is no measured hit rate for the signatures.
 
 A clean verdict means nothing was found. It is not proof that a snapshot is free of malware.

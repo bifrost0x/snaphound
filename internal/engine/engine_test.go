@@ -111,6 +111,25 @@ func TestMissingClamAVIsAProblem(t *testing.T) {
 	}
 }
 
+func TestClamAVSeesEveryFile(t *testing.T) {
+	dir := t.TempDir()
+	const files = 60
+	for i := range files {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i)), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := (&Set{ID: "s", clamAddr: replyWith(t, "stream: Test.Sig FOUND\x00")}).ScanDir(context.Background(), dir)
+	if err != nil || len(r.Matches) != files {
+		t.Errorf("%d of %d files, %v", len(r.Matches), files, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (&Set{ID: "s", clamAddr: replyWith(t, "stream: OK\x00")}).ScanDir(ctx, dir); err == nil {
+		t.Error("a canceled scan passed as complete")
+	}
+}
+
 func TestIncludeIsRefused(t *testing.T) {
 	if CheckRule("rule a { condition: true }\n  include \"/etc/passwd\"") == nil {
 		t.Error("include accepted")
@@ -249,5 +268,55 @@ func TestIncludesAreFoundWhereverTheyStand(t *testing.T) {
 		if err := CheckRule(body); err != nil {
 			t.Errorf("refused: %s", body)
 		}
+	}
+}
+
+func TestLowScoresOfAFeedAreWeak(t *testing.T) {
+	feed := `private rule helper { condition: true }
+rule SUSP_Odd : TAG
+{
+	meta:
+		score = 65
+	strings:
+		$a = "x"
+	condition:
+		$a
+}
+rule MAL_Bad
+{
+	meta:
+		score = 75
+	condition:
+		false
+}
+rule VENDOR_Hacktool_Socat_Strings
+{
+	meta:
+		score = 75
+	condition:
+		false
+}
+rule SUSP_Mine
+{
+	meta:
+		score = 60
+	condition:
+		false
+}
+`
+	weak := weakRules(feed)
+	if !weak["SUSP_Odd"] || !weak["SUSP_Mine"] || weak["MAL_Bad"] || weak["helper"] || !weak["VENDOR_Hacktool_Socat_Strings"] || len(weak) != 3 {
+		t.Errorf("weak rules: %v", weak)
+	}
+	if !execx.Available("yara") {
+		t.Skip("yara is not installed")
+	}
+	m := NewManager(t.TempDir(), "")
+	set, err := m.Build(context.Background(), []string{"rule SUSP_Mine { condition: false }"}, feed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !set.Weak("SUSP_Odd") || set.Weak("SUSP_Mine") || set.Weak("MAL_Bad") {
+		t.Error("a rule of the user must count in full, a weak rule of the feed must not")
 	}
 }

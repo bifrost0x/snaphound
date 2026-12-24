@@ -292,10 +292,22 @@ func (s *Store) MarkIncident(ctx context.Context, snapshotID int64, paths []stri
 const lastRead = `SELECT max(p.id) FROM file_versions p
 	WHERE p.workload_id = ? AND p.flags & 1 <> 0 AND p.path = `
 
-// MarkEncrypted flags staged files that look encrypted: a changed or renamed
-// file, or one read for the first time, whose content lost the structure it
-// had when it was last read and turned high-entropy, or a new file whose high-entropy content contradicts its
-// extension. It returns the number of flagged files.
+// minReplaced is the number of files that have to disappear and be replaced by
+// random data before the two are taken for the same files.
+const minReplaced = 10
+
+// MarkEncrypted flags staged files that look encrypted or destroyed and returns
+// their number:
+//   - a changed or renamed file, or one read for the first time, whose content
+//     lost the structure it had when it was last read and turned high-entropy;
+//   - a changed file of a known binary format that is of no known format now,
+//     such as one that was overwritten with zeros or encoded after encryption;
+//   - a changed file that kept its beginning while its entropy rose sharply, as
+//     after encryption of every other block;
+//   - a new file whose high-entropy content contradicts its extension;
+//   - new files of random data without a known extension, if structured files
+//     disappeared from the same directory in similar number: encrypted under a
+//     new name.
 func (s *Store) MarkEncrypted(ctx context.Context, snapshotID, workloadID int64) (int64, error) {
 	var n int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -320,9 +332,67 @@ func (s *Store) MarkEncrypted(ctx context.Context, snapshotID, workloadID int64)
 			return err
 		}
 		b, _ := res.RowsAffected()
-		n = a + b
-		return nil
+		res, err = tx.ExecContext(ctx,
+			`UPDATE stage_manifest SET flags = flags | 2
+			 WHERE snapshot_id = ? AND change IN ('M', 'U') AND flags & 3 = 1
+			   AND EXISTS (SELECT 1 FROM file_versions v
+			     WHERE v.id = (`+lastRead+`stage_manifest.path) AND (
+			       (stage_manifest.ftype IN ('data', 'text') AND v.ftype NOT IN ('data', 'text', 'empty', '')
+			        AND stage_manifest.size >= 4096 AND stage_manifest.size >= v.size / 2)
+			       OR (stage_manifest.ftype = v.ftype AND v.ftype IN ('text', 'ole2', 'sqlite', 'tar', 'bmp', 'tiff')
+			           AND stage_manifest.size >= 32768 AND stage_manifest.entropy >= 6.8
+			           AND stage_manifest.entropy >= v.entropy + 1)))`,
+			snapshotID, workloadID)
+		if err != nil {
+			return err
+		}
+		c, _ := res.RowsAffected()
+		d, err := markReplaced(ctx, tx, snapshotID, workloadID)
+		n = a + b + c + d
+		return err
 	})
+	return n, err
+}
+
+// markReplaced compares directory by directory: elsewhere, files that come and
+// go have nothing to do with each other, as during a system upgrade.
+func markReplaced(ctx context.Context, tx *sql.Tx, snapshotID, workloadID int64) (int64, error) {
+	const dir = `rtrim(path, replace(path, '/', ''))`
+	// Content that was there before under another name was only moved.
+	const opaque = `snapshot_id = ? AND change = 'A' AND flags & 11 = 1 AND size >= 4096 AND ftype = 'data' AND high_frac >= 0.9
+		AND sha256 NOT IN (SELECT sha256 FROM file_versions WHERE workload_id = ?)`
+	var n int64
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stage_manifest WHERE `+opaque, snapshotID, workloadID).Scan(&n); err != nil {
+		return 0, err
+	}
+	if n < minReplaced {
+		return 0, nil
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE replaced_dirs AS
+		WITH gone AS (
+		  SELECT `+dir+` AS dir, count(*) AS n FROM file_versions v
+		  WHERE `+liveMatch+` AND v.flags & 1 <> 0 AND v.size >= 4096 AND v.entropy >= 1.0 AND (v.ftype <> 'data' OR v.high_frac < 0.2)
+		    AND NOT EXISTS (SELECT 1 FROM stage_manifest s WHERE s.snapshot_id = ? AND s.path = v.path)
+		    AND v.path NOT IN (SELECT base FROM stage_manifest WHERE snapshot_id = ? AND change = 'R')
+		    AND v.sha256 NOT IN (SELECT sha256 FROM stage_manifest WHERE snapshot_id = ? AND change = 'A')
+		  GROUP BY 1),
+		come AS (SELECT `+dir+` AS dir, count(*) AS n FROM stage_manifest WHERE `+opaque+` GROUP BY 1)
+		SELECT come.dir, come.n FROM come JOIN gone ON gone.dir = come.dir AND gone.n * 2 >= come.n`,
+		workloadID, snapshotID, snapshotID, snapshotID, snapshotID, workloadID); err != nil {
+		return 0, err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(n), 0) FROM replaced_dirs`).Scan(&n); err != nil {
+		return 0, err
+	}
+	if n >= minReplaced {
+		if _, err := tx.ExecContext(ctx, `UPDATE stage_manifest SET flags = flags | 2
+			WHERE `+opaque+` AND `+dir+` IN (SELECT dir FROM replaced_dirs)`, snapshotID, workloadID); err != nil {
+			return 0, err
+		}
+	} else {
+		n = 0
+	}
+	_, err := tx.ExecContext(ctx, `DROP TABLE replaced_dirs`)
 	return n, err
 }
 
@@ -446,20 +516,24 @@ type StagedChange struct {
 	Base   string
 	Change string
 	Flags  int
+	Type   string
+	// Same is set if a renamed file still has the content it had before.
+	Same bool
 }
 
 // EachStagedChange calls fn for every added or renamed file.
-func (s *Store) EachStagedChange(ctx context.Context, snapshotID int64, fn func(StagedChange) error) error {
+func (s *Store) EachStagedChange(ctx context.Context, snapshotID, workloadID int64, fn func(StagedChange) error) error {
 	rows, err := s.r.QueryContext(ctx,
-		`SELECT path, base, change, flags FROM stage_manifest
-		 WHERE snapshot_id = ? AND change IN ('A', 'R')`, snapshotID)
+		`SELECT path, base, change, flags, ftype, change = 'R' AND sha256 <> '' AND sha256 = coalesce(
+		   (SELECT v.sha256 FROM file_versions v WHERE v.id = (`+lastRead+`stage_manifest.base)), '') FROM stage_manifest
+		 WHERE snapshot_id = ? AND change IN ('A', 'R')`, workloadID, snapshotID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var c StagedChange
-		if err := rows.Scan(&c.Path, &c.Base, &c.Change, &c.Flags); err != nil {
+		if err := rows.Scan(&c.Path, &c.Base, &c.Change, &c.Flags, &c.Type, &c.Same); err != nil {
 			return err
 		}
 		if err := fn(c); err != nil {

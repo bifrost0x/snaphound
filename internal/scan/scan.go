@@ -36,7 +36,7 @@ const (
 	manifestBatch = 2000
 	analysisBatch = 500
 	spoolFiles    = 200
-	spoolBytes    = 128 << 20
+	spoolBytes    = 64 << 20
 	maxSensitive  = 500
 	maxNotes      = 50
 	history       = 14
@@ -107,7 +107,7 @@ func (sc *Scanner) Scan(ctx context.Context, src source.Source, wl store.Workloa
 	if err != nil {
 		return err
 	}
-	findings = append(findings, hitFindings(hits)...)
+	findings = append(findings, hitFindings(hits, set)...)
 	findings = append(findings, sensitive...)
 
 	stats.DurationMS = time.Since(start).Milliseconds()
@@ -141,7 +141,7 @@ func (sc *Scanner) judge(ctx context.Context, snapshotID int64, wl store.Workloa
 
 	var incident []string
 	if wl.Kind == source.KindFiles && !stats.First {
-		notes, paths, err := sc.nameIndicators(ctx, snapshotID, stats)
+		notes, paths, err := sc.nameIndicators(ctx, snapshotID, wl.ID, stats)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -217,15 +217,19 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 	all := int64(len(wanted)) == facts.Files
 
 	useEngines := set.Active() && kind == source.KindFiles
+	parent := ctx
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	chk := &checks{sc: sc, set: set, cancel: cancel, slots: make(chan struct{}, engineWorkers)}
+	defer chk.wg.Wait()
 	var sp *spool
 	if useEngines {
 		if sp, err = newSpool(sc.Options.SpoolDir); err != nil {
 			return nil, err
 		}
-		defer sp.close()
+		defer func() { sp.close() }()
 	}
 
-	var refused, failed []string // digests the engines did not check
 	results := make([]store.Analysed, 0, analysisBatch)
 	flush := func() error {
 		err := sc.Store.StageAnalysis(ctx, snapshotID, results)
@@ -236,9 +240,13 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 		if sp == nil || len(sp.files) == 0 {
 			return nil
 		}
-		no, bad, err := sc.runEngines(ctx, set, sp)
-		refused, failed = append(refused, no...), append(failed, bad...)
-		return err
+		next, err := newSpool(sc.Options.SpoolDir)
+		if err != nil {
+			return err
+		}
+		chk.start(ctx, sp)
+		sp = next
+		return nil
 	}
 
 	err = src.Contents(ctx, snap, want, all, func(e source.Entry, r io.Reader) error {
@@ -325,15 +333,22 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 		err = nil
 	}
 	if err != nil {
-		return nil, err
-	}
-	if err := flush(); err != nil {
+		// Report the engine that failed, not the reading it interrupted.
+		if cause := context.Cause(ctx); cause != nil && parent.Err() == nil {
+			err = cause
+		}
 		return nil, err
 	}
 	if err := scanSpool(); err != nil {
 		return nil, err
 	}
-	return sensitive, sc.Store.MarkUnchecked(ctx, snapshotID, refused, failed)
+	if err := chk.wait(); err != nil {
+		return nil, err
+	}
+	if err := flush(); err != nil {
+		return nil, err
+	}
+	return sensitive, sc.Store.MarkUnchecked(ctx, snapshotID, chk.refused, chk.failed)
 }
 
 // readerErr remembers that reading failed, as opposed to writing the copy.
@@ -354,7 +369,6 @@ func (r *readerErr) Read(p []byte) (int, error) {
 // yet, records the verdicts and empties the spool. It returns the digests of
 // files that ClamAV refused for their size and of files an engine failed on.
 func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool) (refused, failed []string, err error) {
-	defer sp.reset()
 	shas := make([]string, 0, len(sp.files))
 	for sha := range sp.files {
 		shas = append(shas, sha)
@@ -406,7 +420,7 @@ func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool) (
 	return refused, failed, sc.Store.PutVerdicts(ctx, set.ID, verdicts, partial)
 }
 
-func hitFindings(hits []store.ContentHit) []store.NewFinding {
+func hitFindings(hits []store.ContentHit, set *engine.Set) []store.NewFinding {
 	var out []store.NewFinding
 	for _, h := range hits {
 		if h.Matches == "" {
@@ -421,12 +435,15 @@ func hitFindings(hits []store.ContentHit) []store.NewFinding {
 			continue
 		}
 		for _, m := range ms {
-			sev := "high"
-			if m.Engine == "clamav" {
+			kind, sev := store.KindMalware, "high"
+			switch {
+			case m.Engine == "clamav":
 				sev = "critical"
+			case set.Weak(m.Rule):
+				kind, sev = store.KindIndicator, "medium"
 			}
 			out = append(out, store.NewFinding{
-				Kind: store.KindMalware, Severity: sev, Engine: m.Engine, Rule: m.Rule,
+				Kind: kind, Severity: sev, Engine: m.Engine, Rule: m.Rule,
 				Path: h.Path, SHA256: h.SHA256, Detail: map[string]string{},
 			})
 		}

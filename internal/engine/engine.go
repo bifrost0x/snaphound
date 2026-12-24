@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -37,8 +38,46 @@ type Match struct {
 type Set struct {
 	ID        string
 	yaraRules []string // rule files, each with its namespace; empty when unused
+	compiled  string   // the same rules in binary form; empty when there are none
 	clamAddr  string
 	dir       string
+	weak      map[string]bool
+}
+
+// Weak tells whether a rule of a feed only claims that something is unusual, or
+// recognises a tool that administrators use as well, such as socat or nmap. A
+// match is worth a look but does not make a backup infected.
+func (s *Set) Weak(rule string) bool { return s != nil && s.weak[rule] }
+
+// weakScore is the score below which YARA Forge rules count as weak. Forge gives
+// 75 to rules without a score of their own and less to those whose authors call
+// a match suspicious rather than malicious.
+const weakScore = 75
+
+var (
+	ruleName  = regexp.MustCompile(`^(?:(?:private|global)\s+)*rule\s+(\w+)`)
+	toolRule  = regexp.MustCompile(`(?i)(?:^|_)(?:hktl|hacktool|tool)(?:_|$)`)
+	ruleScore = regexp.MustCompile(`^\s*score\s*=\s*(\d+)\s*$`)
+)
+
+// weakRules lists the rules of a feed with a low score and those for tools.
+func weakRules(feed string) map[string]bool {
+	weak := map[string]bool{}
+	name := ""
+	for line := range strings.Lines(feed) {
+		if m := ruleName.FindStringSubmatch(line); m != nil {
+			name = m[1]
+			if toolRule.MatchString(name) {
+				weak[name] = true
+			}
+		} else if m := ruleScore.FindStringSubmatch(line); m != nil && name != "" {
+			if n, err := strconv.Atoi(m[1]); err == nil && n < weakScore {
+				weak[name] = true
+			}
+			name = "" // only the first score belongs to the metadata
+		}
+	}
+	return weak
 }
 
 // Status describes engine availability for the UI.
@@ -121,7 +160,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 			st.YaraVersion = strings.TrimSpace(string(out))
 		}
 	}
-	set = &Set{dir: m.runDir}
+	set = &Set{dir: m.runDir, weak: map[string]bool{}}
 	if st.YaraRules > 0 && !st.YaraAvailable {
 		st.Problem = "YARA rules are enabled, but YARA is not installed."
 	}
@@ -168,8 +207,23 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 			if hasInclude(f) {
 				return nil, errInclude
 			}
+			maps.Copy(set.weak, weakRules(f))
 			if err := add([]byte(f), fmt.Sprintf("feed%d:", i)); err != nil {
 				return nil, err
+			}
+		}
+	}
+	if len(set.yaraRules) > 0 {
+		if set.compiled, err = compile(ctx, m.cur, set.yaraRules, filepath.Join(m.runDir, "rules")); err != nil {
+			return nil, err
+		}
+		m.dropOldRules(set)
+	}
+	// Matches carry no namespace. A rule of the user always counts in full.
+	for _, r := range yaraRules {
+		for line := range strings.Lines(r) {
+			if m := ruleName.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+				delete(set.weak, m[1])
 			}
 		}
 	}
@@ -257,6 +311,56 @@ func compileCheck(ctx context.Context, rules, dir string) error {
 	return err
 }
 
+// compile translates the rule files once, so that not every run of yara has to:
+// with thousands of rules that takes longer than checking a batch of files. The
+// result is only ever read by the same installation. Without yarac it returns
+// "" and yara gets the sources.
+func compile(ctx context.Context, cur *Set, rules []string, dir string) (string, error) {
+	if !execx.Available("yarac") {
+		return "", nil
+	}
+	sum := sha256.Sum256([]byte(strings.Join(rules, "\x00")))
+	file := filepath.Join(dir, hex.EncodeToString(sum[:8])+".yac")
+	// A running scan may be reading it. The names of the sources contain
+	// their hash, so the content is the same.
+	if cur != nil && cur.compiled == file {
+		return file, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	tmp := file + ".tmp"
+	defer os.Remove(tmp)
+	if _, err := (execx.Cmd{Name: "yarac", Args: slices.Concat([]string{"-w"}, rules, []string{tmp})}).Output(ctx, 1<<20); err != nil {
+		return "", fmt.Errorf("compile rules: %w", err)
+	}
+	if err := os.Rename(tmp, file); err != nil {
+		return "", fmt.Errorf("compile rules: %w", err)
+	}
+	return file, nil
+}
+
+// oldRules is how long rule files stay that are no longer current. A scan may
+// have started with them.
+const oldRules = 7 * 24 * time.Hour
+
+// dropOldRules removes the files of earlier rule sets.
+func (m *Manager) dropOldRules(set *Set) {
+	dir := filepath.Join(m.runDir, "rules")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		used := func(s *Set) bool {
+			return s != nil && (filepath.Base(s.compiled) == e.Name() ||
+				slices.ContainsFunc(s.yaraRules, func(r string) bool { return strings.HasSuffix(r, e.Name()) }))
+		}
+		if info, err := e.Info(); err == nil && !used(set) && !used(m.cur) && time.Since(info.ModTime()) > oldRules {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
 // ErrNotReady means that a configured engine cannot be used right now.
 var ErrNotReady = errors.New("signature engines are not ready")
 
@@ -338,21 +442,64 @@ func (s *Set) ScanDir(ctx context.Context, dir string) (Result, error) {
 		}
 	}
 	if s.clamAddr != "" {
-		for _, name := range names {
-			sig, err := clamScanFile(ctx, s.clamAddr, filepath.Join(dir, name))
-			switch {
-			case errors.Is(err, errClamSize):
-				out.Refused[name] = true
-			case errors.Is(err, errClamFile):
-				out.Failed[name] = true
-			case err != nil:
-				return out, fmt.Errorf("clamav scan: %w", err)
-			case sig != "":
-				out.Matches[name] = append(out.Matches[name], Match{Engine: "clamav", Rule: sig})
-			}
+		if err := s.clam(ctx, dir, names, out); err != nil {
+			return out, err
 		}
 	}
 	return out, nil
+}
+
+// clamParallel is the number of files clamd checks at the same time. It stays
+// below the ten threads that clamd has by default.
+const clamParallel = 4
+
+// clam passes the files to clamd. The first failure of clamd itself ends the
+// scan.
+func (s *Set) clam(ctx context.Context, dir string, names []string, out Result) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex // guards out and first
+		first error
+	)
+	next := make(chan string)
+	for range min(clamParallel, len(names)) {
+		wg.Go(func() {
+			for name := range next {
+				sig, err := clamScanFile(ctx, s.clamAddr, filepath.Join(dir, name))
+				mu.Lock()
+				switch {
+				case errors.Is(err, errClamSize):
+					out.Refused[name] = true
+				case errors.Is(err, errClamFile):
+					out.Failed[name] = true
+				case err != nil:
+					if first == nil {
+						first = fmt.Errorf("clamav scan: %w", err)
+					}
+					cancel()
+				case sig != "":
+					out.Matches[name] = append(out.Matches[name], Match{Engine: "clamav", Rule: sig})
+				}
+				mu.Unlock()
+			}
+		})
+	}
+feed:
+	for _, name := range names {
+		select {
+		case next <- name:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(next)
+	wg.Wait()
+	if first != nil {
+		return first
+	}
+	return ctx.Err()
 }
 
 // yara scans the whole directory in one run. When that run was not complete
@@ -391,8 +538,12 @@ func (s *Set) yaraRun(ctx context.Context, target string, limit time.Duration) (
 	runCtx, cancel := context.WithTimeout(ctx, limit+time.Minute)
 	defer cancel()
 	start := time.Now()
+	rules := s.yaraRules
+	if s.compiled != "" {
+		rules = []string{"-C", s.compiled}
+	}
 	res, stderr, err := (execx.Cmd{Name: "yara",
-		Args: slices.Concat([]string{"-w", "-N", "-p", "2", "-a", strconv.Itoa(int(limit.Seconds()))}, s.yaraRules, []string{target})}).
+		Args: slices.Concat([]string{"-w", "-N", "-p", "2", "-a", strconv.Itoa(int(limit.Seconds()))}, rules, []string{target})}).
 		OutputAndStderr(runCtx, 64<<20)
 	if ctx.Err() != nil {
 		return nil, false, ctx.Err()
