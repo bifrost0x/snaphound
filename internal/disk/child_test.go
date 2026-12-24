@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +145,9 @@ func tryEscape() int {
 		f.Close()
 		code |= 2
 	}
+	if err := os.Truncate(os.Getenv("SNAPHOUND_ESCAPE"), 0); err == nil && landlockVersion() >= 3 {
+		code |= 8
+	}
 	if landlockVersion() < 4 { // no network rules before Linux 6.7
 		return code
 	}
@@ -160,7 +164,13 @@ func TestChildIsConfined(t *testing.T) {
 	if landlockVersion() == 0 {
 		t.Skip("this system has no Landlock")
 	}
-	if _, err := self(t, "try-escape").Output(context.Background(), 1000); err != nil {
-		t.Errorf("exit code %d: 1 read a file, 2 wrote one, 4 used the network", execx.ExitCode(err))
+	own := filepath.Join(t.TempDir(), "own")
+	if err := os.WriteFile(own, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := self(t, "try-escape")
+	cmd.Env = map[string]string{"SNAPHOUND_ESCAPE": own}
+	if _, err := cmd.Output(context.Background(), 1000); err != nil {
+		t.Errorf("exit code %d: 1 read a file, 2 wrote one, 4 used the network, 8 emptied a file", execx.ExitCode(err))
 	}
 }

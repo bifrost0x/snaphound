@@ -8,6 +8,7 @@ make image e2e  # container image and end-to-end tests, needs Docker
 
 For the web interface run `npm run dev` in `web/`; it proxies the API to a service on port 8484.
 
+- On Linux run the tests with `CGO_ENABLED=0`, as `make test` does. With cgo the process that reads disks refuses to start.
 - A bug fix comes with a test that fails without it.
 - Source adapters never write to a repository. The end-to-end test compares checksums before and after.
 - No telemetry, no requests to third parties.

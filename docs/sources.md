@@ -38,8 +38,8 @@ The fingerprint is required for the self-signed certificate PBS ships with.
 ### Files in virtual machines
 
 Read are ext2, ext3, ext4, XFS, NTFS and FAT, on partitions, whole disks and plain LVM volumes. Nothing is mounted and
-no helper machine is started. The disks come from the guests, so a separate process without credentials parses them; on
-Linux 6.7 and later it cannot open files or TCP connections either.
+no helper machine is started. The disks come from the guests, so a separate process without credentials parses them. On
+kernels with Landlock it cannot open files (Linux 5.13) or TCP connections (6.7) either.
 
 - LUKS, BitLocker, Btrfs, ZFS, exFAT, software RAID and thin LVM volumes cannot be read. If a machine has such a volume
   next to readable ones, its snapshots are *Incomplete*; if it has nothing else, they are skipped with the reason.

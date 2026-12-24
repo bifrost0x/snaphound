@@ -92,6 +92,50 @@ func TestMigrationKeepsChannels(t *testing.T) {
 	}
 }
 
+// Sources from before files in virtual machines could be read must not start
+// to read whole disks after an update.
+func TestMigrationKeepsComparingBlocks(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"migrations/0001_init.sql", "migrations/0002_alerts.sql"} {
+		body, err := migrations.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(body)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations VALUES (?, 1)`, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO sources (id, name, kind, config, created_at) VALUES
+		(1, 'pbs', 'pbs', '{"server":"pbs.lan","datastore":"d"}', 1), (2, 'nas', 'dir', '{"path":"/backups"}', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	pbs, err := st.Source(ctx, 1)
+	if err != nil || pbs.Config["vm_files"] != "Blocks only" || pbs.Config["server"] != "pbs.lan" {
+		t.Errorf("%+v %v", pbs, err)
+	}
+	nas, err := st.Source(ctx, 2)
+	if err != nil || len(nas.Config) != 1 {
+		t.Errorf("%+v %v", nas, err)
+	}
+}
+
 func TestOverdueNeedsASuccessfulSync(t *testing.T) {
 	ctx := context.Background()
 	st, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
