@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/engine"
+	"github.com/bifrost0x/snaphound/internal/execx"
 	"github.com/bifrost0x/snaphound/internal/notify"
 	"github.com/bifrost0x/snaphound/internal/scan"
 	"github.com/bifrost0x/snaphound/internal/secret"
@@ -28,10 +29,12 @@ type Config struct {
 	DataDir      string
 	RunDir       string
 	AllowedRoots []string
-	ScanWorkers  int
-	ScanTimeout  time.Duration
-	PublicURL    string
-	Scan         scan.Options
+	// DiskReader starts the process that parses the disks of virtual machines.
+	DiskReader  execx.Cmd
+	ScanWorkers int
+	ScanTimeout time.Duration
+	PublicURL   string
+	Scan        scan.Options
 }
 
 const (
@@ -255,6 +258,7 @@ func (s *Service) env(key string) source.Env {
 		WorkDir:      filepath.Join(s.cfg.DataDir, "work", key),
 		RunDir:       filepath.Join(s.cfg.RunDir, key),
 		AllowedRoots: s.cfg.AllowedRoots,
+		Helper:       s.cfg.DiskReader,
 	}
 }
 

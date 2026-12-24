@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/bifrost0x/snaphound/internal/execx"
 )
 
 func init() {
@@ -46,17 +48,32 @@ func init() {
 				Placeholder: "AA:BB:… (SHA-256)",
 				Help: "Required for the self-signed certificate PBS ships with. Shown on the PBS dashboard. " +
 					"Leave empty only if the certificate is signed by a public authority."},
+			{Key: "vm_files", Label: "Virtual machines", Type: "select", Options: []string{vmFiles, vmBlocks}, Default: vmFiles,
+				Help: "Files are checked like those of any other backup. The first scan reads all used space of each machine."},
+			{Key: "key", Label: "Encryption key", Type: "textarea", Secret: true, Placeholder: "{\"kdf\": …}",
+				Help: "Only for backups encrypted on the client: the content of the key file, as printed by " +
+					"proxmox-backup-client key show or found in /etc/pve/priv/storage/<name>.enc."},
+			{Key: "key_password", Label: "Password of the key", Type: "password", Secret: true,
+				Help: "Leave empty if the key file has none."},
 		},
 	}, openPBS)
 }
 
+const (
+	vmFiles  = "Files and blocks"
+	vmBlocks = "Blocks only"
+)
+
 type pbsSource struct {
-	base   string
-	store  string
-	ns     string
-	auth   string
-	client *http.Client
-	server string
+	key     *pbsKey
+	vmFiles bool // also read the files inside virtual machines
+	helper  execx.Cmd
+	base    string
+	store   string
+	ns      string
+	auth    string
+	client  *http.Client
+	server  string
 }
 
 var (
@@ -66,7 +83,7 @@ var (
 	pbsToken = regexp.MustCompile(`^[^\s:!@]+@[A-Za-z0-9._\-]+![A-Za-z0-9._\-]+$`)
 )
 
-func openPBS(_ Env, cfg, sec map[string]string) (Source, error) {
+func openPBS(env Env, cfg, sec map[string]string) (Source, error) {
 	server := cfg["server"]
 	if !pbsHost.MatchString(server) {
 		return nil, errors.New("server must be a host name or address, optionally with a port")
@@ -82,6 +99,14 @@ func openPBS(_ Env, cfg, sec map[string]string) (Source, error) {
 	}
 	if !pbsToken.MatchString(cfg["token_id"]) {
 		return nil, errors.New("API token ID must look like user@realm!tokenname")
+	}
+
+	var key *pbsKey
+	if sec["key"] != "" {
+		var err error
+		if key, err = parseKey(sec["key"], sec["key_password"]); err != nil {
+			return nil, err
+		}
 	}
 
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -116,11 +141,16 @@ func openPBS(_ Env, cfg, sec map[string]string) (Source, error) {
 		DisableCompression: true,
 	}
 	return &pbsSource{
-		base:   "https://" + server + "/api2/json/admin/datastore/" + url.PathEscape(cfg["datastore"]),
-		store:  cfg["datastore"],
-		ns:     cfg["namespace"],
-		auth:   "PBSAPIToken=" + cfg["token_id"] + ":" + url.QueryEscape(sec["token_secret"]),
-		server: server,
+		key: key,
+		// Sources from before this option keep reading blocks only until
+		// somebody turns it on, because the first scan is a long one.
+		vmFiles: cfg["vm_files"] == vmFiles,
+		helper:  env.Helper,
+		base:    "https://" + server + "/api2/json/admin/datastore/" + url.PathEscape(cfg["datastore"]),
+		store:   cfg["datastore"],
+		ns:      cfg["namespace"],
+		auth:    "PBSAPIToken=" + cfg["token_id"] + ":" + url.QueryEscape(sec["token_secret"]),
+		server:  server,
 		client: &http.Client{
 			Transport: tr,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -162,7 +192,7 @@ func (s *pbsSource) get(ctx context.Context, endpoint string, q url.Values) (io.
 		return nil, fmt.Errorf("the API token lacks permission: %s", text)
 	}
 	if strings.Contains(text, "is encrypted") {
-		return nil, &UnsupportedError{Reason: "the backup is encrypted on the client; the server cannot read its content"}
+		return nil, errNoKey
 	}
 	return nil, fmt.Errorf("backup server answered %d: %s", resp.StatusCode, text)
 }
@@ -199,6 +229,10 @@ type pbsFile struct {
 	Filename  string `json:"filename"`
 	CryptMode string `json:"crypt-mode"`
 	Size      int64  `json:"size"`
+}
+
+func (f pbsFile) sealed() bool {
+	return f.CryptMode == "encrypt" && (strings.HasSuffix(f.Filename, ".didx") || strings.HasSuffix(f.Filename, ".fidx"))
 }
 
 type pbsSnapshot struct {
@@ -270,7 +304,7 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 				name = ns + ": " + name
 			}
 			t := time.Unix(p.Time, 0).UTC()
-			snaps = append(snaps, Snapshot{
+			snap := Snapshot{
 				ID:           group + "/" + t.Format("2006-01-02T15:04:05Z"),
 				Workload:     key,
 				WorkloadName: name,
@@ -278,7 +312,12 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 				Label:        firstLine(p.Comment),
 				Time:         t,
 				Size:         p.Size,
-			})
+			}
+			snaps = append(snaps, snap)
+			if s.vmFiles && p.Type == "vm" && kind == KindImage {
+				snap.Workload, snap.WorkloadName, snap.Kind = key+filesSuffix, name+" (files)", KindFiles
+				snaps = append(snaps, snap)
+			}
 		}
 	}
 	return snaps, nil
@@ -321,8 +360,8 @@ func (s *pbsSource) files(ctx context.Context, q url.Values) ([]pbsFile, error) 
 		return nil, err
 	}
 	for _, f := range files {
-		if f.CryptMode == "encrypt" && (strings.HasSuffix(f.Filename, ".didx") || strings.HasSuffix(f.Filename, ".fidx")) {
-			return nil, &UnsupportedError{Reason: "the backup is encrypted on the client; the server cannot read its content"}
+		if s.key == nil && f.sealed() {
+			return nil, errNoKey
 		}
 	}
 	return files, nil
@@ -360,6 +399,9 @@ func (s *pbsSource) Manifest(ctx context.Context, snap Snapshot, fn func(Entry) 
 			return &UnsupportedError{Reason: "the snapshot contains no disk image"}
 		}
 		return s.imageManifest(ctx, q, files, fn)
+	}
+	if strings.HasSuffix(snap.Workload, filesSuffix) || slices.ContainsFunc(files, pbsFile.sealed) {
+		return s.insideManifest(ctx, q, snap, files, fn)
 	}
 	if !has("pxar.didx") {
 		return &UnsupportedError{Reason: "the snapshot contains no file archive"}
@@ -422,6 +464,9 @@ func (s *pbsSource) Contents(ctx context.Context, snap Snapshot, want []Entry, a
 	}
 	if snap.Kind == KindImage {
 		return s.imageContents(ctx, q, want, fn)
+	}
+	if strings.Count(want[0].Ref, "|") != 1 || want[0].Ref == "|" {
+		return s.insideContents(ctx, q, snap, want, fn)
 	}
 	if !preferStream(len(want), snap, all, 30*time.Millisecond) {
 		failed := fileFailures{probe: s.Probe}
@@ -556,6 +601,10 @@ func (s *pbsSource) readFidx(ctx context.Context, q url.Values, name string) (*f
 	if err != nil {
 		return nil, fmt.Errorf("read index %s: %w", name, err)
 	}
+	return parseFidx(raw, name)
+}
+
+func parseFidx(raw []byte, name string) (*fidx, error) {
 	if len(raw) < fidxHeader || !bytes.Equal(raw[:8], fidxMagic) {
 		return nil, fmt.Errorf("%s is not a fixed chunk index", name)
 	}
@@ -604,54 +653,35 @@ func (s *pbsSource) imageManifest(ctx context.Context, q url.Values, files []pbs
 	return nil
 }
 
-// imageContents streams each disk image once and hands the wanted blocks
-// to fn.
+// imageContents hands the wanted blocks to fn.
 func (s *pbsSource) imageContents(ctx context.Context, q url.Values, want []Entry, fn ContentFunc) error {
-	byDisk := map[string]map[int64]Entry{}
+	r, err := s.openReader(ctx, q)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	disks := map[string]*chunked{}
 	for _, e := range want {
 		name, idx, ok := strings.Cut(e.Ref, "|")
-		i, err := strconv.ParseInt(idx, 10, 64)
+		i, err := strconv.Atoi(idx)
 		if !ok || err != nil {
 			continue
 		}
-		if byDisk[name] == nil {
-			byDisk[name] = map[int64]Entry{}
+		d := disks[name]
+		if d == nil {
+			if d, err = r.archive(ctx, name); err != nil {
+				return err
+			}
+			disks[name] = d
 		}
-		byDisk[name][i] = e
-	}
-	for name, blocks := range byDisk {
-		ix, err := s.readFidx(ctx, q, name)
+		if i < 0 || i >= len(d.digests)/32 {
+			continue
+		}
+		block, err := d.chunk(i)
 		if err != nil {
 			return err
 		}
-		var last int64
-		for i := range blocks {
-			if i > last {
-				last = i
-			}
-		}
-		cq := cloneQuery(q)
-		cq.Set("file-name", name)
-		body, err := s.get(ctx, "download-decoded", cq)
-		if err != nil {
-			return err
-		}
-		err = func() error {
-			defer body.Close()
-			for i := int64(0); i <= last; i++ {
-				block := io.LimitReader(body, ix.chunkSize)
-				if e, ok := blocks[i]; ok {
-					if err := fn(e, block); err != nil {
-						return err
-					}
-				}
-				if _, err := io.Copy(io.Discard, block); err != nil {
-					return fmt.Errorf("read image %s: %w", name, err)
-				}
-			}
-			return nil
-		}()
-		if err != nil {
+		if err := fn(e, bytes.NewReader(block)); err != nil {
 			return err
 		}
 	}

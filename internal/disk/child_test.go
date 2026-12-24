@@ -1,0 +1,160 @@
+package disk
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bifrost0x/snaphound/internal/execx"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case ChildArg:
+			if err := RunChild(os.Stdin, os.Stdout); err != nil {
+				os.Exit(1)
+			}
+			os.Exit(0)
+		case "try-escape":
+			os.Exit(tryEscape())
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func self(t *testing.T, arg string) execx.Cmd {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return execx.Cmd{Name: exe, Args: []string{arg}}
+}
+
+func TestChildReadsTheSameFiles(t *testing.T) {
+	linux, mixed := loadImage(t, "linux"), loadImage(t, "mixed")
+	r := &Reader{Command: self(t, ChildArg), Images: []Image{
+		{Name: "scsi0", Size: linux.size, R: linux}, {Name: "scsi1", Size: mixed.size, R: mixed}}}
+	var want []Wanted
+	var paths []string
+	problems := 0
+	err := r.List(context.Background(), Handler{
+		Volume: func(_, problem string) error {
+			if problem != "" {
+				problems++
+			}
+			return nil
+		},
+		File: func(volume string, f File) error {
+			want = append(want, Wanted{Volume: volume, Ref: f.Ref, Size: f.Size})
+			paths = append(paths, "/"+volume+f.Path)
+			return nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums := wantSums(t, "linux")
+	for k, v := range wantSums(t, "mixed") {
+		sums[k] = v
+	}
+	if problems != 1 || len(paths) != len(sums) {
+		t.Fatalf("%d problems, %d files, want 1 and %d", problems, len(paths), len(sums))
+	}
+	want = append(want, Wanted{Volume: "scsi0/p2", Ref: "damaged", Size: 1})
+	got := 0
+	err = r.Read(context.Background(), want, Handler{Content: func(i int, in io.Reader) error {
+		if got++; got == 5 { // a reader that loses interest
+			_, err := io.ReadFull(in, make([]byte, 1))
+			if err == io.EOF {
+				err = nil
+			}
+			return err
+		}
+		h := sha256.New()
+		if _, err := io.Copy(h, in); err != nil {
+			return err
+		}
+		if hex.EncodeToString(h.Sum(nil)) != sums[paths[i]] {
+			t.Errorf("%s differs", paths[i])
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != len(sums) {
+		t.Errorf("read %d files, want %d", got, len(sums))
+	}
+}
+
+type broken struct{ io.ReaderAt }
+
+func (b broken) ReadAt(p []byte, off int64) (int, error) {
+	if off > 50<<20 {
+		return 0, errors.New("connection lost")
+	}
+	return b.ReaderAt.ReadAt(p, off)
+}
+
+// A backup that cannot be read is an error of the scan. It must not look
+// like a damaged guest.
+func TestUnreadableBackupEndsTheScan(t *testing.T) {
+	linux := loadImage(t, "linux")
+	r := &Reader{Command: self(t, ChildArg), Images: []Image{{Name: "scsi0", Size: linux.size, R: broken{linux}}}}
+	err := r.List(context.Background(), Handler{File: func(string, File) error { return nil }})
+	if err == nil || !strings.Contains(err.Error(), "connection lost") {
+		t.Errorf("error: %v", err)
+	}
+}
+
+func TestChildStopsWithItsContext(t *testing.T) {
+	linux := loadImage(t, "linux")
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &Reader{Command: self(t, ChildArg), Images: []Image{{Name: "scsi0", Size: linux.size, R: linux}}}
+	done := make(chan error, 1)
+	go func() {
+		done <- r.List(ctx, Handler{File: func(string, File) error { cancel(); return nil }})
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("no error after cancellation")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("still running")
+	}
+}
+
+func tryEscape() int {
+	if err := confine(); err != nil {
+		return 10
+	}
+	code := 0
+	if _, err := os.ReadFile("/etc/passwd"); err == nil {
+		code |= 1
+	}
+	if f, err := os.Create("/tmp/snaphound-escape"); err == nil {
+		f.Close()
+		code |= 2
+	}
+	if _, err := net.DialTimeout("tcp", "127.0.0.1:9", time.Second); err == nil || strings.Contains(err.Error(), "refused") {
+		code |= 4
+	}
+	return code
+}
+
+func TestChildIsConfined(t *testing.T) {
+	if landlockVersion() < 4 {
+		t.Skip("this system has no Landlock, or one without network rules")
+	}
+	if _, err := self(t, "try-escape").Output(context.Background(), 1000); err != nil {
+		t.Errorf("exit code %d: 1 read a file, 2 wrote one, 4 used the network", execx.ExitCode(err))
+	}
+}

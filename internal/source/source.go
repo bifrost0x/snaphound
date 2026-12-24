@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bifrost0x/snaphound/internal/execx"
 )
 
 // Workload kinds.
@@ -118,6 +120,8 @@ type Env struct {
 	// AllowedRoots bounds local repository paths. A local path must resolve
 	// inside one of them.
 	AllowedRoots []string
+	// Helper starts the process that parses the disks of virtual machines.
+	Helper execx.Cmd
 }
 
 var kinds = map[string]*Kind{}

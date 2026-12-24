@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
@@ -67,8 +68,29 @@ func TestProxmoxBackupServer(t *testing.T) {
 		t.Fatalf("create source: %d", code)
 	}
 	c.do("POST", fmt.Sprintf("/api/v1/sources/%d/sync", created.ID), nil, nil)
-	wls := c.waitScans(15 * time.Minute)
-	if len(wls) != 4 {
+
+	// The same server again, this time with the encryption key.
+	key, err := base64.StdEncoding.DecodeString(os.Getenv("SNAPHOUND_E2E_PBS_KEY"))
+	if err != nil || len(key) == 0 {
+		t.Fatalf("no encryption key: %v", err)
+	}
+	open := map[string]string{"vm_files": "Files and blocks", "key": string(key), "key_password": "wrong"}
+	for k, v := range values {
+		open[k] = v
+	}
+	src = map[string]any{"name": "pbs with key", "kind": "pbs", "enabled": true, "backfill": 100, "values": open}
+	if c.do("POST", "/api/v1/sources/test", src, &probe); probe.OK {
+		t.Error("a wrong password for the key was accepted")
+	}
+	open["key_password"] = "locked-key-pw"
+	if code := c.do("POST", "/api/v1/sources", src, &created); code != 201 {
+		t.Fatalf("create source with key: %d", code)
+	}
+	c.do("POST", fmt.Sprintf("/api/v1/sources/%d/sync", created.ID), nil, nil)
+
+	// A failed scan is tried again after a minute, so this is long enough.
+	wls := c.waitScans(3 * time.Minute)
+	if len(wls) != 7+10 {
 		t.Fatalf("workloads: %+v", wls)
 	}
 	for _, w := range wls {
@@ -84,10 +106,30 @@ func TestProxmoxBackupServer(t *testing.T) {
 		}
 		var want []string
 		switch {
-		case strings.Contains(w.Name, "sealed"):
-			want = []string{"skipped/unknown"}
+		case w.SourceName == "pbs" && (strings.Contains(w.Name, "sealed") || strings.Contains(w.Name, "201")):
+			want = []string{"skipped/unknown", "skipped/unknown"}
+		case strings.Contains(w.Name, "sealed"), strings.Contains(w.Name, "201 (files)"):
+			// Both days hold files that were encrypted before the first backup.
+			want = []string{"scanned/clean", "scanned/clean"}
+			if snaps[0].Stats.Files < 190 {
+				t.Errorf("%s: %d files", w.Name, snaps[0].Stats.Files)
+			}
+		case strings.Contains(w.Name, "201"):
+			want = []string{"scanned/clean", "scanned/clean"}
+		case strings.Contains(w.Name, "100 (files)"):
+			for range wantVerdicts { // no file system on this disk
+				want = append(want, "skipped/unknown")
+			}
+		case strings.Contains(w.Name, "200 (files)"):
+			for _, v := range wantVerdicts {
+				want = append(want, "scanned/"+v)
+			}
+		case strings.Contains(w.Name, "200"):
+			for range wantVerdicts {
+				want = append(want, "scanned/clean")
+			}
 		case strings.Contains(w.Name, "100"):
-			// No file view into a disk image: only the encryption event shows.
+			// The blocks alone show the encryption event.
 			for i := 0; i < 7; i++ {
 				want = append(want, "scanned/clean")
 			}
@@ -103,7 +145,7 @@ func TestProxmoxBackupServer(t *testing.T) {
 			}
 		}
 		if strings.Join(got, " ") != strings.Join(want, " ") {
-			t.Errorf("%s:\n got %v\nwant %v", w.Name, got, want)
+			t.Errorf("%s / %s:\n got %v\nwant %v", w.SourceName, w.Name, got, want)
 			for _, sn := range snaps {
 				t.Logf("%s %s reasons=%v files=%d enc=%d", w.Name, sn.Native, sn.Stats.Reasons, sn.Stats.Files, sn.Stats.Encrypted)
 			}

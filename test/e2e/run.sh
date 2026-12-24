@@ -96,11 +96,11 @@ if [ -n "${PBS:-}" ] && [ "$status" -eq 0 ]; then
     docker logs --tail 40 "$pbs" >&2 || true
     exit 1
   fi
-  read -r token fingerprint <<< "$(tail -n 1 <<< "$filled")"
+  read -r token fingerprint key <<< "$(tail -n 1 <<< "$filled")"
   start
   SNAPHOUND_E2E_URL="http://127.0.0.1:$port" SNAPHOUND_E2E_PBS="$pbs:8007" \
     SNAPHOUND_E2E_PBS_TOKEN_ID='snaphound@pbs!scan' SNAPHOUND_E2E_PBS_TOKEN="$token" \
-    SNAPHOUND_E2E_PBS_FINGERPRINT="$fingerprint" \
+    SNAPHOUND_E2E_PBS_FINGERPRINT="$fingerprint" SNAPHOUND_E2E_PBS_KEY="$key" \
     go test -tags e2e -count=1 -timeout 30m -run TestProxmoxBackupServer ./test/e2e/ "$@" || status=$?
 fi
 

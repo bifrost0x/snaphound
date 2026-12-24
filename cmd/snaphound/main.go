@@ -22,6 +22,8 @@ import (
 
 	"github.com/bifrost0x/snaphound/internal/api"
 	"github.com/bifrost0x/snaphound/internal/auth"
+	"github.com/bifrost0x/snaphound/internal/disk"
+	"github.com/bifrost0x/snaphound/internal/execx"
 	"github.com/bifrost0x/snaphound/internal/scan"
 	"github.com/bifrost0x/snaphound/internal/secret"
 	"github.com/bifrost0x/snaphound/internal/service"
@@ -59,6 +61,8 @@ func main() {
 		err = showSetupCode()
 	case "healthcheck":
 		err = healthcheck()
+	case disk.ChildArg: // started by the service itself
+		err = disk.RunChild(os.Stdin, os.Stdout)
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	case "help", "--help", "-h":
@@ -239,6 +243,10 @@ func showSetupCode() error {
 }
 
 func serve() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
 	c, err := loadConfig()
 	if err != nil {
 		return err
@@ -258,6 +266,7 @@ func serve() error {
 	}
 	svc, err := service.New(st, box, service.Config{
 		DataDir: c.DataDir, RunDir: c.RunDir, AllowedRoots: c.AllowedRoots,
+		DiskReader:  execx.Cmd{Name: self, Args: []string{disk.ChildArg}},
 		ScanWorkers: c.Workers, ScanTimeout: c.ScanTimeout, PublicURL: c.PublicURL,
 		Scan: scan.Options{MaxFileSize: c.MaxFileSize, EngineMaxSize: c.EngineMax, Sensitive: c.Sensitive},
 	}, log)
