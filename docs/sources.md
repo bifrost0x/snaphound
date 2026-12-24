@@ -65,6 +65,11 @@ or run `touch` on the directory after each backup.
 
 An empty root is reported as an error, because a missing mount looks the same.
 
+## Unreachable sources
+
+When a source cannot be read, one alert of severity medium goes out and its scans wait. It is tried again every five
+minutes until it answers. A channel that only takes high or critical alerts does not report this.
+
 ## SSH host keys
 
 SSH and SFTP sources need the server's host keys. Paste **all** lines that `ssh-keyscan nas` prints and compare
