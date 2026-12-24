@@ -90,6 +90,16 @@ func TestProxmoxBackupServer(t *testing.T) {
 
 	// A failed scan is tried again after a minute, so this is long enough.
 	wls := c.waitScans(3 * time.Minute)
+	var sources []struct {
+		Name      string `json:"name"`
+		CanDelete string `json:"can_delete"`
+	}
+	c.do("GET", "/api/v1/sources", nil, &sources)
+	for _, src := range sources {
+		if strings.HasPrefix(src.Name, "pbs") && src.CanDelete != "no" {
+			t.Errorf("%s: a token that can only read is said to delete backups: %q", src.Name, src.CanDelete)
+		}
+	}
 	if len(wls) != 7+10 {
 		t.Fatalf("workloads: %+v", wls)
 	}

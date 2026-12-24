@@ -502,7 +502,7 @@ export function SnapshotPage() {
               <p className="muted">Changes are known once the snapshot has been scanned.</p>
             )
           ) : tab === 'restore' ? (
-            <RestoreCommand snapshotId={sn.id} />
+            <RestoreCommand snapshotId={sn.id} image={w.kind === 'image'} />
           ) : scanned ? (
             <Async state={findings}>
               {(page) => (

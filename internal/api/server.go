@@ -56,6 +56,8 @@ type Server struct {
 	logins  *limiter
 	started time.Time
 	mux     *http.ServeMux
+	// downloads holds a slot for each running restore.
+	downloads chan struct{}
 }
 
 const (
@@ -69,7 +71,7 @@ const (
 // New builds the server and its routes.
 func New(st *store.Store, svc *service.Service, log *slog.Logger, opt Options) *Server {
 	s := &Server{Store: st, Svc: svc, Log: log, opt: opt, logins: newLimiter(10, 15*time.Minute),
-		started: time.Now(), mux: http.NewServeMux()}
+		started: time.Now(), mux: http.NewServeMux(), downloads: make(chan struct{}, maxDownloads)}
 	s.routes()
 	return s
 }

@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { DrillPanel, IncidentPanel, SchedulePanel } from '../components/Protection';
+import { DrillPanel, IncidentPanel, ReadTestPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictHound } from '../components/Hound';
 import { Stage } from '../components/Stage';
@@ -259,6 +259,7 @@ export function WorkloadPage() {
               <div className="panel-pair">
                 <DrillPanel workload={wl} onChanged={workload.reload} />
                 <SchedulePanel workload={wl} onChanged={workload.reload} />
+                <ReadTestPanel workload={wl} onChanged={workload.reload} />
               </div>
             </div>
           )}
@@ -309,7 +310,7 @@ export function WorkloadPage() {
       </div>
       {restoreOpen && w?.last_clean_id && w.last_clean_at && (
         <Dialog title="Restore the last clean snapshot" onClose={() => setRestoreOpen(false)}>
-          <RestoreCommand snapshotId={w.last_clean_id} />
+          <RestoreCommand snapshotId={w.last_clean_id} image={w.kind === 'image'} />
         </Dialog>
       )}
     </>

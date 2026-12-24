@@ -56,6 +56,20 @@ export interface Workload {
   /** False while the source is off or cannot be read. */
   judged: boolean;
   drill: Drill | null;
+  read_test: ReadTest | null;
+}
+
+/** The last time random files of the newest backup were read again. */
+export interface ReadTest {
+  ran_at: string;
+  error: string;
+  result: { snapshot?: number; files?: number; bytes?: number; bad?: number; bad_paths?: string[] | null };
+}
+
+export interface DownloadSize {
+  files: number;
+  bytes: number;
+  flagged: number;
 }
 
 /** The snapshots of one day; the worst one stands for the day. */
@@ -308,6 +322,8 @@ export interface Source {
   created_at: string;
   last_sync_at: string | null;
   last_error: string;
+  /** Whether the credentials could delete backups; empty while unknown. */
+  can_delete: '' | 'yes' | 'no';
 }
 
 export interface SourceInput {
@@ -335,6 +351,10 @@ export interface RuleItem {
   updated_at: string;
   entries: number;
   bytes: number;
+  /** Set when the rules are downloaded and kept up to date. */
+  feed: string;
+  checked_at: string | null;
+  feed_error: string;
 }
 
 export interface Rule extends Omit<RuleItem, 'bytes'> {

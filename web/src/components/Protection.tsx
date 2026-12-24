@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorText } from '../api/client';
 import type { Drill, Overview, Record90, WorkloadDetail } from '../api/types';
-import { formatNumber, formatRhythm, plural } from '../lib/format';
+import { formatBytes, formatNumber, formatRhythm, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { useFeedback } from './Dialog';
 import { IconCheck, IconUnknown, IconWarning } from './icons';
@@ -219,6 +219,77 @@ export function DrillPanel({ workload: w, onChanged }: { workload: WorkloadDetai
   );
 }
 
+export function ReadTestPanel({ workload: w, onChanged }: { workload: WorkloadDetail; onChanged: () => Promise<void> }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await api.post(`/workloads/${w.id}/read-test`);
+      toast('The test starts in a moment');
+      await onChanged();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
+  };
+  const t = w.read_test;
+  const { files = 0, bytes = 0, bad = 0, bad_paths } = t?.result ?? {};
+  return (
+    <Panel
+      title="Read test"
+      actions={
+        isAdmin &&
+        t && (
+          <Button small busy={busy} onClick={run}>
+            Run again
+          </Button>
+        )
+      }
+    >
+      <div className="stack">
+        <p className="help">
+          Snaphound reads random files of the newest backup again and compares them with what the scan saw. It does not start the machine or
+          the programs in it.
+        </p>
+        {!t ? (
+          <p className="muted">{w.latest_id ? 'The test is waiting or running.' : 'The test needs a scanned snapshot.'}</p>
+        ) : t.error ? (
+          <p className="text-warning">The test could not be finished: {visible(t.error)}</p>
+        ) : files === 0 ? (
+          <p className="muted">The newest snapshot has no files that were read during its scan.</p>
+        ) : (
+          <ul className="checks">
+            <Check
+              state={bad > 0 ? 'warn' : 'ok'}
+              title={bad > 0 ? `${formatNumber(bad)} of ${plural(files, 'file')} failed` : `${plural(files, 'file')} read back without errors`}
+            >
+              {bad > 0
+                ? 'They could not be read or no longer hold the same content. Check the repository and its disk.'
+                : `${formatBytes(bytes)} match what the scan saw.`}
+            </Check>
+          </ul>
+        )}
+        {bad > 0 && (
+          <ul className="incident-files">
+            {(bad_paths ?? []).slice(0, 5).map((p) => (
+              <li key={p} className="path">
+                {visible(p)}
+              </li>
+            ))}
+          </ul>
+        )}
+        {t && (
+          <p className="muted">
+            Tested <RelativeTime value={t.ran_at} />, repeated every week.
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDetail; onChanged: () => Promise<void> }) {
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
@@ -328,7 +399,7 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
               into an empty directory and look at it before you replace anything.
               <div className="button-row">
                 <Button variant="primary" onClick={onRestore}>
-                  Show restore command
+                  Restore
                 </Button>
               </div>
             </li>

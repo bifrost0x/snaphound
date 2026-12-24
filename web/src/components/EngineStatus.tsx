@@ -1,4 +1,5 @@
 import type { EngineStatus as Engines } from '../api/types';
+import { Link } from 'react-router-dom';
 import { plural } from '../lib/format';
 import { IconCheck, IconUnknown } from './icons';
 import { Notice } from './ui';
@@ -57,8 +58,8 @@ export function EngineNotice({ engines }: { engines: Engines }) {
   if (!engines.clamav_available && engines.yara_rules === 0) {
     return (
       <Notice tone="info">
-        No malware signatures are active. Snapshots are checked for encryption and hash lists only. Add YARA rules or connect ClamAV to
-        look for known malware.
+        No malware signatures are active. Snapshots are checked for encryption and hash lists only. <Link to="/rules">Choose signatures</Link>{' '}
+        to look for known malware.
       </Notice>
     );
   }

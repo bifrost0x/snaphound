@@ -29,6 +29,10 @@ type Rule struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// Entries is the number of hashes in a hash list.
 	Entries int `json:"entries"`
+	// Feed names the feed that provides the rule, "" for the user's own.
+	Feed      string     `json:"feed"`
+	CheckedAt *time.Time `json:"checked_at"`
+	FeedError string     `json:"feed_error"`
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
@@ -74,13 +78,16 @@ func ParseHashList(body string) ([]IOC, error) {
 func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 	var r Rule
 	var created, updated int64
-	err := row.Scan(&r.ID, &r.Kind, &r.Name, &r.Body, &r.Enabled, &r.Note, &created, &updated, &r.Entries)
+	var checked sql.NullInt64
+	err := row.Scan(&r.ID, &r.Kind, &r.Name, &r.Body, &r.Enabled, &r.Note, &created, &updated, &r.Entries,
+		&r.Feed, &checked, &r.FeedError)
+	r.CheckedAt = nullUnix(checked)
 	r.CreatedAt, r.UpdatedAt = unix(created), unix(updated)
 	return r, mapErr(err)
 }
 
 const ruleSelect = `SELECT r.id, r.kind, r.name, r.body, r.enabled, r.note, r.created_at, r.updated_at,
-	(SELECT count(*) FROM ioc_hashes i WHERE i.rule_id = r.id) FROM rules r`
+	(SELECT count(*) FROM ioc_hashes i WHERE i.rule_id = r.id), r.feed, nullif(r.checked_at, 0), r.feed_error FROM rules r`
 
 func (s *Store) Rules(ctx context.Context) ([]Rule, error) {
 	rows, err := s.r.QueryContext(ctx, ruleSelect+` ORDER BY r.kind, r.name`)
@@ -103,23 +110,28 @@ func (s *Store) Rule(ctx context.Context, id int64) (Rule, error) {
 	return scanRule(s.r.QueryRowContext(ctx, ruleSelect+` WHERE r.id = ?`, id))
 }
 
-// EnabledYara returns the bodies of all enabled YARA rules, in a stable order.
-func (s *Store) EnabledYara(ctx context.Context) ([]string, error) {
+// EnabledYara returns the bodies of all enabled YARA rules, in a stable
+// order, and those that come from a feed separately.
+func (s *Store) EnabledYara(ctx context.Context) (own, feeds []string, err error) {
 	rows, err := s.r.QueryContext(ctx,
-		`SELECT body FROM rules WHERE kind = 'yara' AND enabled = 1 ORDER BY id`)
+		`SELECT body, feed <> '' FROM rules WHERE kind = 'yara' AND enabled = 1 ORDER BY id`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	var out []string
 	for rows.Next() {
 		var b string
-		if err := rows.Scan(&b); err != nil {
-			return nil, err
+		var feed bool
+		if err := rows.Scan(&b, &feed); err != nil {
+			return nil, nil, err
 		}
-		out = append(out, b)
+		if feed {
+			feeds = append(feeds, b)
+		} else {
+			own = append(own, b)
+		}
 	}
-	return out, rows.Err()
+	return own, feeds, rows.Err()
 }
 
 // SaveRule inserts (ID 0) or updates a rule. For hash lists the indicator
@@ -586,4 +598,52 @@ func (s *Store) WorkloadIDs(ctx context.Context, only []int64) ([]int64, error) 
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// SaveFeed stores the rules of a feed. A feed that was switched off stays off.
+func (s *Store) SaveFeed(ctx context.Context, feed, name, body, note string) error {
+	n := now()
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE rules SET note = ?, checked_at = ?, feed_error = '', updated_at = CASE WHEN body = ? THEN updated_at ELSE ? END, body = ?
+			 WHERE feed = ?`, note, n, body, n, body, feed)
+		if err != nil {
+			return err
+		}
+		if c, _ := res.RowsAffected(); c > 0 {
+			return nil
+		}
+		// A rule of the user may have the name already.
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO rules (kind, name, body, enabled, note, created_at, updated_at, feed, checked_at)
+			 VALUES ('yara', CASE WHEN EXISTS (SELECT 1 FROM rules WHERE name = ?1 COLLATE NOCASE) THEN ?1 || ' (feed)' ELSE ?1 END, ?2, 1, ?3, ?4, ?4, ?5, ?4)`,
+			name, body, note, n, feed)
+		return err
+	})
+}
+
+// FeedFailed records why a feed could not be updated.
+func (s *Store) FeedFailed(ctx context.Context, feed, reason string) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE rules SET checked_at = ?, feed_error = ? WHERE feed = ?`, now(), reason, feed)
+	return err
+}
+
+// FeedDue tells whether an enabled feed should be fetched again.
+func (s *Store) FeedDue(ctx context.Context, feed string, every, retry time.Duration) (due bool, err error) {
+	err = s.r.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM rules WHERE feed = ? AND enabled = 1
+		   AND checked_at <= CASE WHEN feed_error = '' THEN ? ELSE ? END)`,
+		feed, now()-int64(every.Seconds()), now()-int64(retry.Seconds())).Scan(&due)
+	return due, err
+}
+
+// FeedRule returns the rule a feed provides.
+func (s *Store) FeedRule(ctx context.Context, feed string) (Rule, error) {
+	return scanRule(s.r.QueryRowContext(ctx, ruleSelect+` WHERE r.feed = ?`, feed))
+}
+
+// SetRuleEnabled switches a rule on or off and leaves the rest of it alone.
+func (s *Store) SetRuleEnabled(ctx context.Context, id int64, on bool) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE rules SET enabled = ? WHERE id = ?`, b2i(on), id)
+	return err
 }

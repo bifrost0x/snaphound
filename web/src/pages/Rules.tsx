@@ -9,6 +9,7 @@ import {
   Button,
   ButtonLink,
   Checkbox,
+  CodeBox,
   Notice,
   PageHeader,
   Panel,
@@ -63,6 +64,12 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
     setBusy(null);
   };
 
+  const update = (r: RuleItem) =>
+    run(r.id, async () => {
+      const { note } = await api.post<{ note: string }>('/rules/feed');
+      toast(`Up to date: ${note}`);
+    });
+
   const toggle = (r: RuleItem, enabled: boolean) =>
     run(r.id, async () => {
       // The list leaves out rule texts, and saving replaces the whole rule.
@@ -116,10 +123,15 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
         {rules.map((r) => (
           <tr key={r.id}>
             <td data-label="Name">
-              <Link to={`/rules/${r.id}`} className="name strong-link">
-                {visible(r.name)}
-              </Link>
+              {r.feed ? (
+                <span className="name">{visible(r.name)}</span>
+              ) : (
+                <Link to={`/rules/${r.id}`} className="name strong-link">
+                  {visible(r.name)}
+                </Link>
+              )}
               {r.note && <span className="sub path">{visible(r.note)}</span>}
+              {r.feed_error && <span className="sub text-warning">The last update failed: {visible(r.feed_error)}</span>}
             </td>
             <td data-label={r.kind === 'hashes' ? 'Hashes' : 'Size'} className="right num">
               {r.kind === 'hashes' ? r.entries.toLocaleString('en-US') : formatBytes(r.bytes)}
@@ -138,6 +150,11 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
             </td>
             {isAdmin && (
               <td className="right actions">
+                {r.feed && (
+                  <Button small disabled={busy !== null} onClick={() => update(r)}>
+                    Update
+                  </Button>
+                )}
                 <Button small variant="danger" disabled={busy !== null} aria-label={`Delete ${r.name}`} onClick={() => remove(r)}>
                   Delete
                 </Button>
@@ -150,16 +167,89 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
   );
 }
 
+/** Offers signatures to those who have none. Nothing is downloaded before the click. */
+function Starter({ engines, feed, onChanged }: { engines: SystemInfo['engines']; feed: boolean; onChanged: () => Promise<void> }) {
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (feed && engines.clamav_address) return null;
+
+  const start = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const { note } = await api.post<{ note: string }>('/rules/feed');
+      toast(`In use: ${note}`);
+      await onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Panel title="Known malware">
+      <div className="stack-lg">
+        {!feed && engines.yara_available && (
+          <section className="stack">
+            <h3>Public YARA rules</h3>
+            <p className="prose">
+              YARA Forge Core is a selection of about 5,000 rules by many authors, chosen for few false alarms. This server downloads it from
+              github.com now and once a week. Nothing about your backups is sent. Each rule keeps the license of its author, and some have
+              none.
+            </p>
+            {error && (
+              <Notice tone="error" title="The rules could not be loaded">
+                <span className="verbatim">{error}</span>
+              </Notice>
+            )}
+            <div className="button-row">
+              <Button variant="primary" busy={busy} onClick={start}>
+                Download and use
+              </Button>
+            </div>
+          </section>
+        )}
+        {!engines.clamav_address && (
+          <section className="stack">
+            <h3>ClamAV</h3>
+            <p className="prose">
+              A virus scanner with signatures that are updated every day. It needs about 2 GB of memory. With Docker Compose run these two
+              commands next to compose.yaml:
+            </p>
+            <CodeBox
+              text={"echo 'SNAPHOUND_CLAMD=clamav:3310' >> .env\ndocker compose --profile clamav up -d"}
+              copyLabel="Copy commands"
+            />
+          </section>
+        )}
+        <p className="help">
+          Set this up before you add a source. Rules apply to files read from then on; older snapshots are searched only by a hunt.
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
 export function Rules() {
   const isAdmin = useIsAdmin();
   const rules = useApi<RuleItem[]>('/rules');
   const system = useApi<SystemInfo>('/system');
   return (
     <>
-      <PageHeader title="Rules" description="Your own signatures and indicators, used in addition to the built-in encryption analysis." />
+      <PageHeader title="Rules" description="Signatures and indicators for known malware, used in addition to the built-in encryption analysis." />
       <Async state={rules}>
         {(list) => (
           <div className="stack-lg">
+            {isAdmin && system.data && (
+              <Starter
+                engines={system.data.engines}
+                feed={list.some((r) => r.feed)}
+                onChanged={async () => {
+                  await Promise.all([rules.reload(), system.reload()]);
+                }}
+              />
+            )}
             {(['yara', 'hashes'] as const).map((kind) => {
               const own = list.filter((r) => r.kind === kind);
               const text = kindText[kind];

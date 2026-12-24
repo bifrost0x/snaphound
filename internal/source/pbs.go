@@ -162,7 +162,10 @@ func openPBS(env Env, cfg, sec map[string]string) (Source, error) {
 
 // get performs an authenticated GET and returns the response body on 200.
 func (s *pbsSource) get(ctx context.Context, endpoint string, q url.Values) (io.ReadCloser, error) {
-	u := s.base + "/" + endpoint
+	return s.fetch(ctx, s.base+"/"+endpoint, q)
+}
+
+func (s *pbsSource) fetch(ctx context.Context, u string, q url.Values) (io.ReadCloser, error) {
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -198,7 +201,11 @@ func (s *pbsSource) get(ctx context.Context, endpoint string, q url.Values) (io.
 }
 
 func (s *pbsSource) getJSON(ctx context.Context, endpoint string, q url.Values, into any) error {
-	body, err := s.get(ctx, endpoint, q)
+	return s.getURL(ctx, s.base+"/"+endpoint, q, into)
+}
+
+func (s *pbsSource) getURL(ctx context.Context, u string, q url.Values, into any) error {
+	body, err := s.fetch(ctx, u, q)
 	if err != nil {
 		return err
 	}

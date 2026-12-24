@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,7 +36,7 @@ type Match struct {
 // whenever rules change; its ID keys the per-content verdict cache.
 type Set struct {
 	ID        string
-	yaraRules string // path of the combined rules file, empty when unused
+	yaraRules []string // rule files, each with its namespace; empty when unused
 	clamAddr  string
 	dir       string
 }
@@ -87,19 +88,22 @@ func hasInclude(body string) bool {
 // CheckRule rejects rule text that Snaphound does not accept regardless of
 // whether it compiles.
 func CheckRule(body string) error {
-	if hasInclude(body) {
-		return errors.New("include directives are not allowed in rules")
-	}
 	if len(body) > 4<<20 {
 		return errors.New("rule text is larger than 4 MiB")
+	}
+	if hasInclude(body) {
+		return errInclude
 	}
 	return nil
 }
 
+var errInclude = errors.New("include directives are not allowed in rules")
+
 // Build compiles the given YARA rule bodies into a new Set and makes it
 // current. With no rules and no ClamAV the Set is empty and scanning is a
-// no-op.
-func (m *Manager) Build(ctx context.Context, yaraRules []string) (set *Set, err error) {
+// no-op. Rules from a feed have a namespace of their own, so that their
+// names cannot clash with the others.
+func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string) (set *Set, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer func() {
@@ -108,7 +112,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string) (set *Set, err 
 		}
 	}()
 
-	st := Status{ClamAddr: m.clamAddr, YaraRules: len(yaraRules)}
+	st := Status{ClamAddr: m.clamAddr, YaraRules: len(yaraRules) + len(feeds)}
 	h := sha256.New()
 
 	if execx.Available("yara") {
@@ -118,39 +122,56 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string) (set *Set, err 
 		}
 	}
 	set = &Set{dir: m.runDir}
-	if len(yaraRules) > 0 && !st.YaraAvailable {
+	if st.YaraRules > 0 && !st.YaraAvailable {
 		st.Problem = "YARA rules are enabled, but YARA is not installed."
 	}
-	if len(yaraRules) > 0 && st.YaraAvailable {
-		var body bytes.Buffer
-		for _, r := range yaraRules {
-			if err := CheckRule(r); err != nil {
-				return nil, err
-			}
-			body.WriteString(r)
-			body.WriteString("\n")
-		}
-		sum := sha256.Sum256(body.Bytes())
+	if st.YaraRules > 0 && st.YaraAvailable {
 		dir := filepath.Join(m.runDir, "rules")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("prepare rules directory: %w", err)
 		}
-		file := filepath.Join(dir, hex.EncodeToString(sum[:8])+".yar")
-		// A running scan may be reading the current file; leave it alone
-		// when the rules are the same.
-		if m.cur == nil || m.cur.yaraRules != file {
-			err := os.WriteFile(file, body.Bytes(), 0o600)
+		h.Write([]byte("yara:" + st.YaraVersion + ":"))
+		add := func(body []byte, namespace string) error {
+			sum := sha256.Sum256(body)
+			h.Write(sum[:])
+			file := filepath.Join(dir, hex.EncodeToString(sum[:8])+".yar")
+			arg := namespace + file
+			set.yaraRules = append(set.yaraRules, arg)
+			// A running scan may be reading the current file; leave it
+			// alone when the rules are the same.
+			if m.cur != nil && slices.Contains(m.cur.yaraRules, arg) {
+				return nil
+			}
+			err := os.WriteFile(file, body, 0o600)
 			if err == nil {
 				err = compileCheck(ctx, file, dir)
 			}
 			if err != nil {
 				os.Remove(file)
+			}
+			return err
+		}
+		if len(yaraRules) > 0 {
+			var body bytes.Buffer
+			for _, r := range yaraRules {
+				if err := CheckRule(r); err != nil {
+					return nil, err
+				}
+				body.WriteString(r)
+				body.WriteString("\n")
+			}
+			if err := add(body.Bytes(), ""); err != nil {
 				return nil, err
 			}
 		}
-		set.yaraRules = file
-		h.Write([]byte("yara:" + st.YaraVersion + ":"))
-		h.Write(sum[:])
+		for i, f := range feeds {
+			if hasInclude(f) {
+				return nil, errInclude
+			}
+			if err := add([]byte(f), fmt.Sprintf("feed%d:", i)); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if m.clamAddr != "" {
 		v, err := clamVersion(ctx, m.clamAddr)
@@ -162,7 +183,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string) (set *Set, err 
 			st.Problem = "ClamAV is configured but does not answer."
 		}
 	}
-	if set.yaraRules != "" || set.clamAddr != "" {
+	if len(set.yaraRules) > 0 || set.clamAddr != "" {
 		set.ID = hex.EncodeToString(h.Sum(nil)[:16])
 	}
 	m.cur, m.st = set, st
@@ -194,6 +215,26 @@ func (m *Manager) Validate(ctx context.Context, yaraRules []string) error {
 	}
 	file := filepath.Join(dir, "rules.yar")
 	if err := os.WriteFile(file, body.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return compileCheck(ctx, file, dir)
+}
+
+// ValidateFeed reports whether downloaded rules can be used.
+func (m *Manager) ValidateFeed(ctx context.Context, body string) error {
+	if hasInclude(body) {
+		return errInclude
+	}
+	if !execx.Available("yara") {
+		return errors.New("YARA is not installed")
+	}
+	dir, err := os.MkdirTemp(m.runDir, "validate-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "rules.yar")
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 		return err
 	}
 	return compileCheck(ctx, file, dir)
@@ -291,7 +332,7 @@ func (s *Set) ScanDir(ctx context.Context, dir string) (Result, error) {
 			names = append(names, e.Name())
 		}
 	}
-	if s.yaraRules != "" {
+	if len(s.yaraRules) > 0 {
 		if err := s.yara(ctx, dir, names, out); err != nil {
 			return out, err
 		}
@@ -351,7 +392,7 @@ func (s *Set) yaraRun(ctx context.Context, target string, limit time.Duration) (
 	defer cancel()
 	start := time.Now()
 	res, stderr, err := (execx.Cmd{Name: "yara",
-		Args: []string{"-w", "-N", "-p", "2", "-a", strconv.Itoa(int(limit.Seconds())), s.yaraRules, target}}).
+		Args: slices.Concat([]string{"-w", "-N", "-p", "2", "-a", strconv.Itoa(int(limit.Seconds()))}, s.yaraRules, []string{target})}).
 		OutputAndStderr(runCtx, 64<<20)
 	if ctx.Err() != nil {
 		return nil, false, ctx.Err()
@@ -513,5 +554,5 @@ func (m *Manager) Adhoc(ctx context.Context, rule string) (*Set, func(), error) 
 		return nil, nil, err
 	}
 	sum := sha256.Sum256([]byte(rule))
-	return &Set{ID: "hunt-" + hex.EncodeToString(sum[:8]), yaraRules: file, dir: m.runDir}, cleanup, nil
+	return &Set{ID: "hunt-" + hex.EncodeToString(sum[:8]), yaraRules: []string{file}, dir: m.runDir}, cleanup, nil
 }

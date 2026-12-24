@@ -198,6 +198,12 @@ export function Overview() {
               Snaphound opens restic, Borg, Kopia and Proxmox Backup Server repositories or plain snapshot directories read-only, scans each
               snapshot and shows which one was the last clean one.
               {!isAdmin && ' An administrator has to add the first source.'}
+              {isAdmin && !overview.data!.engines.clamav_available && overview.data!.engines.yara_rules === 0 && (
+                <>
+                  {' '}
+                  To look for known malware from the first scan on, <Link to="/rules">choose signatures</Link> before that.
+                </>
+              )}
             </Empty>
           ) : (
             <div className="stack-lg">

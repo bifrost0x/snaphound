@@ -23,9 +23,11 @@ type Source struct {
 	CreatedAt   time.Time         `json:"created_at"`
 	LastSyncAt  *time.Time        `json:"last_sync_at"`
 	LastError   string            `json:"last_error"`
+	// CanDelete is "yes", "no" or "" while unknown.
+	CanDelete string `json:"can_delete"`
 }
 
-const sourceCols = `id, name, kind, config, secret, interval_sec, backfill, enabled, created_at, last_sync_at, last_error`
+const sourceCols = `id, name, kind, config, secret, interval_sec, backfill, enabled, created_at, last_sync_at, last_error, can_delete`
 
 func scanSource(row interface{ Scan(...any) error }) (Source, error) {
 	var s Source
@@ -33,7 +35,7 @@ func scanSource(row interface{ Scan(...any) error }) (Source, error) {
 	var created int64
 	var synced sql.NullInt64
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &cfg, &s.Secret, &s.IntervalSec, &s.Backfill,
-		&s.Enabled, &created, &synced, &s.LastError)
+		&s.Enabled, &created, &synced, &s.LastError, &s.CanDelete)
 	if err != nil {
 		return s, mapErr(err)
 	}
@@ -119,6 +121,12 @@ func (s *Store) HasSnapshots(ctx context.Context, sourceID int64) (bool, error) 
 func (s *Store) SetSourceSync(ctx context.Context, id int64, errText string) error {
 	_, err := s.w.ExecContext(ctx,
 		`UPDATE sources SET last_sync_at = ?, last_error = ? WHERE id = ?`, now(), errText, id)
+	return err
+}
+
+// SetSourceAccess records whether the credentials could delete backups.
+func (s *Store) SetSourceAccess(ctx context.Context, id int64, canDelete string) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE sources SET can_delete = ? WHERE id = ?`, canDelete, id)
 	return err
 }
 

@@ -68,7 +68,10 @@ type Service struct {
 	wake   chan struct{}
 	alerts chan struct{}
 	drill  chan struct{}
-	wg     sync.WaitGroup
+	// feeding is held while the rule feed is downloaded.
+	feeding sync.Mutex
+	feedURL string
+	wg      sync.WaitGroup
 
 	engineMu      sync.Mutex
 	engineChecked time.Time
@@ -119,6 +122,7 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 		wake:    make(chan struct{}, 1),
 		alerts:  make(chan struct{}, 1),
 		drill:   make(chan struct{}, 1),
+		feedURL: yaraForgeURL,
 	}
 	s.Scanner = &scan.Scanner{Store: st, Engines: engines, Options: cfg.Scan, Log: log}
 	return s, nil
@@ -163,7 +167,8 @@ func (s *Service) Start(ctx context.Context) error {
 		// A rule that no longer compiles must not keep the service down.
 		s.Log.Error("signature rules could not be loaded; scans wait until this is fixed", "error", err)
 	}
-	s.wg.Add(5 + s.cfg.ScanWorkers)
+	s.wg.Add(6 + s.cfg.ScanWorkers)
+	go s.feedLoop(ctx)
 	go s.drillLoop(ctx)
 	go s.matchHashLists(ctx)
 	go s.alertLoop(ctx)
@@ -219,12 +224,12 @@ func (s *Service) kick() {
 
 // ReloadRules rebuilds the engine rule set from the enabled rules.
 func (s *Service) ReloadRules(ctx context.Context) error {
-	rules, err := s.Store.EnabledYara(ctx)
+	rules, feeds, err := s.Store.EnabledYara(ctx)
 	if err != nil {
 		s.Engines.Fail("The signature rules could not be read from the database.")
 		return err
 	}
-	_, err = s.Engines.Build(ctx, rules)
+	_, err = s.Engines.Build(ctx, rules, feeds...)
 	return err
 }
 
@@ -443,6 +448,13 @@ func (s *Service) sync(ctx context.Context, src store.Source) (store.SyncResult,
 			return store.SyncResult{}, errors.New("the source lists no snapshots any more; check that it is mounted and complete")
 		}
 	}
+	access, err := source.CanDelete(ctx, a, src.Config)
+	if err != nil {
+		s.Log.Warn("check whether the credentials can delete backups", "source", src.Name, "error", err)
+	}
+	if err := s.Store.SetSourceAccess(ctx, src.ID, access); err != nil {
+		return store.SyncResult{}, err
+	}
 	s.mu.Lock()
 	current := s.sources[src.ID] == a
 	s.mu.Unlock()
@@ -618,8 +630,11 @@ func (s *Service) announce(ctx context.Context) error {
 // reported.
 func (s *Service) verdictEvent(ctx context.Context, wl store.Workload, sn store.Snapshot) (*notify.Event, error) {
 	threats, err := s.Store.NewThreats(ctx, sn.ID)
-	if err != nil || len(threats) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if len(threats) == 0 {
+		return s.incompleteEvent(ctx, wl, sn)
 	}
 	ev := &notify.Event{
 		Type: "verdict", Workload: wl.Name, Snapshot: sn.Name, Verdict: sn.Verdict,
@@ -643,6 +658,35 @@ func (s *Service) verdictEvent(ctx context.Context, wl store.Workload, sn store.
 	}
 	return ev, nil
 }
+
+// incompleteEvent returns the alert for a snapshot with files that nobody
+// could read. It is sent when the trouble starts, not every night.
+func (s *Service) incompleteEvent(ctx context.Context, wl store.Workload, sn store.Snapshot) (*notify.Event, error) {
+	if sn.Verdict != store.VerdictUnknown || sn.Seq == nil {
+		return nil, nil
+	}
+	if known, err := s.Store.IncompleteBefore(ctx, wl.ID, *sn.Seq, incompleteQuiet); err != nil || known {
+		return nil, err
+	}
+	paths, n, err := s.Store.UnreadFiles(ctx, sn, 10)
+	if err != nil {
+		return nil, err
+	}
+	if n > len(paths) {
+		paths = append(paths, fmt.Sprintf("and %d more", n-len(paths)))
+	}
+	return &notify.Event{
+		Type: "snapshot_incomplete", Severity: "high", Workload: wl.Name, Snapshot: sn.Name, Verdict: sn.Verdict,
+		Title: "A backup of " + wl.Name + " is incomplete",
+		Message: fmt.Sprintf("In the snapshot taken %s, %s could not be read. They may be missing from a restore, and nobody knows what they hold.",
+			sn.TakenAt.Format("2006-01-02 15:04 MST"), plural(n, "file")),
+		Reasons: paths, URL: s.link("/snapshots/" + strconv.FormatInt(sn.ID, 10)),
+	}, nil
+}
+
+// incompleteQuiet is how many complete snapshots it takes until an
+// incomplete one is news again.
+const incompleteQuiet = 7
 
 func (s *Service) link(path string) string {
 	if s.cfg.PublicURL == "" {

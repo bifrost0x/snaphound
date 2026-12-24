@@ -24,7 +24,8 @@ const (
 	reportNames  = 8 // workloads named per line of a report
 )
 
-// drillLoop checks once a week per workload that an attack would be noticed.
+// drillLoop checks once a week per workload that an attack would be noticed
+// and that the newest backup can be read.
 func (s *Service) drillLoop(ctx context.Context) {
 	defer s.wg.Done()
 	t := time.NewTicker(drillPoll)
@@ -40,6 +41,18 @@ func (s *Service) drillLoop(ctx context.Context) {
 			}
 			if err != nil && ctx.Err() == nil {
 				s.Log.Error("simulated attack", "error", err)
+			}
+			if err != nil || !ok {
+				break
+			}
+		}
+		for ctx.Err() == nil {
+			wl, ok, err := s.Store.DueReadTest(ctx, readTestEvery, readTestRetry)
+			if err == nil && ok {
+				err = s.runReadTest(ctx, wl)
+			}
+			if err != nil && ctx.Err() == nil {
+				s.Log.Error("read test", "error", err)
 			}
 			if err != nil || !ok {
 				break
@@ -219,8 +232,8 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 	if err != nil {
 		return ev, err
 	}
-	var bad, open, waiting, late, blind []string
-	drilled := 0
+	var bad, open, waiting, late, blind, unreadable []string
+	drilled, readable := 0, 0
 	troubled := map[int64]bool{}
 	engines := s.Engines.Status().Problem
 	down := map[int64]string{}
@@ -248,6 +261,15 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 		}
 		if down[w.SourceID] != "" {
 			troubled[w.ID] = true
+		}
+		var rt ReadTest
+		if w.ReadTest != nil && json.Unmarshal(w.ReadTest.Result, &rt) == nil && (rt.Files > 0 || rt.Failures > 1) && rt.Failures != 1 {
+			if rt.Bad == 0 && rt.Failures == 0 {
+				readable++
+			} else {
+				unreadable = append(unreadable, w.Name)
+				troubled[w.ID] = true
+			}
 		}
 		var res scan.DrillResult
 		if w.Drill != nil && w.Drill.Error == "" && json.Unmarshal(w.Drill.Result, &res) == nil && len(res.Cases) > 0 {
@@ -285,12 +307,16 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 	line("Newest backup not checked", open)
 	line("Newest backup still waiting for its scan", waiting)
 	line("No new backup", late)
+	line("Backup cannot be read back", unreadable)
 	line("Source unreachable", slices.Sorted(maps.Values(down)))
 	if engines != "" {
 		ev.Reasons = append(ev.Reasons, "Scans are waiting: "+engines)
 	}
 	if drilled > 0 {
 		ev.Reasons = append(ev.Reasons, fmt.Sprintf("Simulated attack noticed in %d of %d workloads", drilled-len(blind), drilled))
+	}
+	if n := readable + len(unreadable); n > 0 {
+		ev.Reasons = append(ev.Reasons, fmt.Sprintf("Random files read back without errors in %d of %d workloads", readable, n))
 	}
 	line("Too few suitable files to notice an attack", blind)
 	return ev, nil

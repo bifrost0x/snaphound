@@ -231,7 +231,7 @@ func (s *Store) SetWatch(ctx context.Context, id int64, on bool) error {
 	return nil
 }
 
-// Drill is the last simulated attack on a workload.
+// Drill is the last simulated attack on a workload, or its last read test.
 type Drill struct {
 	RanAt  time.Time       `json:"ran_at"`
 	Result json.RawMessage `json:"result"`
@@ -240,7 +240,11 @@ type Drill struct {
 
 // Drills returns the last drill per workload.
 func (s *Store) Drills(ctx context.Context) (map[int64]Drill, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT workload_id, ran_at, result, error FROM drills`)
+	return s.tests(ctx, `SELECT workload_id, ran_at, result, error FROM drills`)
+}
+
+func (s *Store) tests(ctx context.Context, query string) (map[int64]Drill, error) {
+	rows, err := s.r.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

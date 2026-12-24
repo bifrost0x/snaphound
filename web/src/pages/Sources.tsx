@@ -125,6 +125,21 @@ function SourceCard({
         )}
         {s.enabled ? `, ${formatInterval(s.interval_sec)}` : '. Disabled: not synced or scanned on schedule'}
       </p>
+      {s.last_sync_at && !s.last_error && (
+        <>
+          {s.can_delete === 'yes' ? (
+            <Notice tone="warning" title="This access could delete backups">
+              Snaphound never does, but whoever takes over this server could. Use a token or a mount that can only read.
+            </Notice>
+          ) : (
+            <p className="muted">
+              {s.can_delete === 'no'
+                ? 'This access cannot delete backups.'
+                : 'Whether this access could delete backups cannot be told without trying. Check it in the storage.'}
+            </p>
+          )}
+        </>
+      )}
       {kind && !kind.available && (
         <Notice tone="warning">
           The program this source needs is {kind.note || 'not installed'}. It cannot be synced until it is available on the server.

@@ -30,7 +30,8 @@ type WorkloadSummary struct {
 	// first, for the timeline strip.
 	Recent []string `json:"recent"`
 	Freshness
-	Drill *Drill `json:"drill"`
+	Drill    *Drill `json:"drill"`
+	ReadTest *Drill `json:"read_test"`
 }
 
 // Unscanned is a snapshot that has no verdict.
@@ -142,7 +143,14 @@ func (s *Store) annotate(ctx context.Context, list []WorkloadSummary) error {
 	if err != nil {
 		return err
 	}
+	reads, err := s.ReadTests(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range list {
+		if t, ok := reads[list[i].ID]; ok {
+			list[i].ReadTest = &t
+		}
 		list[i].Freshness = fresh[list[i].ID]
 		if d, ok := drills[list[i].ID]; ok {
 			list[i].Drill = &d

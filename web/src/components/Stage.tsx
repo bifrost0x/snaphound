@@ -263,7 +263,7 @@ export function Stage({
       {children}
       {restoring && (
         <Dialog title={`Restore ${when(restoring)}`} onClose={() => setRestoring(null)}>
-          <RestoreCommand snapshotId={restoring.id} />
+          <RestoreCommand snapshotId={restoring.id} image={w.kind === 'image'} />
         </Dialog>
       )}
     </section>

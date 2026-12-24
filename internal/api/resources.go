@@ -40,10 +40,13 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
 	m.HandleFunc("PUT "+v+"/workloads/{id}", s.guard(admin, s.updateWorkload))
 	m.HandleFunc("POST "+v+"/workloads/{id}/drill", s.guard(admin, s.requestDrill))
+	m.HandleFunc("POST "+v+"/workloads/{id}/read-test", s.guard(admin, s.requestReadTest))
 	m.HandleFunc("GET "+v+"/workloads/{id}/snapshots", s.guard(anyRole, s.listSnapshots))
 	m.HandleFunc("GET "+v+"/snapshots/{id}", s.guard(anyRole, s.getSnapshot))
 	m.HandleFunc("GET "+v+"/snapshots/{id}/changes", s.guard(anyRole, s.snapshotChanges))
 	m.HandleFunc("GET "+v+"/snapshots/{id}/restore-hint", s.guard(anyRole, s.restoreHint))
+	m.HandleFunc("GET "+v+"/snapshots/{id}/download-size", s.guard(admin, s.downloadSize))
+	m.HandleFunc("GET "+v+"/snapshots/{id}/download", s.guard(admin, s.download))
 	m.HandleFunc("POST "+v+"/snapshots/{id}/retry", s.guard(admin, s.retrySnapshot))
 
 	m.HandleFunc("GET "+v+"/findings", s.guard(anyRole, s.listFindings))
@@ -59,6 +62,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/sources/{id}/sync", s.guard(admin, s.syncSource))
 
 	m.HandleFunc("GET "+v+"/rules", s.guard(anyRole, s.listRules))
+	m.HandleFunc("POST "+v+"/rules/feed", s.guard(admin, s.updateFeed))
 	m.HandleFunc("GET "+v+"/rules/{id}", s.guard(anyRole, s.getRule))
 	m.HandleFunc("POST "+v+"/rules", s.guard(admin, s.saveRule))
 	m.HandleFunc("PUT "+v+"/rules/{id}", s.guard(admin, s.saveRule))
@@ -779,7 +783,29 @@ func (s *Server) getRule(w http.ResponseWriter, r *http.Request, _ *principal) e
 	if err != nil {
 		return err
 	}
+	if rule.Feed != "" {
+		rule.Body = "" // megabytes that nobody edits
+	}
 	s.writeJSON(w, http.StatusOK, rule)
+	return nil
+}
+
+// updateFeed downloads the public rules and puts them to use.
+func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request, p *principal) error {
+	s.audit(r, p, "rule.feed", "rule:"+service.YaraForge, "")
+	// Finishing takes less than the client may be willing to wait.
+	err := s.Svc.UpdateFeed(context.WithoutCancel(r.Context()))
+	if errors.Is(err, service.ErrFeedBusy) {
+		return &httpError{http.StatusConflict, err.Error()}
+	}
+	if err != nil {
+		return &httpError{http.StatusBadGateway, err.Error()}
+	}
+	rule, err := s.Svc.FeedRule(r.Context())
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"note": rule.Note})
 	return nil
 }
 
@@ -804,6 +830,18 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 		old, err := s.Store.Rule(ctx, id)
 		if err != nil {
 			return err
+		}
+		if old.Feed != "" {
+			// The feed owns everything but the switch.
+			if err := s.Store.SetRuleEnabled(ctx, id, in.Enabled); err != nil {
+				return err
+			}
+			s.audit(r, p, "rule.update", "rule:"+old.Name, old.Kind)
+			if err := s.Svc.ReloadRules(context.WithoutCancel(ctx)); err != nil {
+				return err
+			}
+			s.writeJSON(w, http.StatusOK, map[string]any{"id": id})
+			return nil
 		}
 		rule.ID, rule.Kind = id, old.Kind
 	}
@@ -834,7 +872,7 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 			}
 			bodies := []string{rule.Body}
 			for _, o := range others {
-				if o.Kind == store.RuleYara && o.Enabled && o.ID != rule.ID {
+				if o.Kind == store.RuleYara && o.Enabled && o.ID != rule.ID && o.Feed == "" {
 					bodies = append(bodies, o.Body)
 				}
 			}
