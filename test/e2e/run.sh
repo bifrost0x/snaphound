@@ -91,7 +91,9 @@ if [ -n "${PBS:-}" ] && [ "$status" -eq 0 ]; then
   docker build -q -t snaphound-pbs:e2e "$(hostpath "$PWD/test/e2e/pbs")" >/dev/null
   docker run -d --name "$pbs" --network "$network" --tmpfs /run -v "$fixtures:/fixtures:ro" snaphound-pbs:e2e >/dev/null
   if ! filled=$(docker exec "$pbs" fill.sh 2>/tmp/snaphound-pbs-fill.log); then
+    echo "FAIL: could not fill the Proxmox Backup Server" >&2
     tail -20 /tmp/snaphound-pbs-fill.log >&2
+    docker logs --tail 40 "$pbs" >&2 || true
     exit 1
   fi
   read -r token fingerprint <<< "$(tail -n 1 <<< "$filled")"
