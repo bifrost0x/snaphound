@@ -50,6 +50,31 @@ docker compose --profile clamav up -d
 
 ClamAV downloads its signatures on the first start, which takes a few minutes. Scans wait until it answers.
 
+## Dockhand
+
+Dockhand builds the image from this repository; nothing has to be published. Tested with Dockhand 1.0.62.
+
+1. While the repository is private: *Settings → Git → Credentials → Add credential*, type *Password/Token*. Leave the
+   user name empty and enter a GitHub token that can only read the contents of this repository.
+2. *Stacks → From Git → Add new*: the URL `https://github.com/bifrost0x/snaphound.git`, the branch and the credential.
+3. Stack name `snaphound`, compose file `compose.yaml`. Leave the context directory empty.
+4. Switch on *Build images on deploy*. Without it, later versions are fetched but not built.
+5. Add the variables and create the stack.
+
+| Variable | Value |
+| --- | --- |
+| `SNAPHOUND_BIND` | `0.0.0.0`, or the address of the host to listen on. Without it only the host itself reaches the interface |
+| `SNAPHOUND_BACKUPS` | absolute path of local repositories on the host. Leave it out if you only use network sources such as Proxmox Backup Server |
+| `SNAPHOUND_UID`, `SNAPHOUND_GID` | owner of these repositories, see above. Set them before the first start |
+| `COMPOSE_PROFILES`, `SNAPHOUND_CLAMD` | `clamav` and `clamav:3310` for ClamAV |
+
+The interface is on port 8484. For the first administrator it asks for a code: open the shell of the container in
+Dockhand and run `snaphound setup-code`. Every start makes a new code until the account exists, so do this before
+you let others reach the port.
+
+To update, deploy the stack again or switch on scheduled sync. Accounts, settings and results are in the volume
+`snaphound_data` and stay. Keep a copy of `master.key` from it; without it stored credentials cannot be read.
+
 ## Proxmox VE
 
 `deploy/proxmox-lxc.sh` runs on the Proxmox VE host. It creates an unprivileged Debian 13 container and runs

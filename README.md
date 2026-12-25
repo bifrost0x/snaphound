@@ -70,6 +70,8 @@ loopback address until you change `SNAPHOUND_BIND`.
 Before you add a source, open *Rules* and choose signatures for known malware. For ClamAV set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with
 `docker compose --profile clamav up -d`.
 
+Dockhand can deploy the same file straight from Git; see [Install](docs/install.md#dockhand).
+
 On Proxmox VE, `deploy/proxmox-lxc.sh` creates an unprivileged LXC container; `deploy/install.sh` installs a
 hardened systemd service on Debian 13. See [docs/install.md](docs/install.md).
 

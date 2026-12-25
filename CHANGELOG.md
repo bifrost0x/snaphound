@@ -27,7 +27,7 @@ All notable changes to this project are documented here. The format follows
 - Measurements of false alarms, detection and duration, with the scripts to repeat them.
 - A note on each source whether its credentials could delete backups.
 - An overview that draws the backups of each workload as the stripes of a hound, with a collar on the last clean one.
-- Installation with Docker Compose, as an LXC container on Proxmox VE and as a systemd service.
+- Installation with Docker Compose, also from Git in Dockhand, as an LXC container on Proxmox VE and as a systemd service.
 
 ### Changed
 
