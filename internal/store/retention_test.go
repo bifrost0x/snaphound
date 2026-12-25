@@ -112,6 +112,19 @@ func TestBacklog(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("it was delivered", Backlog{})
+	// An alert that was given up on is gone, but nobody got it.
+	exec(`UPDATE channels SET last_error = 'refused', last_ok_at = ?`, old)
+	expect("it was given up on", Backlog{Undelivered: true})
+	exec(`UPDATE channels SET last_ok_at = NULL`)
+	expect("the channel never worked", Backlog{Undelivered: true})
+	exec(`UPDATE channels SET enabled = 0`)
+	expect("the broken channel is off", Backlog{})
+	exec(`UPDATE channels SET enabled = 1, last_ok_at = ?`, now())
+	expect("it worked a moment ago", Backlog{})
+	if err := st.SetChannelResult(ctx, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	expect("it works again", Backlog{})
 
 	src, err := st.CreateSource(ctx, Source{Name: "a", Kind: "dir", Config: map[string]string{}, IntervalSec: 3600, Backfill: 100, Enabled: true})
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bifrost0x/snaphound/internal/secret"
 	"github.com/bifrost0x/snaphound/internal/store"
 )
 
@@ -211,4 +212,29 @@ func TestHeartbeatStopsWhenTheWorkDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	beat(5)
+}
+
+// After the key was lost the page that asks for a new address has to work.
+func TestHeartbeatSurvivesALostKey(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _ := setup(t)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) }))
+	defer srv.Close()
+	if err := svc.SetHeartbeat(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	svc.Box = secret.NewForTest()
+	if h, err := svc.Heartbeat(ctx); err != nil || !h.On || h.Trouble == "" {
+		t.Errorf("state: %+v %v", h, err)
+	}
+	if err := svc.beat(ctx); err == nil || calls.Load() != 1 {
+		t.Errorf("%d signals, error %v", calls.Load(), err)
+	}
+	if err := svc.SetHeartbeat(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := svc.Heartbeat(ctx); err != nil || h.Trouble != "" {
+		t.Errorf("state after a new address: %+v %v", h, err)
+	}
 }

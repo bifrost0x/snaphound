@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/notify"
+	"github.com/bifrost0x/snaphound/internal/secret"
 )
 
 const (
@@ -74,6 +76,9 @@ func (s *Service) saveHeartbeat(ctx context.Context, st heartbeatState) error {
 // Heartbeat returns the state of the signal.
 func (s *Service) Heartbeat(ctx context.Context) (Heartbeat, error) {
 	st, err := s.loadHeartbeat(ctx)
+	if errors.Is(err, secret.ErrInvalid) {
+		return Heartbeat{On: true, Trouble: "The stored address cannot be read with the present master key. Enter it again."}, nil
+	}
 	if err != nil || st.URL == "" {
 		return Heartbeat{}, err
 	}
@@ -117,7 +122,7 @@ func (s *Service) trouble(ctx context.Context) (string, error) {
 	case err != nil:
 		return "", err
 	case b.Undelivered:
-		return "An alert could not be delivered for more than an hour.", nil
+		return "Messages have not been getting through for more than an hour.", nil
 	case b.Unscanned:
 		return "A backup has been waiting for its scan for more than a day.", nil
 	}

@@ -25,7 +25,7 @@ enter the address of a monitor that expects a regular signal: a monitor of the t
 a service such as Healthchecks. Set it to 5 minutes with some grace time, and run it on another machine.
 
 Snaphound calls this address every 5 minutes with an empty GET request. It stops when the search for backups hangs, a
-configured signature engine cannot be used, an alert could not be delivered for more than an hour, a backup has waited
+configured signature engine cannot be used, messages have not been getting through for more than an hour, a backup has waited
 for its scan for more than a day, or its database cannot be written. The address is stored encrypted and not shown
 again. Without an address nothing is sent.
 
