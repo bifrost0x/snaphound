@@ -79,15 +79,17 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
           placeholder="pbs.lan or 192.168.1.20"
           readOnly={step !== 'server'}
           value={values.server ?? ''}
-          onChange={(e) =>
+          onChange={(e) => {
+            // What was entered for one server must not be sent to another.
+            for (const key of ['token_id', 'token_secret', 'fingerprint', 'datastore']) setValue(key, '');
             setValue(
               'server',
               e.target.value
                 .trim()
                 .replace(/^https?:\/\//, '')
                 .replace(/\/.*$/, ''),
-            )
-          }
+            );
+          }}
         />
         {step !== 'server' && (
           <Button

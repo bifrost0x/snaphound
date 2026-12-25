@@ -40,6 +40,8 @@ type discovery struct {
 	dirs  int
 	seen  map[string]bool
 	found []Found
+	// cut means that a directory had more entries than were read.
+	cut bool
 }
 
 // Discover looks for repositories and snapshot directories below the allowed
@@ -57,7 +59,7 @@ func Discover(ctx context.Context, roots []string) (found []Found, partial bool)
 			return d.found, true
 		}
 	}
-	return d.found, false
+	return d.found, d.cut
 }
 
 func (d *discovery) walk(dir string, depth int) error {
@@ -72,6 +74,7 @@ func (d *discovery) walk(dir string, depth int) error {
 	if !ok {
 		return nil
 	}
+	d.cut = d.cut || names.cut
 	if f, ok := recognise(dir, names); ok {
 		d.found = append(d.found, f)
 		return nil
@@ -79,6 +82,7 @@ func (d *discovery) walk(dir string, depth int) error {
 	// ZFS hides this directory from listings.
 	zfs := filepath.Join(dir, ".zfs", "snapshot")
 	if inner, ok := listDir(zfs); ok {
+		d.cut = d.cut || inner.cut
 		if f, ok := recognise(zfs, inner); ok {
 			d.found = append(d.found, f)
 			return nil
@@ -98,6 +102,7 @@ func (d *discovery) walk(dir string, depth int) error {
 type listing struct {
 	dirs  []string
 	files map[string]bool
+	cut   bool
 }
 
 func (l listing) hasDirs(names ...string) bool {
@@ -116,9 +121,12 @@ func listDir(dir string) (listing, bool) {
 		return l, false
 	}
 	defer f.Close()
-	entries, err := f.ReadDir(discoverEntries)
+	entries, err := f.ReadDir(discoverEntries + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return l, false
+	}
+	if len(entries) > discoverEntries {
+		entries, l.cut = entries[:discoverEntries], true
 	}
 	for _, e := range entries {
 		switch {

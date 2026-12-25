@@ -4,15 +4,13 @@ import { api, errorText } from '../api/client';
 import type { Overview, RuleItem } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconCheck, IconChevronRight, IconUnknown, IconWarning } from '../components/icons';
-import { RecordLine, finished } from '../components/Protection';
+import { RecordLine } from '../components/Protection';
 import { visible, visibleText } from '../components/text';
 import { Async, Button, ButtonLink, CodeBox, Notice, PageHeader, Switch } from '../components/ui';
 import { plural } from '../lib/format';
-import { feedSwitch, guards } from '../lib/guards';
+import { blindSpots, feedSwitch, finished, guards, type GuardState } from '../lib/guards';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
-
-type State = 'on' | 'off' | 'warn';
 
 function Guard({
   state,
@@ -21,7 +19,7 @@ function Guard({
   action,
   more,
 }: {
-  state: State;
+  state: GuardState;
   title: string;
   children: ReactNode;
   action?: ReactNode;
@@ -45,7 +43,17 @@ function Guard({
 }
 
 /** Public YARA rules as a switch. Nothing is downloaded before somebody turns it on. */
-function MalwareGuard({ overview: o, rules, onChanged }: { overview: Overview; rules: RuleItem[]; onChanged: () => Promise<void> }) {
+function MalwareGuard({
+  state,
+  overview: o,
+  rules,
+  onChanged,
+}: {
+  state: GuardState;
+  overview: Overview;
+  rules: RuleItem[];
+  onChanged: () => Promise<void>;
+}) {
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
   const [asking, setAsking] = useState(false);
@@ -77,14 +85,14 @@ function MalwareGuard({ overview: o, rules, onChanged }: { overview: Overview; r
 
   if (!o.engines.yara_available) {
     return (
-      <Guard state="off" title="Known malware">
+      <Guard state={state} title="Known malware">
         Needs the program YARA, which is missing on this server. The container image includes it.
       </Guard>
     );
   }
   return (
     <Guard
-      state={on && feed.feed_error ? 'warn' : on || o.engines.yara_rules > 0 ? 'on' : 'off'}
+      state={state}
       title="Known malware"
       action={isAdmin && <Switch label="Look for known malware" checked={on} disabled={busy} onChange={toggle} />}
       more={
@@ -172,8 +180,8 @@ export function ProtectionPage() {
   const reload = async () => {
     await Promise.all([overview.reload(), rules.reload()]);
   };
-  const list = overview.data && guards(overview.data);
-  const on = list?.filter((g) => g.on).length ?? 0;
+  const list = overview.data && guards(overview.data, rules.data ?? []);
+  const on = list?.filter((g) => g.state === 'on').length ?? 0;
 
   return (
     <>
@@ -187,94 +195,97 @@ export function ProtectionPage() {
       <Async state={overview}>
         {(o) => {
           const drilled = o.workloads.filter((w) => finished(w.drill));
-          const blind = drilled.filter((w) => !w.drill?.result.smallest);
+          const blind = blindSpots(o);
           const smallest = Math.min(...drilled.map((w) => w.drill?.result.smallest || Infinity));
           const late = o.workloads.filter((w) => w.overdue);
           const { alerts, summary } = o;
           return (
             <Async state={rules}>
-              {(r) => (
-                <div className="stack-lg">
-                  <ul className="guards">
-                    <Guard
-                      state={blind.length > 0 ? 'warn' : 'on'}
-                      title="Ransomware"
-                      action={blind[0] && <ButtonLink to={`/workloads/${blind[0].id}`}>Show</ButtonLink>}
-                    >
-                      Compares every backup with the one before and raises the alarm when many files were encrypted.
-                      {blind.length > 0
-                        ? ` The weekly practice attack went unnoticed in ${blind.length === 1 ? visibleText(blind[0]?.name ?? '') : plural(blind.length, 'machine')}.`
-                        : Number.isFinite(smallest)
-                          ? ` The weekly practice attack was noticed from ${plural(smallest, 'file')} on.`
-                          : ' A practice attack tests this every week.'}
-                    </Guard>
-                    <MalwareGuard overview={o} rules={r} onChanged={reload} />
-                    <ClamGuard overview={o} />
-                    <Guard
-                      state={summary.source_errors > 0 || late.length > 0 ? 'warn' : 'on'}
-                      title="Missing backups"
-                      action={
-                        summary.source_errors > 0 ? (
-                          <ButtonLink to="/sources">Show</ButtonLink>
-                        ) : (
-                          late.length > 0 && <ButtonLink to="/workloads">Show</ButtonLink>
-                        )
-                      }
-                    >
-                      {summary.source_errors > 0
-                        ? `${plural(summary.source_errors, 'connected backup')} did not answer.`
-                        : late.length > 0
-                          ? `${late.length === 1 ? visibleText(late[0]?.name ?? '') : plural(late.length, 'machine')} should have had a new backup by now.`
-                          : 'Learns the rhythm of each machine and tells you when a backup does not arrive.'}
-                    </Guard>
-                    <Guard
-                      state={alerts.channels === 0 ? 'off' : alerts.failing > 0 ? 'warn' : 'on'}
-                      title="Messages to you"
-                      action={
-                        isAdmin && (
-                          <ButtonLink to="/settings/notifications" variant={alerts.channels === 0 ? 'primary' : 'default'}>
-                            {alerts.channels === 0 ? 'Set up' : 'Change'}
-                          </ButtonLink>
-                        )
-                      }
-                    >
-                      {alerts.channels === 0
-                        ? alerts.partial > 0
-                          ? 'Only critical alarms are sent. Encrypted and missing backups are not.'
-                          : 'Nobody is told when something happens. Use ntfy, Gotify, Telegram, WhatsApp or e-mail.'
-                        : alerts.failing > 0
-                          ? `${alerts.failing} of ${plural(alerts.channels, 'channel')} refused the last message.`
-                          : alerts.proven === 0
-                            ? 'Set up. No message has been sent yet, so send a test message.'
-                            : `${alerts.proven} of ${plural(alerts.channels, 'channel')} accepted the last message.`}
-                    </Guard>
-                  </ul>
-                  <ul className="choices">
-                    {' '}
-                    {summary.sensitive_files > 0 && (
+              {(r) => {
+                const [ransomware, malware, , missing, messages] = guards(o, r).map((g) => g.state);
+                return (
+                  <div className="stack-lg">
+                    <ul className="guards">
+                      <Guard
+                        state={ransomware!}
+                        title="Ransomware"
+                        action={blind[0] && <ButtonLink to={`/workloads/${blind[0].id}`}>Show</ButtonLink>}
+                      >
+                        Compares every backup with the one before and raises the alarm when many files were encrypted.
+                        {blind.length > 0
+                          ? ` The weekly practice attack went unnoticed in ${blind.length === 1 ? visibleText(blind[0]?.name ?? '') : plural(blind.length, 'machine')}.`
+                          : Number.isFinite(smallest)
+                            ? ` The weekly practice attack was noticed from ${plural(smallest, 'file')} on.`
+                            : ' A practice attack tests this every week.'}
+                      </Guard>
+                      <MalwareGuard state={malware!} overview={o} rules={r} onChanged={reload} />
+                      <ClamGuard overview={o} />
+                      <Guard
+                        state={missing!}
+                        title="Missing backups"
+                        action={
+                          summary.source_errors > 0 ? (
+                            <ButtonLink to="/sources">Show</ButtonLink>
+                          ) : (
+                            late.length > 0 && <ButtonLink to="/workloads">Show</ButtonLink>
+                          )
+                        }
+                      >
+                        {summary.source_errors > 0
+                          ? `${plural(summary.source_errors, 'connected backup')} did not answer.`
+                          : late.length > 0
+                            ? `${late.length === 1 ? visibleText(late[0]?.name ?? '') : plural(late.length, 'machine')} should have had a new backup by now.`
+                            : 'Learns the rhythm of each machine and tells you when a backup does not arrive.'}
+                      </Guard>
+                      <Guard
+                        state={messages!}
+                        title="Messages to you"
+                        action={
+                          isAdmin && (
+                            <ButtonLink to="/settings/notifications" variant={alerts.channels === 0 ? 'primary' : 'default'}>
+                              {alerts.channels === 0 ? 'Set up' : 'Change'}
+                            </ButtonLink>
+                          )
+                        }
+                      >
+                        {alerts.channels === 0
+                          ? alerts.partial > 0
+                            ? 'Only critical alarms are sent. Encrypted and missing backups are not.'
+                            : 'Nobody is told when something happens. Use ntfy, Gotify, Telegram, WhatsApp or e-mail.'
+                          : alerts.failing > 0
+                            ? `${alerts.failing} of ${plural(alerts.channels, 'channel')} refused the last message.`
+                            : alerts.proven === 0
+                              ? 'Set up. No message has been sent yet, so send a test message.'
+                              : `${alerts.proven} of ${plural(alerts.channels, 'channel')} accepted the last message.`}
+                      </Guard>
+                    </ul>
+                    <ul className="choices">
+                      {' '}
+                      {summary.sensitive_files > 0 && (
+                        <li>
+                          <Link to="/findings?view=sensitive" className="choice choice-quiet">
+                            <span>
+                              <strong>{plural(summary.sensitive_files, 'file')} with secrets</strong>
+                              <span className="muted">Keys, tokens, IBANs or card numbers that lie readable in your backups</span>
+                            </span>
+                            <IconChevronRight size={20} />
+                          </Link>
+                        </li>
+                      )}
                       <li>
-                        <Link to="/findings?view=sensitive" className="choice choice-quiet">
+                        <Link to="/rules" className="choice choice-quiet">
                           <span>
-                            <strong>{plural(summary.sensitive_files, 'file')} with secrets</strong>
-                            <span className="muted">Keys, tokens, IBANs or card numbers that lie readable in your backups</span>
+                            <strong>Own rules</strong>
+                            <span className="muted">For experts: write YARA rules or paste lists of known bad hashes</span>
                           </span>
                           <IconChevronRight size={20} />
                         </Link>
                       </li>
-                    )}
-                    <li>
-                      <Link to="/rules" className="choice choice-quiet">
-                        <span>
-                          <strong>Own rules</strong>
-                          <span className="muted">For experts: write YARA rules or paste lists of known bad hashes</span>
-                        </span>
-                        <IconChevronRight size={20} />
-                      </Link>
-                    </li>
-                  </ul>
-                  <RecordLine record={o.record} />
-                </div>
-              )}
+                    </ul>
+                    <RecordLine record={o.record} />
+                  </div>
+                );
+              }}
             </Async>
           );
         }}

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Activity, Overview as OverviewData, Workload } from '../api/types';
+import type { Activity, Overview as OverviewData, RuleItem, Workload } from '../api/types';
 import { EngineNotice } from '../components/EngineStatus';
-import { IconCheck, IconPlus, IconUnknown } from '../components/icons';
+import { IconCheck, IconPlus, IconUnknown, IconWarning } from '../components/icons';
 import { Hound } from '../components/Hound';
 import { Dots } from '../components/Trail';
 import { Stage } from '../components/Stage';
@@ -174,6 +174,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
 
 export function Overview() {
   const overview = useApi<OverviewData>(`/overview?tz=${timezone()}`, { poll: 12_000 });
+  const rules = useApi<RuleItem[]>('/rules');
   const isAdmin = useIsAdmin();
 
   if (!overview.data) {
@@ -188,8 +189,8 @@ export function Overview() {
   }
 
   const { summary, workloads, activity, engines } = overview.data;
-  const watch = guards(overview.data);
-  const on = watch.filter((g) => g.on).length;
+  const watch = guards(overview.data, rules.data ?? []);
+  const on = watch.filter((g) => g.state === 'on').length;
 
   return (
     <>
@@ -264,13 +265,21 @@ export function Overview() {
                   <ul className="guard-list">
                     {watch.map((g) => (
                       <li key={g.name}>
-                        {g.on ? <IconCheck size={18} /> : <IconUnknown size={18} />}
+                        {g.state === 'on' ? (
+                          <IconCheck size={18} />
+                        ) : g.state === 'warn' ? (
+                          <IconWarning size={18} />
+                        ) : (
+                          <IconUnknown size={18} />
+                        )}
                         {g.name}
-                        <span className="muted">{g.on ? 'On' : g.off}</span>
+                        <span className="muted">{g.text}</span>
                       </li>
                     ))}
                   </ul>
-                  <ButtonLink to="/protection">{isAdmin && on < watch.length ? 'Turn on the rest' : 'Show protection'}</ButtonLink>
+                  <ButtonLink to="/protection">
+                    {isAdmin && watch.some((g) => g.state === 'off') ? 'Turn on the rest' : 'Show protection'}
+                  </ButtonLink>
                 </Panel>
               </div>
             </div>

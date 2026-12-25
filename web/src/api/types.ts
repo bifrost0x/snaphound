@@ -318,6 +318,8 @@ export interface FoundSource {
   snapshots?: number;
   values: Record<string, string>;
   connected: boolean;
+  /** A source reads a datastore of this name, perhaps this one. */
+  same_name?: boolean;
 }
 
 export interface Discovery {
