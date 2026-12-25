@@ -20,12 +20,19 @@ type WorkloadSummary struct {
 	Verdict string `json:"verdict"`
 	// Unscanned is set when a newer snapshot exists that failed or was
 	// skipped, so that Verdict is not the last word on the workload.
-	Unscanned    *Unscanned `json:"unscanned"`
-	LatestID     *int64     `json:"latest_id"`
-	LatestAt     *time.Time `json:"latest_at"`
-	LastCleanID  *int64     `json:"last_clean_id"`
-	LastCleanAt  *time.Time `json:"last_clean_at"`
-	OpenFindings int        `json:"open_findings"`
+	Unscanned   *Unscanned `json:"unscanned"`
+	LatestID    *int64     `json:"latest_id"`
+	LatestAt    *time.Time `json:"latest_at"`
+	LastCleanID *int64     `json:"last_clean_id"`
+	LastCleanAt *time.Time `json:"last_clean_at"`
+	// LastCleanUntil is when the repository will probably remove the last
+	// clean snapshot. It is set only while the newest one is bad and earlier
+	// removals tell how long snapshots are kept.
+	LastCleanUntil *time.Time `json:"last_clean_until"`
+	// Deletion is set when the verdict is about files that disappeared, and
+	// not about encryption.
+	Deletion     bool `json:"deletion"`
+	OpenFindings int  `json:"open_findings"`
 	// Recent holds the verdicts of the newest scanned snapshots, oldest
 	// first, for the timeline strip.
 	Recent []string `json:"recent"`
@@ -58,7 +65,10 @@ SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, so.name, so.kind,
   coalesce((SELECT group_concat(verdict) FROM (
      SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL
        AND sn.seq > w.head_seq - 30 ORDER BY sn.seq)), ''),
-  u.id, u.taken_at, u.state, u.error
+  u.id, u.taken_at, u.state, u.error,
+  NOT EXISTS (SELECT 1 FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id
+    WHERE f.workload_id = w.id AND f.kind = 'anomaly' AND f.rule <> 'mass-deletion' AND f.status <> 'false_positive'
+      AND sn.seq > coalesce((SELECT max(c.seq) FROM snapshots c WHERE c.workload_id = w.id AND c.verdict = 'clean'), 0))
 FROM workloads w JOIN sources so ON so.id = w.source_id
 LEFT JOIN snapshots h ON h.workload_id = w.id AND h.seq = w.head_seq
 LEFT JOIN snapshots u ON u.id = (
@@ -75,10 +85,11 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	var openState, openError sql.NullString
 	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.SourceName, &w.SourceKind,
 		&w.Snapshots, &w.Pending, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
-		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError)
+		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &w.Deletion)
 	if err != nil {
 		return w, mapErr(err)
 	}
+	w.Deletion = w.Deletion && w.Verdict == VerdictSuspicious
 	if openID.Valid {
 		w.Unscanned = &Unscanned{ID: openID.Int64, TakenAt: unix(openAt.Int64), State: openState.String, Error: openError.String}
 	}
@@ -156,7 +167,7 @@ func (s *Store) annotate(ctx context.Context, list []WorkloadSummary) error {
 			list[i].Drill = &d
 		}
 	}
-	return nil
+	return s.addExpiry(ctx, list)
 }
 
 // Overview is the dashboard aggregate.

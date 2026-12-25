@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
 - Step-by-step help on the page of a machine with a finding.
 - Files inside virtual machines on Proxmox Backup Server, and backups encrypted on the client. Sources added before
   this keep comparing blocks only until *Virtual machines* is changed in their settings.
+- An alarm when many files disappear from a backup. Such a backup no longer counts as clean.
+- A warning before the backup program deletes the last clean backup of a machine with a finding.
+- A regular signal to a monitor outside that stops when Snaphound does not do its work.
+- An answer for scripts whether the newest backups are clean, so that a copy elsewhere can wait for it.
 - A weekly read test that compares random files of the newest backup with the scan.
 - Download of files and folders from a scanned snapshot.
 - YARA Forge Core as an optional rule set that is updated weekly.

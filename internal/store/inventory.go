@@ -395,9 +395,10 @@ func (s *Store) SyncSnapshots(ctx context.Context, sourceID int64, backfill int,
 			// A snapshot that vanished before it was scanned can never be scanned.
 			if _, err := tx.ExecContext(ctx,
 				`UPDATE snapshots SET gone = 1,
+				   seen_until = coalesce((SELECT so.last_sync_at FROM sources so WHERE so.id = ? AND so.last_error = ''), 0),
 				   state = CASE WHEN state IN ('pending', 'failed') THEN 'skipped' ELSE state END,
 				   error = CASE WHEN state IN ('pending', 'failed') THEN ? ELSE error END
-				 WHERE id = ?`, errVanished, id); err != nil {
+				 WHERE id = ?`, sourceID, errVanished, id); err != nil {
 				return err
 			}
 		}

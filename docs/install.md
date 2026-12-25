@@ -3,6 +3,13 @@
 Snaphound needs one process, one data directory and read access to your backups. 1 GB of memory is enough for
 file backups with YARA; ClamAV needs about 2 GB on top.
 
+## Where to run it
+
+Run it close to the backups, because it reads all of their content once: on the machine that holds them, or on one with
+a fast connection to it. Keep it apart from the machines that are backed up, so that an attacker there does not reach
+Snaphound as well. For the same reason alerts and the [monitor](notifications.md#if-snaphound-itself-stops) belong on
+another machine, or at a service outside.
+
 ## Docker Compose
 
 ```sh

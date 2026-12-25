@@ -34,6 +34,11 @@ The web interface uses a REST API under `/api/v1`. Create a token under Settings
 that account is disabled or deleted. `/api/v1/metrics` serves Prometheus metrics to any token, `/healthz` answers
 without one.
 
+| Request | Role | Answer |
+| --- | --- | --- |
+| `POST /api/v1/sources/{id}/gate` | any | whether the newest backups are clean, by status; see [offsite.md](offsite.md) |
+| `PUT /api/v1/heartbeat` with `{"url": "…"}` | admin | sets the address of the regular signal, an empty one turns it off; see [notifications.md](notifications.md#if-snaphound-itself-stops) |
+
 Alert channels are described in [notifications.md](notifications.md).
 
 A webhook with a signing secret carries `X-Snaphound-Signature`: the hex HMAC-SHA256 of the request body.

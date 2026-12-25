@@ -63,6 +63,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT "+v+"/sources/{id}", s.guard(admin, s.updateSource))
 	m.HandleFunc("DELETE "+v+"/sources/{id}", s.guard(admin, s.deleteSource))
 	m.HandleFunc("POST "+v+"/sources/{id}/sync", s.guard(admin, s.syncSource))
+	m.HandleFunc("POST "+v+"/sources/{id}/gate", s.guard(anyRole, s.gate))
 
 	m.HandleFunc("GET "+v+"/rules", s.guard(anyRole, s.listRules))
 	m.HandleFunc("POST "+v+"/rules/feed", s.guard(admin, s.updateFeed))
@@ -85,6 +86,8 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT "+v+"/channels/{id}", s.guard(admin, s.updateChannel))
 	m.HandleFunc("DELETE "+v+"/channels/{id}", s.guard(admin, s.deleteChannel))
 	m.HandleFunc("POST "+v+"/channels/{id}/test", s.guard(admin, s.testChannel))
+
+	m.HandleFunc("PUT "+v+"/heartbeat", s.guard(admin, s.setHeartbeat))
 
 	m.HandleFunc("GET "+v+"/users", s.guard(admin, s.listUsers))
 	m.HandleFunc("POST "+v+"/users", s.guard(admin, s.createUser))
@@ -148,8 +151,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 			alerts.Proven++
 		}
 	}
+	beat, err := s.Svc.Heartbeat(ctx)
+	if err != nil {
+		return err
+	}
 	s.writeJSON(w, http.StatusOK, map[string]any{
-		"summary": o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
+		"heartbeat": beat,
+		"summary":   o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
 		"record": record, "alerts": alerts, "nights": nights,
 	})
 	return nil
@@ -754,6 +762,69 @@ func (s *Server) syncSource(w http.ResponseWriter, r *http.Request, p *principal
 		return nil
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true, "new": res.New, "gone": res.Gone})
+	return nil
+}
+
+// gate answers a script that wants to copy backups elsewhere. The status alone
+// is enough for it: curl repeats a request after a 503 and gives up at a 409.
+func (s *Server) gate(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	src, err := s.Store.Source(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query()
+	opt := service.GateOptions{Machines: q["machine"]}
+	for _, a := range q["allow"] {
+		switch a {
+		case "incomplete":
+			opt.Incomplete = true
+		case "unscanned":
+			opt.Unscanned = true
+		default:
+			return bad("allow is either incomplete or unscanned")
+		}
+	}
+	g, err := s.Svc.CheckGate(r.Context(), src, opt)
+	if errors.Is(err, service.ErrUnknownMachine) {
+		return bad("%s", err)
+	}
+	if err != nil {
+		return err
+	}
+	status := map[string]int{
+		service.GateClean: http.StatusOK, service.GateWaiting: http.StatusServiceUnavailable,
+	}[g.State]
+	if status == 0 {
+		status = http.StatusConflict
+	}
+	s.writeJSON(w, status, g)
+	return nil
+}
+
+func (s *Server) setHeartbeat(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		URL string `json:"url"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	in.URL = strings.TrimSpace(in.URL)
+	if len(in.URL) > 2048 {
+		return bad("the address is too long")
+	}
+	if err := s.Svc.SetHeartbeat(r.Context(), in.URL); err != nil {
+		return bad("the first signal failed: %s", err)
+	}
+	action := "heartbeat.set"
+	if in.URL == "" {
+		action = "heartbeat.remove"
+	}
+	s.audit(r, p, action, "heartbeat", "")
+	s.writeJSON(w, http.StatusNoContent, nil)
 	return nil
 }
 

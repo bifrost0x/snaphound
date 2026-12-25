@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/engine"
@@ -72,8 +73,12 @@ type Service struct {
 	drill  chan struct{}
 	// feeding is held while the rule feed is downloaded.
 	feeding sync.Mutex
-	feedURL string
-	wg      sync.WaitGroup
+	// beatMu keeps a changed heartbeat address from being overwritten.
+	beatMu sync.Mutex
+	// lastPass is when all due sources were last read.
+	lastPass atomic.Int64
+	feedURL  string
+	wg       sync.WaitGroup
 
 	engineMu      sync.Mutex
 	engineChecked time.Time
@@ -169,7 +174,9 @@ func (s *Service) Start(ctx context.Context) error {
 		// A rule that no longer compiles must not keep the service down.
 		s.Log.Error("signature rules could not be loaded; scans wait until this is fixed", "error", err)
 	}
-	s.wg.Add(6 + s.cfg.ScanWorkers)
+	s.lastPass.Store(time.Now().Unix())
+	s.wg.Add(7 + s.cfg.ScanWorkers)
+	go s.heartbeatLoop(ctx)
 	go s.feedLoop(ctx)
 	go s.drillLoop(ctx)
 	go s.matchHashLists(ctx)
@@ -381,6 +388,9 @@ func (s *Service) syncLoop(ctx context.Context) {
 			if _, err := s.Sync(ctx, src); err != nil && ctx.Err() == nil {
 				s.Log.Warn("source sync failed", "source", src.Name, "error", err)
 			}
+		}
+		if err == nil {
+			s.lastPass.Store(time.Now().Unix())
 		}
 		_ = s.Store.DeleteExpiredSessions(ctx)
 		select {
@@ -653,21 +663,30 @@ func (s *Service) verdictEvent(ctx context.Context, wl store.Workload, sn store.
 		Type: "verdict", Workload: wl.Name, Snapshot: sn.Name, Verdict: sn.Verdict,
 		URL: s.link("/snapshots/" + strconv.FormatInt(sn.ID, 10)),
 	}
+	var st scan.Stats
+	known := json.Unmarshal(sn.Stats, &st) == nil
 	if threats[store.KindMalware]+threats[store.KindIOC] > 0 {
 		ev.Severity = "critical"
 		ev.Title = "Malware found in a backup of " + wl.Name
 		ev.Message = "The snapshot taken " + sn.TakenAt.Format("2006-01-02 15:04 MST") + " contains files that match a signature or hash indicator."
+	} else if known && st.Lost && !st.Alarm {
+		ev.Severity = st.LossSeverity()
+		ev.Title = "Many files are missing from a backup of " + wl.Name
+		ev.Message = "The snapshot taken " + sn.TakenAt.Format("2006-01-02 15:04 MST") +
+			" holds far fewer files than the one before. They were deleted, or a drive was not mounted during the backup."
 	} else {
 		ev.Severity = "high"
 		ev.Title = "Suspicious changes in a backup of " + wl.Name
 		ev.Message = "The snapshot taken " + sn.TakenAt.Format("2006-01-02 15:04 MST") + " looks like it captured an encryption event."
 	}
-	var st scan.Stats
-	if json.Unmarshal(sn.Stats, &st) == nil {
+	if known {
 		ev.Reasons = st.Reasons
 	}
 	if summary, err := s.Store.WorkloadSummary(ctx, wl.ID); err == nil && summary.LastCleanAt != nil {
 		ev.Reasons = append(ev.Reasons, "Last clean snapshot: "+summary.LastCleanAt.Format("2006-01-02 15:04 MST"))
+		if summary.LastCleanUntil != nil {
+			ev.Reasons = append(ev.Reasons, "It will probably be deleted around "+stamp(*summary.LastCleanUntil))
+		}
 	}
 	return ev, nil
 }
@@ -804,6 +823,9 @@ func (s *Service) alertLoop(ctx context.Context) {
 		}
 		if err := s.announceOverdue(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look for missing backups", "error", err)
+		}
+		if err := s.announceExpiry(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look for clean backups that expire", "error", err)
 		}
 		if err := s.queueReports(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			s.Log.Error("write report", "error", err)

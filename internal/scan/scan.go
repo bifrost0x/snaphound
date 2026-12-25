@@ -153,6 +153,10 @@ func (sc *Scanner) judge(ctx context.Context, snapshotID int64, wl store.Workloa
 		return 0, nil, err
 	}
 	score, anomaly := stats.evaluate(samples)
+	if lost := stats.deletion(); lost != nil {
+		score = max(score, 50)
+		findings = append(findings, *lost)
+	}
 	if anomaly != nil {
 		findings = append(findings, *anomaly)
 		if err := sc.Store.MarkIncident(ctx, snapshotID, incident); err != nil {

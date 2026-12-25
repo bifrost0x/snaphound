@@ -44,6 +44,10 @@ export interface Workload {
   latest_at: string | null;
   last_clean_id: number | null;
   last_clean_at: string | null;
+  /** When the repository will probably delete it. Set only while the newest backup is bad. */
+  last_clean_until: string | null;
+  /** The verdict is about files that disappeared, not about encryption. */
+  deletion: boolean;
   open_findings: number;
   recent: Verdict[];
   /** Whether missing backups are reported. */
@@ -82,6 +86,8 @@ export interface Night {
   churn: number | null;
   files: number | null;
   gone: boolean;
+  /** Files disappeared; nothing was encrypted. */
+  deletion: boolean;
 }
 
 export interface DrillCase {
@@ -115,6 +121,9 @@ export interface Incident {
   affected: number;
   newer: number;
   newer_paths: string[];
+  /** Files of the last clean snapshot that are gone from the newest one. */
+  missing: number;
+  missing_paths: string[];
 }
 
 export interface WorkloadDetail extends Workload {
@@ -221,7 +230,17 @@ export interface EngineStatus {
   problem: string;
 }
 
+/** The regular signal to a monitor outside. */
+export interface Heartbeat {
+  on: boolean;
+  host: string;
+  last_at: string | null;
+  error: string;
+  trouble: string;
+}
+
 export interface Overview {
+  heartbeat: Heartbeat;
   summary: OverviewSummary;
   activity: Activity[];
   workloads: Workload[];

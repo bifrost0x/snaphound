@@ -154,7 +154,10 @@ type Night struct {
 	Churn   *float64  `json:"churn"`
 	Files   *int64    `json:"files"`
 	Gone    bool      `json:"gone"`
-	day     string
+	// Deletion is set when the verdict is about files that disappeared, and
+	// not about encryption.
+	Deletion bool `json:"deletion"`
+	day      string
 }
 
 func (n Night) rank() int {
@@ -184,7 +187,12 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 			SELECT id, dense_rank() OVER (PARTITION BY workload_id ORDER BY (taken_at + ?1) / 86400 DESC) AS age
 			FROM snapshots WHERE taken_at <= ?2 AND (?3 = 0 OR workload_id = ?3))
 		 SELECT s.workload_id, s.id, s.taken_at, s.state, s.verdict,
-			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone
+			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone,
+			s.verdict = 'suspicious' AND NOT EXISTS (
+				SELECT 1 FROM findings f JOIN snapshots o ON o.id = f.snapshot_id
+				WHERE f.workload_id = s.workload_id AND f.kind = 'anomaly' AND f.rule <> 'mass-deletion' AND f.status <> 'false_positive'
+				  AND o.seq <= s.seq AND o.seq > coalesce((SELECT max(c.seq) FROM snapshots c
+				    WHERE c.workload_id = s.workload_id AND c.verdict = 'clean' AND c.seq < s.seq), 0))
 		 FROM d JOIN snapshots s ON s.id = d.id
 		 WHERE d.age <= ?4 ORDER BY s.workload_id, s.taken_at, s.id`,
 		offset, now()+day, workload, 2*days)
@@ -196,7 +204,7 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 	for rows.Next() {
 		var wl, taken int64
 		n := Night{Count: 1}
-		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone); err != nil {
+		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone, &n.Deletion); err != nil {
 			return nil, err
 		}
 		n.TakenAt = time.Unix(taken, 0).UTC()
@@ -385,6 +393,10 @@ type Incident struct {
 	// as they are now. A restore would lose them.
 	Newer      int      `json:"newer"`
 	NewerPaths []string `json:"newer_paths"`
+	// Missing counts files of the last clean snapshot that are gone from the
+	// newest one. A restore brings them back.
+	Missing      int      `json:"missing"`
+	MissingPaths []string `json:"missing_paths"`
 }
 
 // A flagged file counts only if its incident was not dismissed.
@@ -398,7 +410,7 @@ func (s *Store) Incident(ctx context.Context, w WorkloadSummary, paths int) (*In
 	if w.LatestID == nil || (w.Verdict != VerdictInfected && w.Verdict != VerdictSuspicious) {
 		return nil, nil
 	}
-	in := Incident{CleanID: w.LastCleanID, NewerPaths: []string{}}
+	in := Incident{CleanID: w.LastCleanID, NewerPaths: []string{}, MissingPaths: []string{}}
 	var clean int64
 	if w.LastCleanID != nil {
 		if err := s.r.QueryRowContext(ctx, `SELECT seq FROM snapshots WHERE id = ?`, *w.LastCleanID).Scan(&clean); err != nil {
@@ -428,19 +440,33 @@ func (s *Store) Incident(ctx context.Context, w WorkloadSummary, paths int) (*In
 		}
 		return &in, err
 	}
-	rows, err := s.r.QueryContext(ctx,
+	if in.NewerPaths, err = s.paths(ctx,
 		`SELECT v.path FROM file_versions v WHERE `+liveMatch+` AND v.first_seq > ? AND NOT `+affectedVersion+`
-		 ORDER BY v.path LIMIT ?`, w.ID, clean, paths)
+		 ORDER BY v.path LIMIT ?`, w.ID, clean, paths); err != nil {
+		return nil, err
+	}
+	const missing = ` FROM file_versions v WHERE v.workload_id = ?1 AND v.first_seq <= ?2 AND v.last_seq >= ?2
+		AND NOT EXISTS (SELECT 1 FROM file_versions n WHERE n.workload_id = ?1 AND n.last_seq IS NULL AND n.path = v.path)`
+	if err := s.r.QueryRowContext(ctx, `SELECT count(*)`+missing, w.ID, clean).Scan(&in.Missing); err != nil {
+		return nil, err
+	}
+	in.MissingPaths, err = s.paths(ctx, `SELECT v.path`+missing+` ORDER BY v.path LIMIT ?3`, w.ID, clean, paths)
+	return &in, err
+}
+
+func (s *Store) paths(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.r.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	out := []string{}
 	for rows.Next() {
 		var p string
 		if err := rows.Scan(&p); err != nil {
 			return nil, err
 		}
-		in.NewerPaths = append(in.NewerPaths, p)
+		out = append(out, p)
 	}
-	return &in, rows.Err()
+	return out, rows.Err()
 }

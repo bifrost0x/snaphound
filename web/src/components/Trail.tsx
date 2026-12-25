@@ -37,9 +37,10 @@ function landmarks(steps: Step[]): Mark[] {
     'best',
   );
   for (let i = steps.length - 1; i >= 0; i--) {
-    const { look } = steps[i]!;
+    const { look, deletion } = steps[i]!;
     const before = steps[i - 1]?.look;
-    if (isBad(look) && !isBad(before)) add(i, look === 'infected' ? 'malware from here' : 'encrypted from here', look);
+    if (isBad(look) && !isBad(before))
+      add(i, look === 'infected' ? 'malware from here' : deletion ? 'files missing from here' : 'encrypted from here', look);
     else if (isBad(before) && look === 'clean') add(i, 'clean again', 'best');
   }
   add(0, 'oldest', 'plain');

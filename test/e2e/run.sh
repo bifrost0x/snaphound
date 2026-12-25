@@ -89,7 +89,9 @@ fi
 
 if [ -n "${PBS:-}" ] && [ "$status" -eq 0 ]; then
   docker build -q -t snaphound-pbs:e2e "$(hostpath "$PWD/test/e2e/pbs")" >/dev/null
-  docker run -d --name "$pbs" --network "$network" --tmpfs /run -v "$fixtures:/fixtures:ro" snaphound-pbs:e2e >/dev/null
+  # The server puts host name and search domain into its certificate, which has
+  # room for 64 characters. The domain of some CI machines is too long for that.
+  docker run -d --name "$pbs" --network "$network" --dns-search . --tmpfs /run -v "$fixtures:/fixtures:ro" snaphound-pbs:e2e >/dev/null
   if ! filled=$(docker exec "$pbs" fill.sh 2>/tmp/snaphound-pbs-fill.log); then
     echo "FAIL: could not fill the Proxmox Backup Server" >&2
     tail -20 /tmp/snaphound-pbs-fill.log >&2

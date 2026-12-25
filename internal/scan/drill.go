@@ -183,7 +183,7 @@ func (sc *Scanner) attack(ctx context.Context, wl store.Workload, total int, his
 		return stats, false, ErrDrillStale
 	}
 	for _, f := range findings {
-		detected = detected || f.Kind == store.KindAnomaly
+		detected = detected || f.Rule == store.RuleEncryption
 	}
 	return stats, detected, nil
 }
