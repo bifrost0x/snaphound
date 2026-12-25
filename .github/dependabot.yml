@@ -1,4 +1,8 @@
 version: 2
+
+# Updates wait until a release is a week old, so that one withdrawn within days
+# never becomes a pull request. Security updates do not wait. Major versions
+# come on their own.
 updates:
   - package-ecosystem: gomod
     directory: /
@@ -7,13 +11,16 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Berlin
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     labels: [dependencies, go]
     commit-message:
       prefix: deps(go)
+    cooldown:
+      default-days: 7
     groups:
       go-dependencies:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: npm
     directory: /web
@@ -22,13 +29,16 @@ updates:
       day: monday
       time: "06:15"
       timezone: Europe/Berlin
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     labels: [dependencies, npm]
     commit-message:
       prefix: deps(npm)
+    cooldown:
+      default-days: 7
     groups:
       web-dependencies:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: docker
     directory: /
@@ -37,13 +47,16 @@ updates:
       day: monday
       time: "06:30"
       timezone: Europe/Berlin
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     labels: [dependencies, docker]
     commit-message:
       prefix: deps(docker)
+    cooldown:
+      default-days: 7
     groups:
       container-images:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
@@ -52,10 +65,12 @@ updates:
       day: monday
       time: "06:45"
       timezone: Europe/Berlin
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     labels: [dependencies, github-actions]
     commit-message:
       prefix: ci
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
