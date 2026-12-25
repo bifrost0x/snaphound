@@ -7,6 +7,7 @@ import { Dialog, useFeedback } from '../components/Dialog';
 import { DrillPanel, IncidentPanel, ReadTestPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
+import type { Tone } from '../components/Scene';
 import { Stage } from '../components/Stage';
 import {
   Async,
@@ -16,6 +17,7 @@ import {
   Notice,
   Empty,
   PageHeader,
+  PageTitle,
   Pagination,
   Panel,
   Skeleton,
@@ -30,6 +32,12 @@ import { LastClean } from './Overview';
 import { visible } from '../components/text';
 import { timezone } from '../lib/hound';
 
+/** The state of all machines together, as the home page shows it. */
+function toneOf(list: Workload[] | null | undefined): Tone {
+  if (list?.some((w) => w.verdict === 'infected' || w.verdict === 'suspicious')) return 'bad';
+  return list?.length && list.every((w) => w.verdict === 'clean' && w.latest_id !== null && !w.overdue && !w.unscanned) ? 'ok' : 'none';
+}
+
 export function Workloads() {
   const workloads = useApi<Workload[]>('/workloads', { poll: 15_000 });
   const isAdmin = useIsAdmin();
@@ -40,6 +48,8 @@ export function Workloads() {
     <>
       <PageHeader
         title="Machines"
+        hound
+        tone={toneOf(workloads.data)}
         description="Everything your backups cover: computers, containers, virtual machines and folders."
         actions={<ButtonLink to="/sources">Connected backups</ButtonLink>}
       />
@@ -225,26 +235,26 @@ export function WorkloadPage() {
   const w = workload.data;
   return (
     <>
-      <PageHeader
-        breadcrumb={<Link to="/workloads">Machines</Link>}
-        title={w ? <span className="path-title">{visible(w.name)}</span> : 'Machine'}
-        documentTitle={w?.name ?? 'Machine'}
-        badge={w && <WorkloadBadge workload={w} large />}
-        description={
-          w && (
-            <>
-              {w.kind === 'image' ? 'Disk image' : 'Files'} from source <span className="name">{visible(w.source_name)}</span>,{' '}
-              {plural(w.snapshots, 'snapshot')}
-              {w.pending > 0 && `, ${formatNumber(w.pending)} waiting for a scan`}
-            </>
-          )
-        }
-      />
+      {w ? (
+        <PageTitle>{w.name}</PageTitle>
+      ) : (
+        <PageHeader breadcrumb={<Link to="/workloads">Machines</Link>} title="Machine" documentTitle="Machine" />
+      )}
       <div className="stack-lg">
         <Async state={workload} skeleton={<Skeleton rows={1} tall />}>
           {(wl) => (
             <div className="stack">
-              <Stage workload={wl} nights={wl.nights} />
+              <Stage
+                workload={wl}
+                nights={wl.nights}
+                breadcrumb={<Link to="/workloads">Machines</Link>}
+                note={
+                  <>
+                    {wl.kind === 'image' ? 'Disk image' : 'Files'} from <span className="name">{visible(wl.source_name)}</span>,{' '}
+                    {plural(wl.snapshots, 'backup')}
+                  </>
+                }
+              />
               {wl.unscanned && (
                 <Notice tone="warning" title="The newest snapshot has no verdict">
                   <p>

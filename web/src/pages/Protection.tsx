@@ -180,6 +180,8 @@ export function ProtectionPage() {
       <PageHeader
         title={!list ? 'Protection' : on === list.length ? 'Everything is on guard' : `${on} of ${list.length} guards are on`}
         documentTitle="Protection"
+        hound
+        tone={list && on === list.length ? 'ok' : 'none'}
         description="What Snaphound watches for you, and who it tells."
       />
       <Async state={overview}>

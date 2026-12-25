@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 
+export type Tone = 'ok' | 'bad' | 'none';
+
 /**
  * The landscape the hound stands in. Its colour is the state of the backups
  * and fills the top of the window, so that it can be read from across a room.
  */
-export function Scene({ tone, busy, children }: { tone?: 'ok' | 'bad' | 'none'; busy?: boolean; children: ReactNode }) {
-  if (!tone) return <>{children}</>;
+export function Scene({ tone, busy, children }: { tone: Tone; busy?: boolean; children: ReactNode }) {
   return (
     <div className={`scene scene-${tone}${busy ? ' is-busy' : ''}`}>
       <svg className="scene-hills" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">

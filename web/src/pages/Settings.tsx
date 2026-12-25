@@ -1,7 +1,20 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { api, errorText, query } from '../api/client';
-import type { APIToken, AuditEntry, Channel, ChannelInput, ChannelKind, ReportInterval, Role, Severity, SystemInfo, TelegramChat, TestResult, User } from '../api/types';
+import type {
+  APIToken,
+  AuditEntry,
+  Channel,
+  ChannelInput,
+  ChannelKind,
+  ReportInterval,
+  Role,
+  Severity,
+  SystemInfo,
+  TelegramChat,
+  TestResult,
+  User,
+} from '../api/types';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { DynamicFields, initialValues } from '../components/DynamicFields';
 import { EngineList } from '../components/EngineStatus';
@@ -318,7 +331,14 @@ function ChannelCard({
             disabled={busy}
             onChange={(enabled) =>
               run(() => {
-                const input: ChannelInput = { name: c.name, kind: c.kind, values: { ...c.config }, min_severity: c.min_severity, enabled, report: c.report };
+                const input: ChannelInput = {
+                  name: c.name,
+                  kind: c.kind,
+                  values: { ...c.config },
+                  min_severity: c.min_severity,
+                  enabled,
+                  report: c.report,
+                };
                 return api.put(`/channels/${c.id}`, input);
               })
             }
@@ -327,7 +347,8 @@ function ChannelCard({
           <span className="tag">{c.enabled ? 'Enabled' : 'Disabled'}</span>
         )}
       </div>
-      <p className="source-state">Sends events of severity {severityLabel[c.min_severity].toLowerCase()} and above
+      <p className="source-state">
+        Sends events of severity {severityLabel[c.min_severity].toLowerCase()} and above
         {c.report === 'weekly' ? ', and a report every week' : c.report === 'monthly' ? ', and a report every month' : ''}.{' '}
         {c.last_ok_at ? (
           <>
@@ -376,9 +397,7 @@ function Notifications() {
   );
   return (
     <>
-      <SectionHead action={channels.data && channels.data.length > 0 && add}>
-        Where Snaphound reports findings, missing backups and sources it cannot read.
-      </SectionHead>
+      {channels.data && channels.data.length > 0 && add && <div className="button-row section-actions">{add}</div>}
       <Async state={channels}>
         {(list) =>
           list.length === 0 ? (
@@ -918,7 +937,11 @@ export function Settings() {
   if (current.key === 'notifications') {
     return (
       <>
-        <PageHeader title="Alerts" />
+        <PageHeader
+          breadcrumb={<Link to="/protection">Protection</Link>}
+          title="Messages to you"
+          description="Where Snaphound writes when it finds something, or when a backup is missing."
+        />
         <Section />
       </>
     );

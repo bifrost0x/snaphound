@@ -1,47 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { errorText } from '../api/client';
 import type { Discovery, FoundSource, Source, SourceInput, SourceKind } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconCheck, IconChevronRight } from '../components/icons';
-import { Hound } from '../components/Hound';
 import { PBSSetup } from '../components/PBSSetup';
-import { Scene } from '../components/Scene';
 import { SourceForm } from '../components/SourceForm';
 import { PathText, visible, visibleText } from '../components/text';
-import { Async, Button, ButtonLink, Empty, PageTitle } from '../components/ui';
+import { Async, Button, ButtonLink, Empty, PageHeader } from '../components/ui';
 import { plural } from '../lib/format';
 import { connect } from '../lib/source';
 import { useApi } from '../lib/useApi';
-
-/** A small version of the scene on the home page, with a hound that has no trail yet. */
-function ConnectHeader({
-  back,
-  title,
-  text,
-  documentTitle,
-}: {
-  back: ReactNode;
-  title: ReactNode;
-  text?: ReactNode;
-  documentTitle: string;
-}) {
-  return (
-    <Scene tone="none">
-      <PageTitle>{documentTitle}</PageTitle>
-      <div className="scene-small">
-        <div>
-          <nav className="breadcrumb" aria-label="Breadcrumb">
-            {back}
-          </nav>
-          <h1 className="stage-title">{title}</h1>
-          {text && <p className="stage-lead">{text}</p>}
-        </div>
-        <Hound className="hound-connect" />
-      </div>
-    </Scene>
-  );
-}
 
 /** The kinds in the words of somebody who makes backups, the most common first. */
 const choices: { id: string; title: string; text: string }[] = [
@@ -169,11 +138,12 @@ export function SourceNew() {
   const kind = kinds.data?.find((k) => k.id === selected);
   return (
     <>
-      <ConnectHeader
-        back={kind ? <Link to="/sources/new">Connect a backup</Link> : <Link to="/sources">Connected backups</Link>}
+      <PageHeader
+        hound
+        breadcrumb={kind ? <Link to="/sources/new">Connect a backup</Link> : <Link to="/sources">Connected backups</Link>}
         title={kind ? titleOf(kind) : 'Connect a backup'}
         documentTitle={kind ? titleOf(kind) : 'Connect a backup'}
-        text={kind ? (intro[kind.id] ?? kind.description) : 'Snaphound only reads. It never changes or deletes a backup.'}
+        description={kind ? (intro[kind.id] ?? kind.description) : 'Snaphound only reads. It never changes or deletes a backup.'}
       />
       <Async state={kinds}>
         {(list) =>
@@ -197,8 +167,9 @@ export function SourceEdit() {
   const source = sources.data?.find((s) => String(s.id) === id);
   return (
     <>
-      <ConnectHeader
-        back={<Link to="/sources">Connected backups</Link>}
+      <PageHeader
+        hound
+        breadcrumb={<Link to="/sources">Connected backups</Link>}
         title={source ? visible(source.name) : 'Edit backup'}
         documentTitle={source ? `Edit ${source.name}` : 'Edit backup'}
       />

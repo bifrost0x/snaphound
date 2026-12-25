@@ -24,16 +24,16 @@ to go back further; the page shows what a restore would bring and what you would
   already indexed, without reading the backups again.
 - **Hunts.** Searches all indexed snapshots for a hash, a file name or a YARA rule and shows first and last
   occurrence.
-- **Names the last clean snapshot** per workload, lets you download files from it and shows the native command to restore
+- **Names the last clean snapshot** per machine, lets you download files from it and shows the native command to restore
   all of it.
 - **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. Only the kind and
   the count are stored, never the value.
-- **Notices missing and incomplete backups.** Learns how often each workload is backed up and tells you when the next one
+- **Notices missing and incomplete backups.** Learns how often each machine is backed up and tells you when the next one
   does not arrive, or when files in it cannot be read.
 - **Reads backups back.** Once a week it compares random files of the newest backup with what the scan saw.
-- **Tests itself.** Once a week it simulates an attack on the index of every clean workload and shows from how many
+- **Tests itself.** Once a week it simulates an attack on the index of every clean machine and shows from how many
   encrypted files on an alarm is raised, and where none would be.
-- **Helps on the day.** After a finding the workload page shows where it began, which newer files a restore would
+- **Helps on the day.** After a finding the page of the machine shows where it began, which newer files a restore would
   lose, and what to do in which order.
 - **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, and sends a weekly or monthly
   report. See [docs/notifications.md](docs/notifications.md).

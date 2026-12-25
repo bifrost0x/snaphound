@@ -211,30 +211,19 @@ main {
 /* Page header */
 
 .page-header {
-  margin-bottom: 26px;
+  padding-bottom: 38px;
 }
 
-.has-picture {
+.page-header.has-hound {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 24px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 32px;
+  padding-bottom: 0;
 }
 
-.has-picture > .hound-page {
-  grid-row: 1 / span 3;
-}
-
-.has-picture > :not(.hound-page) {
-  grid-column: 2;
-}
-
-.page-header-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
+.has-hound > .page-header-text {
+  padding-bottom: 46px;
 }
 
 .page-title {
@@ -254,15 +243,26 @@ main {
   font-size: inherit;
 }
 
-.page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.page-description {
+  max-width: 64ch;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 1.125rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
-.page-description {
+.page-header .dots {
+  margin-top: 14px;
+}
+
+.page-header .button-row {
+  margin-top: 20px;
+}
+
+.page-intro {
   max-width: 78ch;
-  margin-top: 6px;
+  margin-bottom: 20px;
   color: var(--muted);
 }
 
@@ -503,14 +503,7 @@ main {
 }
 
 .hound-page {
-  display: grid;
-  gap: 10px;
-  justify-items: start;
-  width: 170px;
-}
-
-.hound-page .hound {
-  width: 130px;
+  width: clamp(200px, 23vw, 300px);
 }
 
 /* The front paws stand on the chosen print, as far as the window allows. */
@@ -1129,14 +1122,6 @@ progress::-moz-progress-bar {
   .stage-title {
     font-size: 2.125rem;
   }
-
-  .has-picture {
-    display: block;
-  }
-
-  .has-picture > .hound-page {
-    margin-bottom: 12px;
-  }
 }
 
 @media (max-width: 560px) {
@@ -1296,6 +1281,12 @@ progress::-moz-progress-bar {
   --clean: #0b1f16;
   --suspicious: #0b1f16;
   --infected: #0b1f16;
+  --clean-fill: #006b49;
+  --suspicious-fill: #9c1f17;
+  --infected-fill: #9c1f17;
+  --clean-tint: rgb(11 31 22 / 0.12);
+  --suspicious-tint: rgb(11 31 22 / 0.12);
+  --infected-tint: rgb(11 31 22 / 0.12);
   color: var(--text);
 }
 
@@ -1327,6 +1318,9 @@ progress::-moz-progress-bar {
   --clean: #2a0606;
   --suspicious: #2a0606;
   --infected: #2a0606;
+  --clean-fill: #7dffc4;
+  --suspicious-fill: #2a0606;
+  --infected-fill: #2a0606;
 }
 
 .shell:has(.scene) .masthead,
@@ -1479,34 +1473,44 @@ progress::-moz-progress-bar {
   gap: 10px;
 }
 
-/* Connecting a backup */
-
-.scene-small {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 32px;
+.scene:has(.page-header) {
+  margin-bottom: 36px;
 }
 
-.scene-small > div {
-  padding-bottom: 44px;
+/* Lower than the space below the text. */
+.scene:has(.page-header) .scene-hills {
+  height: min(54%, 145px);
 }
 
-.scene-small .stage-title {
-  font-size: clamp(2.25rem, 4.6vw, 4rem);
+.scene a:not(.btn) {
+  text-decoration-color: currentColor;
 }
 
-.scene-small .breadcrumb {
+.section-actions {
+  justify-content: flex-end;
   margin-bottom: 14px;
 }
 
-.hound-connect {
-  width: min(30vw, 350px);
+.scene .page-title h1 {
+  font-size: clamp(2.25rem, 4.6vw, 4rem);
+  font-stretch: 116%;
+  font-weight: 800;
+  letter-spacing: -0.038em;
+  line-height: 1;
+  overflow-wrap: anywhere;
 }
 
-.scene:has(.scene-small) {
-  margin-bottom: 40px;
+.scene .breadcrumb {
+  margin-bottom: 12px;
 }
+
+.stage-note {
+  margin-top: 4px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Connecting a backup */
 
 .connect {
   display: grid;
@@ -1811,18 +1815,25 @@ progress::-moz-progress-bar {
     font-size: 1.125rem;
   }
 
-  .scene-small {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+  /* The hound keeps to the corner, so that the text has the width. */
+  .page-header.has-hound {
+    display: block;
+    position: relative;
   }
 
-  .scene-small > div {
-    padding-bottom: 16px;
+  .has-hound > .page-header-text {
+    padding-bottom: 96px;
   }
 
-  .hound-connect {
-    justify-self: end;
-    width: 230px;
+  .has-hound > .hound-page {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 128px;
+  }
+
+  .scene:has(.has-hound) .scene-hills {
+    height: 84px;
   }
 
   .ask {

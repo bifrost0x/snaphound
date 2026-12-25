@@ -31,7 +31,7 @@ them being random data.
 
 ![Simulated attack](screenshots/self-test.png)
 
-Once a week, and on request, Snaphound tests each workload whose newest snapshot is clean. It takes the files of that
+Once a week, and on request, Snaphound tests each machine whose newest snapshot is clean. It takes the files of that
 snapshot from the index, replaces them on paper with random data and lets the same code judge the result that judges
 real scans. It tries all files encrypted in place, all files encrypted and renamed, and then looks for the smallest
 number of files that still raises an alarm. For images it does the same with blocks. Neither the repository nor the
@@ -61,7 +61,7 @@ After four backups at different times Snaphound knows the usual interval. The ne
 time, but never sooner than six hours. If the schedule has a pause that comes back every week, such as nights or
 weekends, the limit is a quarter more than that pause; the hour of the day is not taken into account. In the first
 week, before a weekend has been seen, it is at least 90 hours. The check needs a
-source that could be read since. Switch it off on the workload page for machines that are no longer backed up.
+source that could be read since. Switch it off on the page of the machine for those that are no longer backed up.
 
 ## Signatures
 
@@ -92,7 +92,7 @@ scan tries those files again; the verdict of the earlier snapshot stays, because
 A scan that fails altogether is repeated after 1, 4, 16 and 64 minutes, then an alert goes out. Alerts also report
 snapshots that are skipped because of their date.
 
-The first incomplete snapshot of a workload raises an alert. While the trouble lasts there are no more; the next one comes
+The first incomplete snapshot of a machine raises an alert. While the trouble lasts there are no more; the next one comes
 after seven complete snapshots.
 
 ## Triage
@@ -106,7 +106,7 @@ backup. Marking it as a false positive removes it from the verdict.
   encrypted this way go unnoticed. A few files per day are noticed late or, below 30 in 15 snapshots, not at all.
 - Files that were random to begin with (archives, media, encrypted containers) cannot lose structure. They are
   recognised as encrypted only by renames, extensions, or a lost file header.
-- The first snapshot of a workload has nothing to compare with. If it was taken after the attack, only signatures
+- The first snapshot of a machine has nothing to compare with. If it was taken after the attack, only signatures
   can tell.
 - Files above `SNAPHOUND_MAX_FILE_SIZE` are not read, and files above `SNAPHOUND_ENGINE_MAX_SIZE` are not passed to
   YARA and ClamAV. They do not change the verdict; the snapshot page shows how many there were. The limits inside

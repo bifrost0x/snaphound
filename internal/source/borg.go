@@ -28,7 +28,7 @@ func init() {
 			Help: "Contents of the exported key, only for repositories in keyfile mode."},
 		{Key: "group_by", Label: "Group archives by", Type: "select", More: true,
 			Options: []string{"series", "hostname", "repository"}, Default: "series",
-			Help: "series strips the trailing date from archive names; repository treats all archives as one workload."},
+			Help: "series strips the trailing date from archive names; repository treats all archives as one machine."},
 		{Key: "remote_path", Label: "Remote borg executable", Type: "text", More: true, Places: []string{"ssh"}, Placeholder: "borg"},
 	}
 	register(Kind{

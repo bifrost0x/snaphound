@@ -138,7 +138,7 @@ func (s *Service) announceOverdue(ctx context.Context) error {
 			ev.Title = "No new backup of " + w.Name
 			ev.URL = s.link("/workloads/" + strconv.FormatInt(w.ID, 10))
 		} else {
-			ev.Title = fmt.Sprintf("No new backups of %d workloads in %s", len(group), group[0].SourceName)
+			ev.Title = fmt.Sprintf("No new backups of %d machines in %s", len(group), group[0].SourceName)
 		}
 		ev.Message = "A backup should have arrived by now. Check that the backup job still runs."
 		newest := map[int64]int64{}
@@ -313,10 +313,10 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 		ev.Reasons = append(ev.Reasons, "Scans are waiting: "+engines)
 	}
 	if drilled > 0 {
-		ev.Reasons = append(ev.Reasons, fmt.Sprintf("Simulated attack noticed in %d of %d workloads", drilled-len(blind), drilled))
+		ev.Reasons = append(ev.Reasons, fmt.Sprintf("Simulated attack noticed in %d of %d machines", drilled-len(blind), drilled))
 	}
 	if n := readable + len(unreadable); n > 0 {
-		ev.Reasons = append(ev.Reasons, fmt.Sprintf("Random files read back without errors in %d of %d workloads", readable, n))
+		ev.Reasons = append(ev.Reasons, fmt.Sprintf("Random files read back without errors in %d of %d machines", readable, n))
 	}
 	line("Too few suitable files to notice an attack", blind)
 	return ev, nil

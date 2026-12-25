@@ -6,7 +6,7 @@ import { stateLabel, verdictLabel } from '../lib/labels';
 import { isBad, trailOf, type Step } from '../lib/hound';
 import { Dialog } from './Dialog';
 import { Hound } from './Hound';
-import { Scene } from './Scene';
+import { Scene, type Tone } from './Scene';
 import { RestoreCommand } from './RestoreCommand';
 import { caption, placeOf, Trail } from './Trail';
 import { visibleText } from './text';
@@ -16,7 +16,7 @@ import { Button, ButtonLink, RelativeTime } from './ui';
 const when = (r: Step) => (r.shared ? `${formatDay(r.taken_at)}, ${formatTime(r.taken_at)}` : formatDay(r.taken_at));
 
 /** What the trail says, in a headline and one sentence. */
-function story(w: Workload, steps: Step[], named = false): { tone: 'ok' | 'bad' | 'none'; title: string; text: string } {
+function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: string } {
   const name = visibleText(w.name);
   // A path as a name would fill the window; the sentence below still has it.
   const short = name.length > 28 ? 'This machine' : name;
@@ -28,11 +28,7 @@ function story(w: Workload, steps: Step[], named = false): { tone: 'ok' | 'bad' 
     : 'There is no clean one among the backups scanned so far.';
 
   if (w.latest_id === null || !newest) {
-    return {
-      tone: 'none',
-      title: named ? `${short} is not scanned yet` : 'Not scanned yet',
-      text: `The verdict on ${name} follows after the first scan.`,
-    };
+    return { tone: 'none', title: `${short} is not scanned yet`, text: `The verdict on ${name} follows after the first scan.` };
   }
   if (w.verdict === 'infected' || w.verdict === 'suspicious') {
     let start = scanned.length;
@@ -41,22 +37,14 @@ function story(w: Workload, steps: Step[], named = false): { tone: 'ok' | 'bad' 
     // Without an earlier backup in view the beginning is not known.
     const since = start > 0 && scanned[start] ? ` since ${when(scanned[start]!)}` : '';
     const infected = w.verdict === 'infected';
-    const what = named
-      ? infected
-        ? short === name
-          ? `Malware in ${name}`
-          : 'Malware'
-        : `${short} looks encrypted`
-      : infected
-        ? 'Malware'
-        : 'Looks encrypted';
+    const what = infected ? (short === name ? `Malware in ${name}` : 'Malware') : `${short} looks encrypted`;
     return { tone: 'bad', title: `${what}${since}`, text: back };
   }
   if (w.verdict === 'unknown') {
     return {
       tone: 'none',
-      title: named ? `${short} was not fully read` : 'Not fully read',
-      text: `Parts of the newest backup${named ? ` of ${name}` : ''} could not be read or checked. ${best ? back : ''}`,
+      title: `${short} was not fully read`,
+      text: `Parts of the newest backup of ${name} could not be read or checked. ${best ? back : ''}`,
     };
   }
   const lastBad = scanned.findLastIndex((r) => isBad(r.look));
@@ -70,13 +58,13 @@ function story(w: Workload, steps: Step[], named = false): { tone: 'ok' | 'bad' 
         : `in the backups from ${formatDay(scanned[from]!.taken_at)} to ${formatDay(scanned[lastBad]!.taken_at)}`;
     return {
       tone: 'ok',
-      title: `${named ? `${short} is clean` : 'Clean'} again since ${formatDay(scanned[lastBad + 1]!.taken_at)}`,
+      title: `${short} is clean again since ${formatDay(scanned[lastBad + 1]!.taken_at)}`,
       text: `${what} ${when}. The newest one is clean.`,
     };
   }
   return {
     tone: 'ok',
-    title: named ? `${short} is clean` : `Clean through ${formatDay(w.latest_at ?? newest.taken_at)}`,
+    title: `${short} is clean`,
     text: scanned.every((r) => r.look === 'clean' || r.look === 'best')
       ? `Nothing was found in the ${scanned.length === 1 ? 'only backup' : `last ${plural(scanned.length, 'backup')}`} of ${name}.`
       : `Nothing was found in the newest backup of ${name}.`,
@@ -90,19 +78,17 @@ function story(w: Workload, steps: Step[], named = false): { tone: 'ok' | 'bad' 
 export function Stage({
   workload: w,
   nights,
-  heading: Heading = 'h2',
-  named,
   overall,
-  children,
+  breadcrumb,
+  note,
 }: {
   workload: Workload;
   nights: Night[];
-  heading?: 'h1' | 'h2';
-  /** Shows which workload this is, where the page does not say so already. */
-  named?: boolean;
   /** Said instead while this workload raises no alarm, for an answer that covers all of them. */
   overall?: { title: string; clean: boolean };
-  children?: ReactNode;
+  /** The way back, on the page of the workload itself. */
+  breadcrumb?: ReactNode;
+  note?: ReactNode;
 }) {
   const steps = useMemo(() => trailOf(w, nights), [w, nights]);
   const best = steps.findIndex((r) => r.look === 'best');
@@ -115,7 +101,7 @@ export function Stage({
   const found = chosen === null ? -1 : steps.findIndex((r) => r.id === chosen);
   const at = found >= 0 ? found : start;
   const step = steps[at];
-  const { tone, title, text } = story(w, steps, named);
+  const { tone, title, text } = story(w, steps);
   const calm = overall && tone !== 'bad';
   const select = (i: number) => setChosen(steps[i]?.id ?? null);
   const clean = step && (step.look === 'clean' || step.look === 'best');
@@ -123,11 +109,17 @@ export function Stage({
 
   return (
     <section className="stage">
-      <Scene tone={!named ? undefined : calm ? (overall.clean ? 'ok' : 'none') : tone} busy={steps.some((r) => r.state === 'scanning')}>
+      <Scene tone={calm ? (overall.clean ? 'ok' : 'none') : tone} busy={steps.some((r) => r.state === 'scanning')}>
         <div className="stage-head">
           <div className="stage-text">
-            <Heading className="stage-title">{calm ? overall.title : title}</Heading>
+            {breadcrumb && (
+              <nav className="breadcrumb" aria-label="Breadcrumb">
+                {breadcrumb}
+              </nav>
+            )}
+            <h1 className="stage-title">{calm ? overall.title : title}</h1>
             <p className="stage-lead">{calm && overall.clean ? 'Nothing was found in the newest backups.' : text}</p>
+            {note && <p className="stage-note">{note}</p>}
           </div>
           {step && w.latest_id !== null && (
             <div className="button-row">
@@ -136,14 +128,12 @@ export function Stage({
                   Restore {when(step)}
                 </Button>
               )}
-              {named ? (
+              {!breadcrumb ? (
                 <ButtonLink to={`/workloads/${w.id}`}>{calm ? 'Look at the backups' : 'All backups of it'}</ButtonLink>
               ) : (
                 <ButtonLink to={`/snapshots/${step.id}`}>Open this backup</ButtonLink>
               )}
-              {w.open_findings > 0 && (
-                <ButtonLink to={`/findings?workload=${w.id}`}>{named ? 'What happened' : plural(w.open_findings, 'finding')}</ButtonLink>
-              )}
+              {w.open_findings > 0 && <ButtonLink to={`/findings?workload=${w.id}`}>What happened</ButtonLink>}
             </div>
           )}
         </div>
@@ -158,7 +148,7 @@ export function Stage({
       {step && w.latest_id !== null && (
         <div className="goback">
           <label htmlFor={`goback-${w.id}`}>
-            {named && <span className="name">{visibleText(w.name)}: </span>}
+            <span className="name">{visibleText(w.name)}: </span>
             {steps.length > 1 ? 'go back to' : 'only backup'} <output htmlFor={`goback-${w.id}`}>{when(step)}</output>
           </label>
           <Trail
@@ -203,7 +193,6 @@ export function Stage({
           {w.pending > 0 && <li className="muted">{plural(w.pending, 'snapshot')} waiting for a scan</li>}
         </ul>
       )}
-      {children}
       {restoring && (
         <Dialog title={`Restore ${when(restoring)}`} onClose={() => setRestoring(null)}>
           <RestoreCommand snapshotId={restoring.id} image={w.kind === 'image'} />

@@ -622,7 +622,7 @@ func (s *Service) announce(ctx context.Context) error {
 			ev = &notify.Event{
 				Type: "snapshot_unscanned", Severity: "high",
 				Title:   "New snapshots are not scanned: " + p.SourceName,
-				Message: "The date of these snapshots does not fit the history of their workload. Check the clock of the machine that made them.",
+				Message: "The date of these snapshots does not fit the history of the machine. Check the clock of the machine that made them.",
 				Reasons: list, URL: s.link("/workloads"),
 			}
 		default:

@@ -141,8 +141,6 @@ function Machines({ overview: o }: { overview: OverviewData }) {
       <Stage
         workload={current}
         nights={o.nights[current.id] ?? []}
-        heading="h1"
-        named
         overall={chosen === null ? { title: headline(o), clean: calm } : undefined}
       />
       <section className="machines" aria-labelledby="machines-title">

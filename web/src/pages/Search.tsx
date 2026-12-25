@@ -172,7 +172,12 @@ export function Search() {
 
   return (
     <>
-      <PageHeader title="Was it ever in my backups?" documentTitle="Search" />
+      <PageHeader
+        title="Was it ever in my backups?"
+        documentTitle="Search"
+        hound
+        description="A file you deleted, a download you do not trust: Snaphound looks through every backup it has read."
+      />
       <div className="stack-lg">
         <div className="ask">
           <form

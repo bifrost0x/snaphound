@@ -11,7 +11,7 @@ configuration file. Everything else is asked for step by step; what is rarely ne
 Backup Server, from the rights of the token, and for local directories. For everything else it cannot be told without trying, so the page
 says that. It does not tell what other users of the storage may do.
 
-The first sync queues the newest snapshots of each workload up to the backfill you choose; older ones are listed
+The first sync queues the newest snapshots of each machine up to the backfill you choose; older ones are listed
 as skipped. The first scan reads everything, later ones only what changed.
 
 ## Proxmox Backup Server
@@ -31,10 +31,10 @@ compare with the one from the last command or from *Dashboard → Show Fingerpri
 datastores the token may read are then offered in a list.
 
 - Container and host backups are read file by file, in both archive formats.
-- Virtual machines form two workloads. One compares the disks by block and reads block contents only when an unusual
+- Virtual machines are listed as two machines. One compares the disks by block and reads block contents only when an unusual
   share of them changed. The other, named `vm/100 (files)`, holds the files inside the disks; see below.
 - Host backups that hold file archives and disk images are read for the files only. Those with nothing but disk
-  images form a workload of their own.
+  images are listed as a machine of their own.
 - Hard links are listed once, under the name that holds the data.
 - Client-side encrypted backups are read if the source has their key, and skipped otherwise. The key is stored
   encrypted like the other credentials. Whoever takes over Snaphound can then read those backups; without the key
@@ -73,7 +73,7 @@ endpoint without TLS write `http://host:port`. A Kopia repository server is not 
 
 ## BorgBackup
 
-Borg 1.x. Archives are grouped into workloads by their name without the trailing date. For SSH restrict the key
+Borg 1.x. Archives are grouped into machines by their name without the trailing date. For SSH restrict the key
 on the server:
 
 ```

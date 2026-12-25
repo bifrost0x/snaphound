@@ -176,6 +176,7 @@ export function Sources() {
       <PageHeader
         breadcrumb={<Link to="/workloads">Machines</Link>}
         title="Connected backups"
+        hound
         description="Where Snaphound reads from. It never writes there."
         actions={sources.data && sources.data.length > 0 && add}
       />

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import type { Tone } from './Scene';
 
 const body =
   'M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z';
@@ -32,15 +33,7 @@ function Head() {
  * The hound. It points, with a raised paw and a stiff tail, when there is
  * something ahead of it. The collar has the colour of the verdict.
  */
-export function Hound({
-  pointing,
-  collar = 'none',
-  className = 'hound-small',
-}: {
-  pointing?: boolean;
-  collar?: 'ok' | 'bad' | 'none';
-  className?: string;
-}) {
+export function Hound({ pointing, collar = 'none', className = 'hound-small' }: { pointing?: boolean; collar?: Tone; className?: string }) {
   const id = useId();
   const leg = pointing ? raisedLeg : frontLeg;
   return (

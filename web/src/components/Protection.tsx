@@ -226,13 +226,13 @@ export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDe
         </p>
       )}
       {!w.watch ? (
-        <p className="muted">Missing backups of this workload are not reported.</p>
+        <p className="muted">Missing backups of this machine are not reported.</p>
       ) : w.every_sec === 0 ? (
         <p className="muted">There are too few backups to know the schedule. Snaphound needs four at different times.</p>
       ) : w.overdue ? (
         <p className="text-warning">
           Usually there is a backup {formatRhythm(w.every_sec)}. The next one should have arrived by{' '}
-          {w.due_at && <DateTime value={w.due_at} />}. Check the backup job, or switch the report off if this workload is no longer backed
+          {w.due_at && <DateTime value={w.due_at} />}. Check the backup job, or switch the report off if this machine is no longer backed
           up.
         </p>
       ) : (

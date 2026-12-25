@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { query } from '../api/client';
-import type { Finding, Page, Workload } from '../api/types';
+import type { Finding, Overview, Page, Workload } from '../api/types';
 import { FindingDrawer, RuleName, presence } from '../components/FindingDrawer';
 import {
   Async,
@@ -42,6 +42,7 @@ export function Findings() {
   useEffect(() => setInput(q), [q]);
 
   const workloads = useApi<Workload[]>('/workloads');
+  const overview = useApi<Overview>('/overview', { poll: 20_000 });
   const findings = useApi<Page<Finding>>(
     `/findings${query({
       kind: sensitive ? 'sensitive' : kind,
@@ -69,6 +70,11 @@ export function Findings() {
       { replace: true },
     );
 
+  // The heading covers everything that is open, whatever the filters below say.
+  const counts = overview.data?.summary.open_findings;
+  const open = counts && severities.reduce((n, s) => n + (counts[s] ?? 0), 0);
+  const serious = (counts?.critical ?? 0) + (counts?.high ?? 0);
+
   const headSeq = (id: number) => workloads.data?.find((w) => w.id === id)?.head_seq;
   const filtered = Boolean(kind || severity || workload || q || status !== 'open');
   const scope = workload ? `&workload=${encodeURIComponent(workload)}` : '';
@@ -76,12 +82,17 @@ export function Findings() {
   return (
     <>
       <PageHeader
-        title="Findings"
-        description={
-          sensitive
-            ? 'An inventory of files whose content looks like credentials or personal data. These are not alerts and do not affect any verdict; they show what a leaked backup would expose. Only the number of matches is stored, never the matched text.'
-            : 'Signature and hash matches, encryption anomalies and other indicators found in your snapshots.'
+        title={
+          open === undefined
+            ? 'Findings'
+            : open === 0
+              ? 'Nothing needs a look'
+              : `${plural(open, 'finding')} need${open === 1 ? 's' : ''} a look`
         }
+        documentTitle="Findings"
+        hound
+        tone={open === undefined ? 'none' : serious > 0 ? 'bad' : open > 0 ? 'none' : 'ok'}
+        description="What Snaphound noticed in your backups. You decide whether it is a problem."
       />
       <TabNav
         label="Finding types"
@@ -91,6 +102,12 @@ export function Findings() {
           { key: 'sensitive', label: 'Sensitive data', to: `/findings?view=sensitive${scope}` },
         ]}
       />
+      {sensitive && (
+        <p className="page-intro">
+          Files whose content looks like passwords, keys or personal data. They change no verdict; they show what somebody would get who
+          stole a backup. Only the number of matches is stored, never the text itself.
+        </p>
+      )}
       <div className="stack">
         <form
           className="filters"

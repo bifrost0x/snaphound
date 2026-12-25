@@ -37,9 +37,8 @@ import {
 } from '../components/ui';
 import { formatBytes, formatDuration, formatNumber, formatShare, plural } from '../lib/format';
 import { kindLabel } from '../lib/labels';
-import { Hound } from '../components/Hound';
 import { Dots } from '../components/Trail';
-import { isBad, trailOf, timezone } from '../lib/hound';
+import { trailOf, timezone } from '../lib/hound';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -203,7 +202,7 @@ function FindingsTab({
     <div className="stack">
       {total > FINDINGS_LIMIT && (
         <Notice tone="warning">
-          This workload has {formatNumber(total)} findings; the {FINDINGS_LIMIT} most severe were checked for this snapshot.{' '}
+          This machine has {formatNumber(total)} findings; the {FINDINGS_LIMIT} most severe were checked for this snapshot.{' '}
           <Link to={`/findings?workload=${sn.workload_id}&status=any`}>Show all findings of the machine</Link>
         </Notice>
       )}
@@ -424,17 +423,9 @@ export function SnapshotPage() {
             </Link>
           </>
         }
-        picture={
-          place >= 0 && (
-            <div className="hound-page">
-              <Hound
-                pointing={isBad(steps[place]!.look)}
-                collar={sn.verdict === 'clean' ? 'ok' : isBad(steps[place]!.look) ? 'bad' : 'none'}
-              />
-              <Dots looks={steps.map((r) => r.look)} place={place} />
-            </div>
-          )
-        }
+        hound
+        tone={sn.state !== 'scanned' || sn.verdict === 'unknown' ? 'none' : sn.verdict === 'clean' ? 'ok' : 'bad'}
+        trail={place >= 0 && <Dots looks={steps.map((r) => r.look)} place={place} />}
         title={<DateTime value={sn.taken_at} />}
         documentTitle={`Snapshot of ${w.name}`}
         badge={<SnapshotBadge state={sn.state} verdict={sn.verdict} />}
