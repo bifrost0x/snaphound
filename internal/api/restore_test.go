@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bifrost0x/snaphound/internal/store"
 )
 
 func TestDownloadHoldsTheFilesOfTheBackup(t *testing.T) {
@@ -38,7 +40,7 @@ func TestDownloadHoldsTheFilesOfTheBackup(t *testing.T) {
 			Result struct{ Files, Bad int }
 		} `json:"read_test"`
 	}
-	for end := time.Now().Add(30 * time.Second); len(wl) == 0 || wl[0].Verdict == ""; time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(30 * time.Second); len(wl) == 0 || wl[0].Verdict == store.VerdictUnknown; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("no scan")
 		}
