@@ -133,8 +133,8 @@ func (s *Store) PresentWorkloads(ctx context.Context, sourceID int64) (map[int64
 // Backlog tells what waits although it should not.
 type Backlog struct {
 	// Undelivered is an alert that waits since the given time, or an enabled
-	// channel that refused its last message and accepted none since then. An
-	// alert that was given up on no longer waits.
+	// channel that has refused every message since then. An alert that was
+	// given up on no longer waits.
 	Undelivered bool
 	// Unscanned is a snapshot that waited since then while no scan ran.
 	Unscanned bool
@@ -145,7 +145,7 @@ func (s *Store) Backlog(ctx context.Context, undelivered, unscanned time.Time) (
 	err := s.r.QueryRowContext(ctx, `SELECT
 		EXISTS (SELECT 1 FROM notifications n JOIN channels c ON c.id = n.channel_id
 		        WHERE c.enabled = 1 AND n.created_at < ?1)
-		OR EXISTS (SELECT 1 FROM channels WHERE enabled = 1 AND last_error <> '' AND coalesce(last_ok_at, created_at) < ?1),
+		OR EXISTS (SELECT 1 FROM channels WHERE enabled = 1 AND failing_since > 0 AND failing_since < ?1),
 		EXISTS (SELECT 1 FROM snapshots sn JOIN workloads w ON w.id = sn.workload_id JOIN sources so ON so.id = w.source_id
 		        WHERE sn.state = 'pending' AND sn.gone = 0 AND sn.discovered_at < ?2 AND sn.retry_at < ?2
 		          AND so.enabled = 1 AND so.last_error = '')

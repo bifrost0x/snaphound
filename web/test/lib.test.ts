@@ -85,4 +85,6 @@ test('a backup without an alarm of its own names the one it comes from', () => {
     [3, 3, undefined, undefined, undefined],
   );
   assert.equal(carriedFrom(list.slice(0, 2), 0), null);
+  // Malware in the encrypted backup hides neither its alarm nor its date.
+  assert.equal(carriedFrom([sn(9, 'suspicious', 0), sn(8, 'infected', 90), sn(3, 'suspicious', 90)], 0)?.id, 8);
 });

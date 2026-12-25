@@ -533,7 +533,7 @@ func (s *Store) UpdateChannel(ctx context.Context, c Channel) error {
 // ForgetChannelResult is called when a channel was changed: earlier messages
 // say nothing about the new settings.
 func (s *Store) ForgetChannelResult(ctx context.Context, id int64) error {
-	_, err := s.w.ExecContext(ctx, `UPDATE channels SET last_error = '', last_ok_at = NULL WHERE id = ?`, id)
+	_, err := s.w.ExecContext(ctx, `UPDATE channels SET last_error = '', last_ok_at = NULL, failing_since = 0 WHERE id = ?`, id)
 	return err
 }
 
@@ -545,7 +545,8 @@ func (s *Store) SetChannelConfig(ctx context.Context, id int64, sealed []byte) e
 // SetChannelResult records whether the destination accepted a message.
 func (s *Store) SetChannelResult(ctx context.Context, id int64, errText string) error {
 	_, err := s.w.ExecContext(ctx,
-		`UPDATE channels SET last_error = ?1, last_ok_at = CASE WHEN ?1 = '' THEN ?2 ELSE last_ok_at END WHERE id = ?3`,
+		`UPDATE channels SET last_error = ?1, last_ok_at = CASE WHEN ?1 = '' THEN ?2 ELSE last_ok_at END,
+		   failing_since = CASE WHEN ?1 = '' THEN 0 WHEN failing_since = 0 THEN ?2 ELSE failing_since END WHERE id = ?3`,
 		errText, now(), id)
 	return err
 }
