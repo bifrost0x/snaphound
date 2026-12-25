@@ -2,7 +2,9 @@ package scan
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/bifrost0x/snaphound/internal/store"
 )
@@ -61,4 +63,39 @@ func TestAnIntendedDeletionCanBeDismissed(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.expect("clean", "clean", "clean")
+}
+
+// After a restore the matter is settled, even if the files are tidied up later.
+func TestARestoredDeletionDoesNotComeBack(t *testing.T) {
+	keep := func(n int) map[string][]byte {
+		return docs(n, func(i int) []byte { return text(2000+i, "report") }, ".txt")
+	}
+	f := newFixture(t)
+	f.use(newMem(keep(100), keep(40), keep(100), keep(80), keep(60)))
+	f.scanAll()
+	f.expect("clean", "suspicious", "clean", "clean", "clean")
+}
+
+// Each stretch of trouble on the trail is named after its own cause.
+func TestNightsTellDeletionFromEncryption(t *testing.T) {
+	f := newFixture(t)
+	all := docs(100, func(i int) []byte { return text(6000+i, "report") }, ".txt")
+	locked := docs(100, func(i int) []byte { return random(6000 + i) }, ".txt")
+	f.use(newMem(all, locked, locked, all, map[string][]byte{}, map[string][]byte{}))
+	f.scanAll()
+	f.expect("clean", "suspicious", "suspicious", "clean", "suspicious", "suspicious")
+
+	nights, err := f.st.Nights(context.Background(), 0, 10, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []bool
+	for _, list := range nights {
+		for _, n := range list {
+			got = append(got, n.Deletion)
+		}
+	}
+	if want := []bool{false, false, false, false, true, true}; !slices.Equal(got, want) {
+		t.Errorf("deletion: %v, want %v", got, want)
+	}
 }

@@ -86,6 +86,8 @@ export interface Night {
   churn: number | null;
   files: number | null;
   gone: boolean;
+  /** Files disappeared; nothing was encrypted. */
+  deletion: boolean;
 }
 
 export interface DrillCase {

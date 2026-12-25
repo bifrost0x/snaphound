@@ -870,6 +870,8 @@ func propagateDeletions(ctx context.Context, tx *sql.Tx, workloadID int64) error
 		var back int64
 		for i := int64(1); i <= d.head-d.seq; i++ {
 			if back += change[i]; back*2 >= d.removed {
+				// Settled for good. Tidying up in the months after a restore
+				// must not bring the old alarm back.
 				break
 			}
 			if _, err := tx.ExecContext(ctx,

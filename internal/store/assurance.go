@@ -154,7 +154,10 @@ type Night struct {
 	Churn   *float64  `json:"churn"`
 	Files   *int64    `json:"files"`
 	Gone    bool      `json:"gone"`
-	day     string
+	// Deletion is set when the verdict is about files that disappeared, and
+	// not about encryption.
+	Deletion bool `json:"deletion"`
+	day      string
 }
 
 func (n Night) rank() int {
@@ -184,7 +187,12 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 			SELECT id, dense_rank() OVER (PARTITION BY workload_id ORDER BY (taken_at + ?1) / 86400 DESC) AS age
 			FROM snapshots WHERE taken_at <= ?2 AND (?3 = 0 OR workload_id = ?3))
 		 SELECT s.workload_id, s.id, s.taken_at, s.state, s.verdict,
-			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone
+			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone,
+			s.verdict = 'suspicious' AND NOT EXISTS (
+				SELECT 1 FROM findings f JOIN snapshots o ON o.id = f.snapshot_id
+				WHERE f.workload_id = s.workload_id AND f.kind = 'anomaly' AND f.rule <> 'mass-deletion' AND f.status <> 'false_positive'
+				  AND o.seq <= s.seq AND o.seq > coalesce((SELECT max(c.seq) FROM snapshots c
+				    WHERE c.workload_id = s.workload_id AND c.verdict = 'clean' AND c.seq < s.seq), 0))
 		 FROM d JOIN snapshots s ON s.id = d.id
 		 WHERE d.age <= ?4 ORDER BY s.workload_id, s.taken_at, s.id`,
 		offset, now()+day, workload, 2*days)
@@ -196,7 +204,7 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 	for rows.Next() {
 		var wl, taken int64
 		n := Night{Count: 1}
-		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone); err != nil {
+		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone, &n.Deletion); err != nil {
 			return nil, err
 		}
 		n.TakenAt = time.Unix(taken, 0).UTC()

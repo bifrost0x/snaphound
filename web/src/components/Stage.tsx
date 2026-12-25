@@ -163,7 +163,6 @@ export function Stage({
             at={at}
             chosen={found >= 0}
             valueText={`${when(step)}, ${caption[step.look]}`}
-            deletion={w.deletion}
             onSelect={select}
           />
           <dl>

@@ -89,10 +89,11 @@ function VerdictBanner({
     );
   } else if (sn.verdict === 'suspicious') {
     Icon = IconWarning;
-    const mine = open.filter((f) => f.kind === 'anomaly' && f.snapshot_id === sn.id);
+    // An acknowledged finding still decides the verdict.
+    const mine = (findings ?? []).filter((f) => f.kind === 'anomaly' && f.status !== 'false_positive' && f.snapshot_id === sn.id);
     const own = mine.length > 0;
     const origin = history
-      ?.filter((f) => f.kind === 'anomaly' && f.status === 'open' && f.snapshot_time < sn.taken_at)
+      ?.filter((f) => f.kind === 'anomaly' && f.status !== 'false_positive' && f.snapshot_time < sn.taken_at)
       .sort((a, b) => b.snapshot_time.localeCompare(a.snapshot_time))[0];
     const cause = own ? mine : origin ? [origin] : [];
     const deletion = cause.length > 0 && cause.every((f) => f.rule === 'mass-deletion');
@@ -128,7 +129,7 @@ function VerdictBanner({
           ) : (
             'an earlier snapshot'
           )}
-          , whose finding is still open. Encrypted files do not become clean by being backed up again.
+          . Encrypted files do not become clean by being backed up again.
         </p>
       )
     );
