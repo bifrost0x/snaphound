@@ -89,26 +89,48 @@ function VerdictBanner({
     );
   } else if (sn.verdict === 'suspicious') {
     Icon = IconWarning;
-    const own = open.some((f) => f.kind === 'anomaly' && f.snapshot_id === sn.id);
-    title =
-      own || findings === undefined
-        ? 'This snapshot looks like files were encrypted'
-        : 'This snapshot still contains files that look encrypted';
+    const mine = open.filter((f) => f.kind === 'anomaly' && f.snapshot_id === sn.id);
+    const own = mine.length > 0;
     const origin = history
       ?.filter((f) => f.kind === 'anomaly' && f.status === 'open' && f.snapshot_time < sn.taken_at)
       .sort((a, b) => b.snapshot_time.localeCompare(a.snapshot_time))[0];
-    body = !own && findings !== undefined && (
+    const cause = own ? mine : origin ? [origin] : [];
+    const deletion = cause.length > 0 && cause.every((f) => f.rule === 'mass-deletion');
+    title = deletion
+      ? own
+        ? 'Many files disappeared from this snapshot'
+        : 'The files that disappeared are still missing'
+      : own || findings === undefined
+        ? 'This snapshot looks like files were encrypted'
+        : 'This snapshot still contains files that look encrypted';
+    body = deletion ? (
       <p>
-        They come from{' '}
-        {origin ? (
-          <Link to={`/snapshots/${origin.snapshot_id}`}>
-            the snapshot of <DateTime value={origin.snapshot_time} />
-          </Link>
-        ) : (
-          'an earlier snapshot'
+        {origin && !own && (
+          <>
+            They have been missing since{' '}
+            <Link to={`/snapshots/${origin.snapshot_id}`}>
+              the snapshot of <DateTime value={origin.snapshot_time} />
+            </Link>
+            .{' '}
+          </>
         )}
-        , whose finding is still open. Encrypted files do not become clean by being backed up again.
+        They were deleted, or a drive was not mounted during the backup. If this was intended, open the finding and say so.
       </p>
+    ) : (
+      !own &&
+      findings !== undefined && (
+        <p>
+          They come from{' '}
+          {origin ? (
+            <Link to={`/snapshots/${origin.snapshot_id}`}>
+              the snapshot of <DateTime value={origin.snapshot_time} />
+            </Link>
+          ) : (
+            'an earlier snapshot'
+          )}
+          , whose finding is still open. Encrypted files do not become clean by being backed up again.
+        </p>
+      )
     );
   } else if (sn.verdict === 'clean') {
     Icon = IconCheck;

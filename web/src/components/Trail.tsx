@@ -26,7 +26,7 @@ interface Mark {
 }
 
 /** The backups worth a date, the most important first. */
-function landmarks(steps: Step[]): Mark[] {
+function landmarks(steps: Step[], deletion: boolean): Mark[] {
   const marks: Mark[] = [];
   const add = (i: number, text: string, tone: Mark['tone']) => {
     if (steps[i] && !marks.some((m) => m.i === i)) marks.push({ i, text, tone });
@@ -39,7 +39,8 @@ function landmarks(steps: Step[]): Mark[] {
   for (let i = steps.length - 1; i >= 0; i--) {
     const { look } = steps[i]!;
     const before = steps[i - 1]?.look;
-    if (isBad(look) && !isBad(before)) add(i, look === 'infected' ? 'malware from here' : 'encrypted from here', look);
+    if (isBad(look) && !isBad(before))
+      add(i, look === 'infected' ? 'malware from here' : deletion ? 'files missing from here' : 'encrypted from here', look);
     else if (isBad(before) && look === 'clean') add(i, 'clean again', 'best');
   }
   add(0, 'oldest', 'plain');
@@ -48,10 +49,10 @@ function landmarks(steps: Step[]): Mark[] {
 }
 
 /** The dates below the prints, without those that find no room. */
-function placed(steps: Step[], width: number) {
+function placed(steps: Step[], width: number, deletion: boolean) {
   const x = (i: number) => INSET + (width - 2 * INSET) * placeOf(i, steps.length);
   const taken: [number, number][] = [];
-  const marks = landmarks(steps);
+  const marks = landmarks(steps, deletion);
   return marks.flatMap((m, n) => {
     const r = steps[m.i]!;
     const date = r.shared ? `${formatDayShort(r.taken_at)} ${formatTime(r.taken_at)}` : formatDayShort(r.taken_at);
@@ -97,6 +98,7 @@ export function Trail({
   chosen,
   id,
   valueText,
+  deletion,
   onSelect,
 }: {
   steps: Step[];
@@ -105,6 +107,8 @@ export function Trail({
   chosen: boolean;
   id: string;
   valueText: string;
+  /** Files disappeared; nothing was encrypted. */
+  deletion: boolean;
   onSelect: (i: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -154,7 +158,7 @@ export function Trail({
       </div>
       <div className="trail-dates">
         {width > 0 &&
-          placed(steps, width).map((m) => (
+          placed(steps, width, deletion).map((m) => (
             <span key={m.id} style={m.style} className={'right' in m.style ? 'is-end' : undefined}>
               <strong>{m.date}</strong>
               <span className={`tone-${m.tone}`}>{m.text}</span>

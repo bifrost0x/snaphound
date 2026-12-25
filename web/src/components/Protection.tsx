@@ -258,7 +258,7 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
         <Link to={`/snapshots/${i.first_id}`}>
           <DateTime value={i.first_at} />
         </Link>{' '}
-        is the first with {i.first_verdict === 'infected' ? 'malware' : 'signs of encryption'}
+        is the first with {i.first_verdict === 'infected' ? 'malware' : w.deletion ? 'many missing files' : 'signs of encryption'}
         {i.affected > 0 && (
           <>
             , and {plural(i.affected, w.kind === 'image' ? 'block' : 'file')} in the newest one {i.affected === 1 ? 'is' : 'are'} affected
@@ -268,15 +268,41 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
       </p>
       <ol>
         <li>
-          <strong>Check the finding.</strong> <Link to={`/findings?workload=${w.id}`}>Look at the files</Link> and mark it as a false
-          positive if you know why they changed. The verdict then turns clean again.
+          {w.deletion ? (
+            <>
+              <strong>Find out why.</strong> Was a drive not mounted during the backup, or did somebody delete the files? If it was
+              intended, say so in <Link to={`/findings?workload=${w.id}`}>the finding</Link>. The verdict then turns clean again.
+              <ul className="incident-files">
+                {i.missing_paths.slice(0, 5).map((p) => (
+                  <li key={p} className="path">
+                    {visible(p)}
+                  </li>
+                ))}
+              </ul>
+              {i.missing > 5 && <span className="muted">and {formatNumber(i.missing - 5)} more are missing</span>}
+            </>
+          ) : (
+            <>
+              <strong>Check the finding.</strong> <Link to={`/findings?workload=${w.id}`}>Look at the files</Link> and mark it as a false
+              positive if you know why they changed. The verdict then turns clean again.
+            </>
+          )}
         </li>
+        {!w.deletion && (
+          <li>
+            <strong>Take the machine off the network</strong> if you find {what} you cannot explain. Restoring onto it while the attacker
+            still has access does not help.
+          </li>
+        )}
         <li>
-          <strong>Take the machine off the network</strong> if you find {what} you cannot explain. Restoring onto it while the attacker
-          still has access does not help.
-        </li>
-        <li>
-          <strong>Stop the clean-up of old backups.</strong> Otherwise retention may delete the last clean snapshot while you are busy.
+          <strong>Stop the clean-up of old backups.</strong>{' '}
+          {w.last_clean_until ? (
+            <>
+              Going by earlier ones, the last clean snapshot will be deleted around <DateTime value={w.last_clean_until} />.
+            </>
+          ) : (
+            'Otherwise retention may delete the last clean snapshot while you are busy.'
+          )}
         </li>
         {i.clean_id && w.last_clean_at ? (
           <>

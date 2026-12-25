@@ -102,8 +102,13 @@ func TestUnrelatedFilesAreNotReplaced(t *testing.T) {
 		f.write(day(7), fmt.Sprintf("repo/objects/%02x/%030x", i%8, i), random(5000))
 	}
 	f.scanAll()
-	if got := f.verdicts()[day(7)]; got != "scanned/clean" {
-		t.Errorf("got %s, want scanned/clean", got)
+	// The missing files are a finding of their own; the new ones are none.
+	found, _, err := f.st.Findings(context.Background(), store.FindingFilter{Kind: store.KindAnomaly}, store.Page{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].Rule != store.RuleDeletion {
+		t.Errorf("findings: %+v", found)
 	}
 }
 

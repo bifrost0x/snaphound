@@ -19,6 +19,7 @@ to go back further; the page shows what a restore would bring and what you would
   their structure and turned into random data, which were mass-renamed, whether ransom notes appeared.
 - **Looks into virtual machines.** Reads the files inside VM backups on Proxmox Backup Server without mounting them, also
   if they were encrypted on the client.
+- **Notices deleted files.** An empty or half-empty backup raises an alarm instead of counting as clean.
 - **Finds known malware in old backups.** Scans file contents with YARA rules, ClamAV and SHA-256 lists. About 5,000
   public YARA rules can be switched on with one click. A hash list added today is matched against every snapshot
   already indexed, without reading the backups again.
@@ -35,6 +36,10 @@ to go back further; the page shows what a restore would bring and what you would
   encrypted files on an alarm is raised, and where none would be.
 - **Helps on the day.** After a finding the page of the machine shows where it began, which newer files a restore would
   lose, and what to do in which order.
+- **Warns before the last clean backup goes.** Learns how long your backup program keeps backups.
+- **Guards the copy elsewhere.** One line in your script lets a copy start only after the newest backups were found clean.
+  See [docs/offsite.md](docs/offsite.md).
+- **Reports its own failure.** Sends a regular signal to a monitor of your choice and stops when it does not do its work.
 - **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, and sends a weekly or monthly
   report. See [docs/notifications.md](docs/notifications.md).
 
@@ -96,6 +101,7 @@ how it did on real systems and simulated attacks.
 [Configuration](docs/configuration.md) ·
 [Sources](docs/sources.md) ·
 [Detection](docs/detection.md) ·
+[Copy elsewhere](docs/offsite.md) ·
 [Measurements](docs/measurements.md) ·
 [Architecture](docs/architecture.md) ·
 [Security](SECURITY.md) ·

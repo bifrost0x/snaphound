@@ -33,6 +33,8 @@ type Stats struct {
 	// Alarm is set if the scan itself raised the anomaly finding, as opposed to
 	// inheriting the verdict.
 	Alarm bool `json:"alarm,omitempty"`
+	// Lost is set if the scan raised the finding about files that disappeared.
+	Lost bool `json:"lost,omitempty"`
 	// EarlierEncrypted counts files flagged in the snapshots since the last
 	// alarm, EarlierDays the snapshots that had any. A slow attack stays below
 	// the limits of a single day.
@@ -67,6 +69,10 @@ const (
 	encModerate    = 10
 	massRenameMin  = 50
 	ransomExtMin   = 20
+
+	lostMin   = 20
+	lostRatio = 0.30
+	lostMost  = 0.90
 
 	slowCount = 30 // over several snapshots
 	slowDays  = 3
@@ -162,6 +168,35 @@ func (s *Stats) highRatio() float64 {
 // once, on top of an unusual amount of change.
 func (s *Stats) imageEncrypted() bool {
 	return s.churnAnomalous() && s.Analysed >= imageMinBlocks && s.highRatio() >= imageEncRatio
+}
+
+// LossSeverity rates how much of the files disappeared.
+func (s *Stats) LossSeverity() string {
+	if float64(s.PrevFiles-s.Files) >= lostMost*float64(s.PrevFiles) {
+		return "critical"
+	}
+	return "high"
+}
+
+// deletion returns the finding for a snapshot that lost a large part of its
+// files. It counts what is missing in total: an upgrade that replaces files, or
+// a directory that was moved, leaves about as many as before.
+func (s *Stats) deletion() *store.NewFinding {
+	lost := s.PrevFiles - s.Files
+	if s.First || s.Kind != source.KindFiles || lost <= 0 || s.Files > 0 &&
+		(lost < lostMin || float64(lost) < lostRatio*float64(s.PrevFiles)) {
+		return nil
+	}
+	s.Lost = true
+	reason := fmt.Sprintf("%d of %d files disappeared", lost, s.PrevFiles)
+	if s.Files == 0 {
+		reason = fmt.Sprintf("the backup is empty, the one before was not (files: %d)", s.PrevFiles)
+	}
+	s.Reasons = append(s.Reasons, reason)
+	return &store.NewFinding{
+		Kind: store.KindAnomaly, Severity: s.LossSeverity(), Engine: "anomaly", Rule: store.RuleDeletion,
+		Detail: map[string]any{"reasons": []string{reason}, "files_before": s.PrevFiles, "files_now": s.Files},
+	}
 }
 
 // evaluate scores the snapshot and returns the anomaly finding, if any.
@@ -274,7 +309,7 @@ func (s *Stats) evaluate(samples []string) (score float64, finding *store.NewFin
 		Kind:     store.KindAnomaly,
 		Severity: severity,
 		Engine:   "anomaly",
-		Rule:     "encryption-pattern",
+		Rule:     store.RuleEncryption,
 		Detail: map[string]any{
 			"reasons":         s.Reasons,
 			"encrypted":       s.Encrypted,

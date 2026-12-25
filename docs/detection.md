@@ -27,6 +27,23 @@ least half of the first count. Touching, copying or encrypting them again does n
 Where VM disks are compared by block there are no files to look at. There, an alarm needs both an unusual share of changed blocks and nearly all of
 them being random data.
 
+## Files that disappear
+
+An empty backup holds nothing encrypted and nothing infected. Snaphound therefore raises an alarm of its own when a
+snapshot has at least 20 files and 30 % fewer than the one before, or none at all. That happens when somebody deletes
+the files, and also when a drive was not mounted during the backup. Replaced files and moved directories do not count,
+because the number of files stays about the same.
+
+The snapshots after it stay suspicious until half of the missing files are back at their old paths. If you deleted them
+yourself, open the finding and press *This was intended*.
+
+## When the last clean backup goes
+
+Your backup program deletes old snapshots. Snaphound sees which ones disappear and learns from it how long they are
+kept. While the newest backup of a machine is bad, the page shows when the last clean one will probably go, and an alert
+goes out three days before. This is an estimate: it needs at least one removal, and it does not know the settings of
+your backup program. Snaphound cannot stop the deletion.
+
 ## Simulated attack
 
 ![Simulated attack](screenshots/self-test.png)
@@ -106,6 +123,8 @@ backup. Marking it as a false positive removes it from the verdict.
   encrypted this way go unnoticed. A few files per day are noticed late or, below 30 in 15 snapshots, not at all.
 - Files that were random to begin with (archives, media, encrypted containers) cannot lose structure. They are
   recognised as encrypted only by renames, extensions, or a lost file header.
+- A deletion spread over many days, or of less than 30 % of the files, raises no alarm. Snapshots scanned before this check
+  existed are not judged again. How often it is wrong has not been measured.
 - The first snapshot of a machine has nothing to compare with. If it was taken after the attack, only signatures
   can tell.
 - Files above `SNAPHOUND_MAX_FILE_SIZE` are not read, and files above `SNAPHOUND_ENGINE_MAX_SIZE` are not passed to

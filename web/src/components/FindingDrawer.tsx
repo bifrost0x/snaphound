@@ -22,6 +22,7 @@ export function presence(f: Finding, headSeq: number | undefined): string {
 export function ruleName(f: Finding): string {
   if (f.kind === 'sensitive') return sensitiveLabel[f.rule] ?? f.rule;
   if (f.engine === 'anomaly' && f.rule === 'encryption-pattern') return 'Encryption pattern';
+  if (f.engine === 'anomaly' && f.rule === 'mass-deletion') return 'Many files disappeared';
   if (f.engine === 'names' && f.rule === 'ransom-note-name') return 'Named like a ransom note';
   return f.rule;
 }
@@ -58,6 +59,8 @@ function DetailValue({ name, value }: { name: string; value: unknown }) {
 const detailLabel: Record<string, string> = {
   ...sensitiveLabel,
   reasons: 'Reasons',
+  files_before: 'Files before',
+  files_now: 'Files now',
   encrypted: 'Look encrypted',
   churn: 'Files changed',
   baseline_churn: 'Usual change',
@@ -96,6 +99,7 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
   const { toast } = useFeedback();
   const [sameRule, setSameRule] = useState(false);
   const [busy, setBusy] = useState<FindingStatus | null>(null);
+  const deletion = f.rule === 'mass-deletion';
 
   const set = async (status: FindingStatus, message: string) => {
     setBusy(status);
@@ -111,7 +115,7 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
 
   return (
     <div className="triage">
-      {f.status !== 'false_positive' && (
+      {f.status !== 'false_positive' && !deletion && (
         <Checkbox label="Apply “false positive” to all findings of this rule in this workload" checked={sameRule} onChange={setSameRule} />
       )}
       <div className="button-row">
@@ -132,11 +136,16 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
               set('false_positive', sameRule ? 'All findings of this rule marked as false positive' : 'Finding marked as false positive')
             }
           >
-            Mark false positive
+            {deletion ? 'This was intended' : 'Mark false positive'}
           </Button>
         )}
       </div>
-      <p className="help">Only open findings count towards a verdict. Closing one can turn its snapshots clean again.</p>
+      <p className="help">
+        {deletion
+          ? 'If it was intended, the snapshots can turn clean again.'
+          : 'A false positive no longer counts, so its snapshots can turn clean again.'}{' '}
+        Acknowledging keeps the verdict.
+      </p>
     </div>
   );
 }

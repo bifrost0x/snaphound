@@ -26,7 +26,7 @@ unless you use HTTPS.
 | Downloads | administrators only, logged; flagged files are left out, names in the archive are made safe to unpack |
 | Container | unprivileged user, read-only root file system, no capabilities, `no-new-privileges` |
 
-There is no telemetry and no update check. Outgoing connections go to the sources and alert channels you
+There is no telemetry and no update check. Outgoing connections go to the sources, alert channels and the monitor you
 configure, and to ClamAV if enabled. The ClamAV container downloads signatures from its own project. If an administrator
 switches the public YARA rules on, the service fetches them from github.com once a week.
 

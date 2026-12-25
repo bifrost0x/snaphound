@@ -263,6 +263,27 @@ func send(ctx context.Context, kind string, cfg map[string]string, ev Event) err
 	return fmt.Errorf("unknown channel kind %q", kind)
 }
 
+// Ping calls an address that expects a regular signal, such as a push monitor.
+// Nothing is sent but the request.
+func Ping(ctx context.Context, address string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+		return errors.New("the address has to begin with http:// or https://")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return errors.New("the address is not valid")
+	}
+	status, _, err := answer(req)
+	if err != nil {
+		return err
+	}
+	if !ok(status) {
+		return fmt.Errorf("%s answered %d", u.Host, status)
+	}
+	return nil
+}
+
 func body(ev Event) string {
 	var b strings.Builder
 	b.WriteString(ev.Message)

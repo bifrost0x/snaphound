@@ -7,6 +7,8 @@ the service took the message; only your phone can tell whether it arrived.
 | --- | --- |
 | Malware or an indicator from a hash list | critical |
 | Signs of encryption | high |
+| Many files disappeared | high, critical from 90 % |
+| The last clean backup of a machine with a finding will soon be deleted | critical |
 | No new backup when one was due | high |
 | Source cannot be read | high |
 | Snapshot could not be scanned completely | high |
@@ -15,6 +17,17 @@ the service took the message; only your phone can tell whether it arrived.
 | Regular report, on Monday or the first of the month at 08:00 server time | sent whatever the severity |
 
 A message that is refused is tried again with growing pauses. The overview shows when a channel does not get through.
+
+## If Snaphound itself stops
+
+A Snaphound that does not run sends no messages, and that looks like a quiet week. Under *Protection → Snaphound itself*
+enter the address of a monitor that expects a regular signal: a monitor of the type *Push* in Uptime Kuma, or a check at
+a service such as Healthchecks. Set it to 5 minutes with some grace time, and run it on another machine.
+
+Snaphound calls this address every 5 minutes with an empty GET request. It stops when the search for backups hangs, a
+configured signature engine cannot be used, an alert could not be delivered for more than an hour, a backup has waited
+for its scan for more than a day, or its database cannot be written. The address is stored encrypted and not shown
+again. Without an address nothing is sent.
 
 ## ntfy
 

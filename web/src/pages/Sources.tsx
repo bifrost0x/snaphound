@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Source, SourceInput, SourceKind, SyncResult } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconPlus, IconSync } from '../components/icons';
-import { Async, Button, ButtonLink, Empty, Notice, PageHeader, RelativeTime, Switch } from '../components/ui';
+import { Async, Button, ButtonLink, CodeBox, Empty, Notice, PageHeader, RelativeTime, Switch } from '../components/ui';
 import { formatInterval, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
@@ -23,6 +23,15 @@ function toInput(s: Source, change: Partial<SourceInput> = {}): SourceInput {
   };
 }
 
+/** curl repeats the request after a 503, which means that a scan is not finished. */
+const gateCommand = (id: number) =>
+  [
+    'curl -sS --fail-with-body -X POST --retry 90 --retry-delay 60 --retry-connrefused \\',
+    '  -H "Authorization: Bearer $(cat /root/snaphound.token)" \\',
+    `  ${window.location.origin}/api/v1/sources/${id}/gate \\`,
+    '  && your-copy-command',
+  ].join('\n');
+
 function SourceCard({
   source: s,
   kind,
@@ -37,6 +46,7 @@ function SourceCard({
   const { confirm, toast } = useFeedback();
   const [busy, setBusy] = useState<'sync' | 'toggle' | 'delete' | null>(null);
   const [result, setResult] = useState<SyncResult | null>(null);
+  const [copying, setCopying] = useState(false);
   const location = s.config.path ?? s.config.repository ?? s.config.server ?? s.config.bucket ?? s.config.host;
   const error = result && !result.ok ? result.error : s.last_error;
 
@@ -152,9 +162,25 @@ function SourceCard({
           <ButtonLink small to={`/sources/${s.id}`}>
             Edit
           </ButtonLink>
+          <Button small aria-expanded={copying} onClick={() => setCopying(!copying)}>
+            Copy only clean backups
+          </Button>
           <Button small variant="danger" busy={busy === 'delete'} disabled={busy !== null} onClick={remove}>
             Delete
           </Button>
+        </div>
+      )}
+      {copying && (
+        <div className="stack">
+          <p className="help">
+            If you copy these backups to another place, put this before the copy command. It waits up to 90 minutes for the scan of the
+            newest backups. The copy starts only if all of them are clean, so the copy elsewhere stays usable.
+          </p>
+          <CodeBox text={gateCommand(s.id)} copyLabel="Copy command" />
+          <p className="help">
+            Replace the last line with your own command. The token needs the role Viewer; <Link to="/settings/tokens">create one</Link> and
+            store it in a file that only the user of the script can read.
+          </p>
         </div>
       )}
     </article>

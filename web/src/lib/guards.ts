@@ -9,7 +9,7 @@ export const blindSpots = (o: Overview) => o.workloads.filter((w) => finished(w.
 
 /** What watches the backups, and what to say while it does not. Home and Protection both count from here. */
 export function guards(o: Overview, rules: RuleItem[]): { name: string; state: GuardState; text: string }[] {
-  const { alerts, engines, summary } = o;
+  const { alerts, engines, heartbeat, summary } = o;
   const guard = (name: string, state: GuardState, problem: string) => ({
     name,
     state,
@@ -23,6 +23,7 @@ export function guards(o: Overview, rules: RuleItem[]): { name: string; state: G
     guard('Virus scanner', engines.clamav_available ? 'on' : engines.clamav_address ? 'warn' : 'off', 'No answer'),
     guard('Missing backups', summary.source_errors > 0 || late ? 'warn' : 'on', summary.source_errors > 0 ? 'No answer' : 'Overdue'),
     guard('Messages to you', alerts.channels === 0 ? 'off' : alerts.failing > 0 ? 'warn' : 'on', 'Refused'),
+    guard('Snaphound itself', !heartbeat.on ? 'off' : heartbeat.trouble || heartbeat.error ? 'warn' : 'on', 'No signal'),
   ];
 }
 

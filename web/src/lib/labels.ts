@@ -18,27 +18,17 @@ export const stateLabel: Record<SnapshotState, string> = {
 
 export const severities: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
-export const severityLabel: Record<Severity, string> = {
-  critical: 'Critical',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-  info: 'Info',
-};
+export const severityLabel: Record<Severity, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Info' };
 
 export const kindLabel: Record<FindingKind, string> = {
   malware: 'Malware signature',
   ioc: 'Hash indicator',
-  anomaly: 'Encryption anomaly',
+  anomaly: 'Suspicious change',
   indicator: 'Indicator',
   sensitive: 'Sensitive data',
 };
 
-export const statusLabel: Record<FindingStatus, string> = {
-  open: 'Open',
-  acknowledged: 'Acknowledged',
-  false_positive: 'False positive',
-};
+export const statusLabel: Record<FindingStatus, string> = { open: 'Open', acknowledged: 'Acknowledged', false_positive: 'False positive' };
 
 export const huntStateLabel: Record<HuntState, string> = {
   queued: 'Queued',

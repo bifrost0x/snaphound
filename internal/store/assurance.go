@@ -385,6 +385,10 @@ type Incident struct {
 	// as they are now. A restore would lose them.
 	Newer      int      `json:"newer"`
 	NewerPaths []string `json:"newer_paths"`
+	// Missing counts files of the last clean snapshot that are gone from the
+	// newest one. A restore brings them back.
+	Missing      int      `json:"missing"`
+	MissingPaths []string `json:"missing_paths"`
 }
 
 // A flagged file counts only if its incident was not dismissed.
@@ -398,7 +402,7 @@ func (s *Store) Incident(ctx context.Context, w WorkloadSummary, paths int) (*In
 	if w.LatestID == nil || (w.Verdict != VerdictInfected && w.Verdict != VerdictSuspicious) {
 		return nil, nil
 	}
-	in := Incident{CleanID: w.LastCleanID, NewerPaths: []string{}}
+	in := Incident{CleanID: w.LastCleanID, NewerPaths: []string{}, MissingPaths: []string{}}
 	var clean int64
 	if w.LastCleanID != nil {
 		if err := s.r.QueryRowContext(ctx, `SELECT seq FROM snapshots WHERE id = ?`, *w.LastCleanID).Scan(&clean); err != nil {
@@ -428,19 +432,33 @@ func (s *Store) Incident(ctx context.Context, w WorkloadSummary, paths int) (*In
 		}
 		return &in, err
 	}
-	rows, err := s.r.QueryContext(ctx,
+	if in.NewerPaths, err = s.paths(ctx,
 		`SELECT v.path FROM file_versions v WHERE `+liveMatch+` AND v.first_seq > ? AND NOT `+affectedVersion+`
-		 ORDER BY v.path LIMIT ?`, w.ID, clean, paths)
+		 ORDER BY v.path LIMIT ?`, w.ID, clean, paths); err != nil {
+		return nil, err
+	}
+	const missing = ` FROM file_versions v WHERE v.workload_id = ?1 AND v.first_seq <= ?2 AND v.last_seq >= ?2
+		AND NOT EXISTS (SELECT 1 FROM file_versions n WHERE n.workload_id = ?1 AND n.last_seq IS NULL AND n.path = v.path)`
+	if err := s.r.QueryRowContext(ctx, `SELECT count(*)`+missing, w.ID, clean).Scan(&in.Missing); err != nil {
+		return nil, err
+	}
+	in.MissingPaths, err = s.paths(ctx, `SELECT v.path`+missing+` ORDER BY v.path LIMIT ?3`, w.ID, clean, paths)
+	return &in, err
+}
+
+func (s *Store) paths(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.r.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	out := []string{}
 	for rows.Next() {
 		var p string
 		if err := rows.Scan(&p); err != nil {
 			return nil, err
 		}
-		in.NewerPaths = append(in.NewerPaths, p)
+		out = append(out, p)
 	}
-	return &in, rows.Err()
+	return out, rows.Err()
 }

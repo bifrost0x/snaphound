@@ -624,7 +624,7 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 		seq := head + 1
 		// Flagged files start an incident only if the scan raised an alarm.
 		// Otherwise they stay with the incident they came from.
-		raised := slices.ContainsFunc(out.Findings, func(f NewFinding) bool { return f.Kind == KindAnomaly })
+		raised := slices.ContainsFunc(out.Findings, func(f NewFinding) bool { return f.Rule == RuleEncryption })
 
 		// Close versions that are gone or superseded.
 		if _, err := tx.ExecContext(ctx,
@@ -745,6 +745,7 @@ func (s *Store) SkipScan(ctx context.Context, snapshotID int64, reason string) e
 //     still contains files from it, or copies of them, that amount to at
 //     least half of what an earlier anomaly flagged. Encrypted files do not become clean by being
 //     backed up a second time.
+//     A mass deletion lasts until at least half of the files are back.
 //   - unknown: neither, but the content of some file could not be read. A
 //     snapshot is never called clean on the strength of files nobody saw.
 //     Disk images are exempt: their blocks are read only on demand.
@@ -776,8 +777,8 @@ func recomputeVerdicts(ctx context.Context, tx *sql.Tx, workloadID int64) error 
 		`SELECT sn.seq, (SELECT count(*) FROM file_versions v
 		                 WHERE v.workload_id = sn.workload_id AND v.first_seq = sn.seq AND v.incident = sn.seq)
 		 FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id
-		 WHERE f.workload_id = ? AND f.status <> 'false_positive' AND f.kind = 'anomaly' AND sn.seq IS NOT NULL
-		 GROUP BY sn.seq`, workloadID)
+		 WHERE f.workload_id = ? AND f.status <> 'false_positive' AND f.kind = 'anomaly' AND f.rule <> ? AND sn.seq IS NOT NULL
+		 GROUP BY sn.seq`, workloadID, RuleDeletion)
 	if err != nil {
 		return err
 	}
@@ -806,6 +807,76 @@ func recomputeVerdicts(ctx context.Context, tx *sql.Tx, workloadID int64) error 
 			          AND v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq)) * 2 >= ?`,
 			workloadID, a.seq, a.seq, a.flagged); err != nil {
 			return fmt.Errorf("propagate anomaly: %w", err)
+		}
+	}
+	return propagateDeletions(ctx, tx, workloadID)
+}
+
+// propagateDeletions keeps the snapshots after a mass deletion suspicious
+// until half of the files are back at their old paths. Otherwise the next
+// backup of an empty directory would be the last clean one.
+func propagateDeletions(ctx context.Context, tx *sql.Tx, workloadID int64) error {
+	type deletion struct{ seq, removed, head int64 }
+	rows, err := tx.QueryContext(ctx,
+		`SELECT DISTINCT sn.seq, coalesce(json_extract(sn.stats, '$.removed'), 0), w.head_seq
+		 FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id JOIN workloads w ON w.id = f.workload_id
+		 WHERE f.workload_id = ? AND f.status <> 'false_positive' AND f.rule = ? AND sn.seq IS NOT NULL`,
+		workloadID, RuleDeletion)
+	if err != nil {
+		return err
+	}
+	var list []deletion
+	for rows.Next() {
+		var d deletion
+		if err := rows.Scan(&d.seq, &d.removed, &d.head); err != nil {
+			rows.Close()
+			return err
+		}
+		if d.head > d.seq {
+			list = append(list, d)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, d := range list {
+		// change[i] is by how much the number of files that are back differs
+		// between the snapshots seq+i-1 and seq+i. Versions of one path never
+		// overlap, so none is counted twice.
+		change := make([]int64, d.head-d.seq+2)
+		rows, err := tx.QueryContext(ctx,
+			`SELECT v.first_seq, coalesce(v.last_seq, ?1) FROM file_versions old
+			 JOIN file_versions v ON v.path = old.path AND v.workload_id = old.workload_id AND v.first_seq > ?2
+			 WHERE old.workload_id = ?3 AND old.last_seq = ?2 - 1 AND NOT EXISTS (
+			   SELECT 1 FROM file_versions n WHERE n.path = old.path AND n.workload_id = old.workload_id AND n.first_seq = ?2)`,
+			d.head, d.seq, workloadID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var first, last int64
+			if err := rows.Scan(&first, &last); err != nil {
+				rows.Close()
+				return err
+			}
+			change[first-d.seq]++
+			change[last-d.seq+1]--
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		var back int64
+		for i := int64(1); i <= d.head-d.seq; i++ {
+			if back += change[i]; back*2 >= d.removed {
+				break
+			}
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE snapshots SET verdict = 'suspicious' WHERE workload_id = ? AND seq = ? AND verdict IN ('clean', 'unknown')`,
+				workloadID, d.seq+i); err != nil {
+				return fmt.Errorf("propagate deletion: %w", err)
+			}
 		}
 	}
 	return nil

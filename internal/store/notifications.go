@@ -130,6 +130,12 @@ func (s *Store) DropNotification(ctx context.Context, id int64) error {
 	return err
 }
 
+// Rules of the anomaly findings.
+const (
+	RuleEncryption = "encryption-pattern"
+	RuleDeletion   = "mass-deletion"
+)
+
 // NewThreats returns the kinds of open findings a scan of the snapshot added
 // that deserve an alert.
 func (s *Store) NewThreats(ctx context.Context, snapshotID int64) (map[string]int, error) {

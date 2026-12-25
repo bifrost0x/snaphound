@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorText } from '../api/client';
-import type { Overview, RuleItem } from '../api/types';
+import type { Heartbeat, Overview, RuleItem } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconCheck, IconChevronRight, IconUnknown, IconWarning } from '../components/icons';
 import { RecordLine } from '../components/Protection';
 import { visible, visibleText } from '../components/text';
-import { Async, Button, ButtonLink, CodeBox, Notice, PageHeader, Switch } from '../components/ui';
+import { Async, Button, ButtonLink, CodeBox, Notice, PageHeader, Switch, TextField } from '../components/ui';
 import { plural } from '../lib/format';
 import { blindSpots, feedSwitch, finished, guards, type GuardState } from '../lib/guards';
 import { useIsAdmin } from '../lib/session';
@@ -173,6 +173,83 @@ function ClamGuard({ overview: { engines } }: { overview: Overview }) {
   );
 }
 
+/** A silent Snaphound looks like a quiet week. Only somebody outside can tell the difference. */
+function SelfGuard({ state, beat, onChanged }: { state: GuardState; beat: Heartbeat; onChanged: () => Promise<void> }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  const save = async (address: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.put('/heartbeat', { url: address });
+      await onChanged();
+      setOpen(false);
+      setUrl('');
+      toast(address ? 'The first signal was accepted' : 'No more signals are sent');
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+  return (
+    <Guard
+      state={state}
+      title="Snaphound itself"
+      action={
+        isAdmin && (
+          <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : beat.on ? 'Change' : 'Set up'}
+          </Button>
+        )
+      }
+      more={
+        open && (
+          <form
+            className="guard-ask"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save(url.trim());
+            }}
+          >
+            <p>
+              Create a push monitor in Uptime Kuma, or a check at a service such as Healthchecks, that expects a signal every 5 minutes. Run
+              it on another machine. Nothing is sent but the request for this address.
+            </p>
+            <TextField label="Address for the signal" type="url" mono required value={url} onChange={(e) => setUrl(e.target.value)} />
+            {error && (
+              <Notice tone="error" title="That did not work">
+                <span className="verbatim">{error}</span>
+              </Notice>
+            )}
+            <div className="button-row">
+              <Button type="submit" variant="primary" busy={busy} disabled={busy}>
+                Save and send the first signal
+              </Button>
+              {beat.on && (
+                <Button disabled={busy} onClick={() => save('')}>
+                  Turn off
+                </Button>
+              )}
+            </div>
+          </form>
+        )
+      }
+    >
+      {!beat.on
+        ? 'If Snaphound stops, nobody tells you. A monitor on another machine can, if it gets a regular signal.'
+        : beat.trouble
+          ? `The signal is held back, so your monitor should report it. ${beat.trouble}`
+          : beat.error
+            ? `${visibleText(beat.host)} did not accept the last signal: ${visibleText(beat.error)}`
+            : `Sends a signal to ${visibleText(beat.host)} every 5 minutes, but only while scans and messages work.`}
+    </Guard>
+  );
+}
+
 export function ProtectionPage() {
   const isAdmin = useIsAdmin();
   const overview = useApi<Overview>('/overview', { poll: 20_000 });
@@ -202,7 +279,7 @@ export function ProtectionPage() {
           return (
             <Async state={rules}>
               {(r) => {
-                const [ransomware, malware, , missing, messages] = guards(o, r).map((g) => g.state);
+                const [ransomware, malware, , missing, messages, self] = guards(o, r).map((g) => g.state);
                 return (
                   <div className="stack-lg">
                     <ul className="guards">
@@ -211,7 +288,7 @@ export function ProtectionPage() {
                         title="Ransomware"
                         action={blind[0] && <ButtonLink to={`/workloads/${blind[0].id}`}>Show</ButtonLink>}
                       >
-                        Compares every backup with the one before and raises the alarm when many files were encrypted.
+                        Compares every backup with the one before and raises the alarm when many files were encrypted or disappeared.
                         {blind.length > 0
                           ? ` The weekly practice attack went unnoticed in ${blind.length === 1 ? visibleText(blind[0]?.name ?? '') : plural(blind.length, 'machine')}.`
                           : Number.isFinite(smallest)
@@ -258,6 +335,7 @@ export function ProtectionPage() {
                               ? 'Set up. No message has been sent yet, so send a test message.'
                               : `${alerts.proven} of ${plural(alerts.channels, 'channel')} accepted the last message.`}
                       </Guard>
+                      <SelfGuard state={self!} beat={o.heartbeat} onChanged={overview.reload} />
                     </ul>
                     <ul className="choices">
                       {' '}

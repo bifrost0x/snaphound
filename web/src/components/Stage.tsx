@@ -35,9 +35,15 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
     while (start > 0 && scanned[start - 1]!.look !== 'clean' && scanned[start - 1]!.look !== 'best') start--;
     while (start < scanned.length && !isBad(scanned[start]!.look)) start++;
     // Without an earlier backup in view the beginning is not known.
-    const since = start > 0 && scanned[start] ? ` since ${when(scanned[start]!)}` : '';
+    const since = start > 0 && scanned[start] ? ` ${w.deletion ? 'on' : 'since'} ${when(scanned[start]!)}` : '';
     const infected = w.verdict === 'infected';
-    const what = infected ? (short === name ? `Malware in ${name}` : 'Malware') : `${short} looks encrypted`;
+    const what = infected
+      ? short === name
+        ? `Malware in ${name}`
+        : 'Malware'
+      : w.deletion
+        ? `${short} lost many files`
+        : `${short} looks encrypted`;
     return { tone: 'bad', title: `${what}${since}`, text: back };
   }
   if (w.verdict === 'unknown') {
@@ -51,7 +57,7 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
   if (lastBad >= 0 && scanned[lastBad + 1]) {
     let from = lastBad;
     while (from > 0 && isBad(scanned[from - 1]!.look)) from--;
-    const what = scanned[lastBad]!.look === 'infected' ? 'Malware was' : 'Signs of encryption were';
+    const what = scanned[lastBad]!.look === 'infected' ? 'Malware was' : 'Suspicious changes were';
     const when =
       from === lastBad
         ? `in the backup of ${formatDay(scanned[from]!.taken_at)}`
@@ -157,6 +163,7 @@ export function Stage({
             at={at}
             chosen={found >= 0}
             valueText={`${when(step)}, ${caption[step.look]}`}
+            deletion={w.deletion}
             onSelect={select}
           />
           <dl>
@@ -178,8 +185,16 @@ export function Stage({
           {step.gone && <p className="text-warning">This backup is no longer in the repository and cannot be restored.</p>}
         </div>
       )}
-      {(w.overdue || w.unscanned || w.pending > 0) && (
+      {(w.overdue || w.unscanned || w.pending > 0 || w.last_clean_until) && (
         <ul className="stage-notes">
+          {w.last_clean_until && (
+            <li className="text-warning">
+              <strong>
+                The last clean backup will probably be deleted <RelativeTime value={w.last_clean_until} />.
+              </strong>{' '}
+              Stop the clean-up of old backups in your backup program.
+            </li>
+          )}
           {w.overdue && (
             <li className="text-warning">
               No new backup since <RelativeTime value={w.newest_at} />. One should have arrived by now.
