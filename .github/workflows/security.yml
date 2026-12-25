@@ -1,0 +1,67 @@
+name: Security
+
+# Vulnerabilities become known without a commit, so the default branch is
+# checked every week as well.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Dockerfile
+      - go.mod
+      - go.sum
+      - .github/workflows/security.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 # 0.77.0
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: make web
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - run: npm audit --audit-level=high
+        working-directory: web
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --pull -t snaphound:scan .
+      - name: Save the image for the scanner
+        run: docker save -o "$RUNNER_TEMP/image.tar" snaphound:scan
+      - name: Debian packages and Snaphound
+        run: >
+          docker run --rm -v "$RUNNER_TEMP:/work" -v trivy:/root/.cache "${TRIVY}" image
+          --input /work/image.tar --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL
+          --skip-files usr/local/bin/restic,usr/local/bin/kopia --exit-code 1
+      # Both come as finished programs. What they were built with can only be
+      # fixed by their next release, so this lists it without failing.
+      - name: restic and Kopia
+        if: ${{ !cancelled() }}
+        run: >
+          docker run --rm -v "$RUNNER_TEMP:/work" -v trivy:/root/.cache "${TRIVY}" image
+          --input /work/image.tar --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL
+          --pkg-types library
