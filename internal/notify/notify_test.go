@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"io"
 	"mime"
+	"mime/quotedprintable"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"strings"
 	"testing"
 	"time"
@@ -236,5 +238,34 @@ func TestUnresolvableNameIsExplained(t *testing.T) {
 	err := Send(context.Background(), "gotify", cfg, pushEvent)
 	if err == nil || !strings.Contains(err.Error(), "gotify.invalid cannot be resolved") {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestMailSurvivesTheWay(t *testing.T) {
+	from := &mail.Address{Name: "Snaphound", Address: "hound@example.org"}
+	ev := Event{Title: "Größe", Message: "Ordner Größe\n.\n" + strings.Repeat("x", 2000), Time: time.Now()}
+	raw := mailMessage(from, []string{"<you@example.org>"}, ev)
+	for _, line := range strings.Split(string(raw), "\r\n") {
+		if len(line) > 200 || strings.ContainsAny(line, "\r\n") || strings.ContainsFunc(line, func(r rune) bool { return r > 126 }) {
+			t.Errorf("a mail server may refuse or change this line: %.80q", line)
+		}
+	}
+	msg, err := mail.ReadMessage(strings.NewReader(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enc := msg.Header.Get("Content-Transfer-Encoding"); enc != "quoted-printable" {
+		t.Errorf("encoding is %q", enc)
+	}
+	text, err := io.ReadAll(quotedprintable.NewReader(msg.Body))
+	if err != nil || strings.ReplaceAll(string(text), "\r\n", "\n") != ev.Message+"\n" {
+		t.Errorf("the text changed: %.80q, %v", text, err)
+	}
+	id := msg.Header.Get("Message-ID")
+	if !strings.HasPrefix(id, "<") || !strings.HasSuffix(id, "@example.org>") {
+		t.Errorf("message ID is %q", id)
+	}
+	if again, _ := mail.ReadMessage(strings.NewReader(string(mailMessage(from, nil, ev)))); again.Header.Get("Message-ID") == id {
+		t.Error("two messages share an ID")
 	}
 }

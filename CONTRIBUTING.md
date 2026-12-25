@@ -4,6 +4,7 @@
 make            # web interface and binary
 make test       # unit tests, vet, formatting
 make image e2e  # container image and end-to-end tests, needs Docker
+make image e2e BROWSER=1  # also opens every page in Chrome, after `make web`
 ```
 
 For the web interface run `npm run dev` in `web/`; it proxies the API to a service on port 8484.

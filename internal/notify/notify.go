@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/mail"
@@ -412,19 +414,31 @@ func sendSMTP(ctx context.Context, cfg map[string]string, ev Event) error {
 	if err != nil {
 		return err
 	}
-	msg := "From: " + from.String() + "\r\n" +
-		"To: " + strings.Join(rcpt, ", ") + "\r\n" +
-		"Subject: " + mimeHeader(ev.Title) + "\r\n" +
-		"Date: " + ev.Time.Format(time.RFC1123Z) + "\r\n" +
-		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
-		strings.ReplaceAll(body(ev), "\n", "\r\n") + "\r\n"
-	if _, err := io.WriteString(w, msg); err != nil {
+	if _, err := w.Write(mailMessage(from, rcpt, ev)); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
 	return c.Quit()
+}
+
+// mailMessage encodes the text, because it holds names from backups: a line may
+// be longer than mail servers accept, or contain bytes beyond ASCII.
+func mailMessage(from *mail.Address, rcpt []string, ev Event) []byte {
+	var b bytes.Buffer
+	b.WriteString("From: " + from.String() + "\r\n" +
+		"To: " + strings.Join(rcpt, ", ") + "\r\n" +
+		"Subject: " + mimeHeader(ev.Title) + "\r\n" +
+		"Date: " + ev.Time.Format(time.RFC1123Z) + "\r\n" +
+		"Message-ID: <" + rand.Text() + from.Address[strings.LastIndexByte(from.Address, '@'):] + ">\r\n" +
+		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+		"Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+	w := quotedprintable.NewWriter(&b)
+	// Writing to a buffer cannot fail.
+	_, _ = io.WriteString(w, body(ev)+"\n")
+	_ = w.Close()
+	return b.Bytes()
 }
 
 // mimeHeader makes a title safe for a header. Titles contain names taken from

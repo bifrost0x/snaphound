@@ -1,14 +1,39 @@
 name: Release
 
+# A tag tests everything and drafts the release. The image appears only once
+# somebody publishes that draft.
 on:
   push:
     tags: ["v*.*.*"]
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
 jobs:
+  e2e:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: make image e2e BROWSER=1
+
   binaries:
+    needs: e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -24,6 +49,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - run: make web test
       - name: Build
         run: |
@@ -41,7 +67,7 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" dist/*
 
   image:
-    needs: binaries
+    if: github.event_name == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

@@ -5,6 +5,8 @@
 #   IMAGE=snaphound:local test/e2e/run.sh
 #
 # With REMOTE=1 the repositories are also read over SSH, SFTP, HTTPS and S3.
+# With BROWSER=1 every page is opened in Chrome; this needs Node and "npm ci" in
+# web/. CHROME names the program if it is not /usr/bin/google-chrome.
 # With PBS=1 the run also starts a real Proxmox Backup Server in a second
 # container and tests against it. With BINARY set, that file is mounted over
 # the image's snaphound binary, which allows testing a fresh build on top of
@@ -74,6 +76,10 @@ start() {
 status=0
 start
 SNAPHOUND_E2E_URL="http://127.0.0.1:$port" go test -tags e2e -count=1 -timeout 30m -run TestEndToEnd ./test/e2e/ "$@" || status=$?
+
+if [ -n "${BROWSER:-}" ] && [ "$status" -eq 0 ]; then
+  SNAPHOUND_E2E_URL="http://127.0.0.1:$port" node web/test/browser.mjs || status=$?
+fi
 
 if [ -n "${REMOTE:-}" ] && [ "$status" -eq 0 ]; then
   docker build -q --build-arg "BASE=$image" -t snaphound-remote:e2e "$(hostpath "$PWD/test/e2e/remote")" >/dev/null

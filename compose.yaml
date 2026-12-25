@@ -41,6 +41,11 @@ services:
     image: clamav/clamav:1.4
     profiles: [clamav]
     restart: unless-stopped
+    # It starts as root, prepares its directories and becomes the user clamav.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
     volumes:
       - clamav:/var/lib/clamav
     # Reachable from the snaphound container only; no port is published.

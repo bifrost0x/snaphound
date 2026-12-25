@@ -7,7 +7,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 all: web build
 
 web:
-	cd web && npm ci --no-audit --no-fund && npm run build
+	cd web && npm ci --no-audit --no-fund && npm test && npm run build
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o snaphound ./cmd/snaphound
