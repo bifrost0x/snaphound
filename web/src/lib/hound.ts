@@ -1,5 +1,5 @@
-import type { Night, Verdict, Workload } from '../api/types';
-import { formatDate } from './format';
+import type { Night, Snapshot, Verdict, Workload } from '../api/types';
+import { formatDate } from './format.ts';
 
 /** How a backup is drawn. The one to go back to stands out from the clean ones. */
 export type Look = 'clean' | 'best' | 'suspicious' | 'infected' | 'unread' | 'waiting';
@@ -49,6 +49,21 @@ export function trailOf(w: Workload, nights: Night[]): Step[] {
 export function looksOf(verdicts: Verdict[]): Look[] {
   const best = verdicts.lastIndexOf('clean');
   return verdicts.map((v, i) => (i === best ? 'best' : v === 'unknown' ? 'unread' : v));
+}
+
+/** An alarm raises the score of its own backup at least to this. */
+const ALARM = 50;
+
+/**
+ * Where the trouble of a suspicious backup without an alarm of its own began:
+ * null if that is not in the list, undefined if the backup carries none over.
+ * The list starts with the newest.
+ */
+export function carriedFrom(list: Snapshot[], i: number): Snapshot | null | undefined {
+  const own = (sn: Snapshot) => sn.verdict === 'suspicious' && sn.score >= ALARM;
+  const sn = list[i];
+  if (!sn || sn.verdict !== 'suspicious' || own(sn)) return undefined;
+  return list.slice(i + 1).find(own) ?? null;
 }
 
 export const isBad = (look: Look | undefined) => look === 'suspicious' || look === 'infected';

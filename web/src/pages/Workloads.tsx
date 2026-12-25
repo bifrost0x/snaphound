@@ -25,12 +25,12 @@ import {
   ImageScopeNote,
   WorkloadBadge,
 } from '../components/ui';
-import { formatDuration, formatNumber, formatShare, plural } from '../lib/format';
+import { formatDayShort, formatDuration, formatNumber, formatShare, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { LastClean } from './Overview';
 import { visible } from '../components/text';
-import { timezone } from '../lib/hound';
+import { carriedFrom, timezone } from '../lib/hound';
 
 /** The state of all machines together, as the home page shows it. */
 function toneOf(list: Workload[] | null | undefined): Tone {
@@ -141,10 +141,12 @@ const PAGE = 100;
 
 function SnapshotRow({
   snapshot: sn,
+  carried,
   isAdmin,
   onRetry,
 }: {
   snapshot: Snapshot;
+  carried: Snapshot | null | undefined;
   isAdmin: boolean;
   onRetry: (sn: Snapshot) => Promise<void>;
 }) {
@@ -170,6 +172,9 @@ function SnapshotRow({
       </td>
       <td data-label="Verdict">
         <SnapshotBadge state={sn.state} verdict={sn.verdict} />
+        {carried !== undefined && (
+          <span className="sub">carried over from {carried ? formatDayShort(carried.taken_at) : 'an earlier one'}</span>
+        )}
       </td>
       {scanned ? (
         <>
@@ -305,8 +310,8 @@ export function WorkloadPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {list.map((sn) => (
-                            <SnapshotRow key={sn.id} snapshot={sn} isAdmin={isAdmin} onRetry={retry} />
+                          {list.map((sn, i) => (
+                            <SnapshotRow key={sn.id} snapshot={sn} carried={carriedFrom(list, i)} isAdmin={isAdmin} onRetry={retry} />
                           ))}
                         </tbody>
                       </table>

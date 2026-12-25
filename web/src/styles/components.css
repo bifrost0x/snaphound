@@ -116,7 +116,7 @@
 }
 
 .link-btn {
-  padding: 0;
+  padding-inline: 0;
   border: 0;
   background: none;
   color: var(--text);
