@@ -39,12 +39,12 @@ RUN set -eu; mkdir -p /out/licenses/restic /out/licenses/kopia; \
       arm64) rsum=$RESTIC_SHA256_ARM64; ksum=$KOPIA_SHA256_ARM64; karch=arm64 ;; \
       *) echo "unsupported architecture $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL -o restic.bz2 "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${TARGETARCH}.bz2"; \
+    curl -fsSL --retry 4 --retry-connrefused --max-time 300 -o restic.bz2 "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${TARGETARCH}.bz2"; \
     echo "$rsum  restic.bz2" | sha256sum -c -; \
     bunzip2 -c restic.bz2 > /out/restic; \
-    curl -fsSL -o /out/licenses/restic/LICENSE "https://raw.githubusercontent.com/restic/restic/v${RESTIC_VERSION}/LICENSE"; \
+    curl -fsSL --retry 4 --retry-connrefused --max-time 300 -o /out/licenses/restic/LICENSE "https://raw.githubusercontent.com/restic/restic/v${RESTIC_VERSION}/LICENSE"; \
     echo "$RESTIC_LICENSE_SHA256  /out/licenses/restic/LICENSE" | sha256sum -c -; \
-    curl -fsSL -o kopia.tgz "https://github.com/kopia/kopia/releases/download/v${KOPIA_VERSION}/kopia-${KOPIA_VERSION}-linux-${karch}.tar.gz"; \
+    curl -fsSL --retry 4 --retry-connrefused --max-time 300 -o kopia.tgz "https://github.com/kopia/kopia/releases/download/v${KOPIA_VERSION}/kopia-${KOPIA_VERSION}-linux-${karch}.tar.gz"; \
     echo "$ksum  kopia.tgz" | sha256sum -c -; \
     tar -xzf kopia.tgz --strip-components=1 -C /out "kopia-${KOPIA_VERSION}-linux-${karch}/kopia"; \
     tar -xzf kopia.tgz --strip-components=1 -C /out/licenses/kopia "kopia-${KOPIA_VERSION}-linux-${karch}/LICENSE"; \

@@ -23,8 +23,6 @@ function Check({ state, title, children }: { state: State; title: string; childr
   );
 }
 
-export const finished = (d: Drill | null) => !!d && !d.error && (d.result.cases?.length ?? 0) > 0;
-
 export function RecordLine({ record: r }: { record: Record90 }) {
   if (r.checked === 0) return null;
   const real = r.alarms - r.false_alarms;

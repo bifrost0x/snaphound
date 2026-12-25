@@ -126,14 +126,21 @@ export function HuntForm() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const first = lines(paths)[0] ?? lines(hashes)[0]?.slice(0, 16);
+  const first = what === 'paths' ? lines(paths)[0] : what === 'hashes' ? lines(hashes)[0]?.slice(0, 16) : undefined;
   const defaultName = first ? first.slice(0, 80) : 'YARA rule';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const spec = { hashes: lines(hashes), paths: lines(paths), yara: yara.trim() ? yara : '', workload_ids: scope, raise_findings: raise };
+    // Only what is on screen. Text left in another field stays there for switching back.
+    const spec = {
+      hashes: what === 'hashes' ? lines(hashes) : [],
+      paths: what === 'paths' ? lines(paths) : [],
+      yara: what === 'yara' && yara.trim() ? yara : '',
+      workload_ids: scope,
+      raise_findings: raise,
+    };
     if (spec.hashes.length === 0 && spec.paths.length === 0 && !spec.yara) {
-      setError('Enter a name, a hash or a YARA rule.');
+      setError({ paths: 'Enter a name.', hashes: 'Enter a hash.', yara: 'Enter a YARA rule.' }[what]);
       return;
     }
     setBusy(true);
@@ -156,17 +163,14 @@ export function HuntForm() {
           <div className="segmented">
             {(
               [
-                ['paths', 'A name or folder', paths],
-                ['hashes', 'Hashes', hashes],
-                ['yara', 'A YARA rule', yara],
+                ['paths', 'A name or folder'],
+                ['hashes', 'Hashes'],
+                ['yara', 'A YARA rule'],
               ] as const
-            ).map(([id, label, value]) => (
+            ).map(([id, label]) => (
               <label key={id}>
                 <input type="radio" name="what" checked={what === id} onChange={() => setWhat(id)} />
-                <span>
-                  {label}
-                  {value.trim() && what !== id && ' (filled in)'}
-                </span>
+                <span>{label}</span>
               </label>
             ))}
           </div>

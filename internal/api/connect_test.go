@@ -43,6 +43,41 @@ func TestDiscoveryTellsWhatIsConnected(t *testing.T) {
 	}
 }
 
+// Two servers may both have a datastore called main. The name alone must not
+// hide the way to connect the second one.
+func TestDiscoveryDoesNotTakeADatastoreForConnectedByName(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	for _, dir := range []string{"main/.chunks", "other/.chunks"} {
+		if err := os.MkdirAll(filepath.Join(e.root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := map[string]any{"name": "pbs", "kind": "pbs", "enabled": false, "interval_sec": 3600,
+		"values": map[string]string{"server": "pbs.example.com", "datastore": "main", "token_id": "u@pbs!t", "token_secret": "synthetic"}}
+	if code := e.do("POST", "/api/v1/sources", in, nil); code != 201 {
+		t.Fatalf("create source: %d", code)
+	}
+	var got struct {
+		Found []struct {
+			Name      string
+			Connected bool
+			SameName  bool `json:"same_name"`
+		}
+	}
+	if code := e.do("GET", "/api/v1/sources/discover", nil, &got); code != 200 {
+		t.Fatalf("discover: %d", code)
+	}
+	if len(got.Found) != 2 {
+		t.Fatalf("found: %+v", got.Found)
+	}
+	for _, f := range got.Found {
+		if f.Connected || f.SameName != (f.Name == "main") {
+			t.Errorf("%+v", f)
+		}
+	}
+}
+
 func TestConnectingIsForAdministrators(t *testing.T) {
 	e := newEnv(t)
 	e.setup()

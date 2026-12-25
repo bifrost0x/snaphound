@@ -1,14 +1,28 @@
-import type { Overview, RuleInput, RuleItem } from '../api/types';
+import type { Drill, Overview, RuleInput, RuleItem } from '../api/types';
 
-/** What watches the backups, and what to say while it does not. */
-export function guards(o: Overview): { name: string; on: boolean; off: string }[] {
+export type GuardState = 'on' | 'off' | 'warn';
+
+export const finished = (d: Drill | null) => !!d && !d.error && (d.result.cases?.length ?? 0) > 0;
+
+/** Machines whose practice attack went unnoticed. */
+export const blindSpots = (o: Overview) => o.workloads.filter((w) => finished(w.drill) && !w.drill?.result.smallest);
+
+/** What watches the backups, and what to say while it does not. Home and Protection both count from here. */
+export function guards(o: Overview, rules: RuleItem[]): { name: string; state: GuardState; text: string }[] {
   const { alerts, engines, summary } = o;
+  const guard = (name: string, state: GuardState, problem: string) => ({
+    name,
+    state,
+    text: { on: 'On', off: 'Off', warn: problem }[state],
+  });
+  const stale = rules.some((r) => r.feed && r.enabled && r.feed_error);
+  const late = o.workloads.some((w) => w.overdue);
   return [
-    { name: 'Ransomware', on: true, off: '' },
-    { name: 'Known malware', on: engines.yara_available && engines.yara_rules > 0, off: 'Off' },
-    { name: 'Virus scanner', on: engines.clamav_available, off: engines.clamav_address ? 'No answer' : 'Off' },
-    { name: 'Missing backups', on: summary.source_errors === 0, off: 'No answer' },
-    { name: 'Messages to you', on: alerts.channels > 0 && alerts.failing === 0, off: alerts.channels > 0 ? 'Refused' : 'Off' },
+    guard('Ransomware', blindSpots(o).length > 0 ? 'warn' : 'on', 'Missed a test'),
+    guard('Known malware', !engines.yara_available || engines.yara_rules === 0 ? 'off' : stale ? 'warn' : 'on', 'Not updated'),
+    guard('Virus scanner', engines.clamav_available ? 'on' : engines.clamav_address ? 'warn' : 'off', 'No answer'),
+    guard('Missing backups', summary.source_errors > 0 || late ? 'warn' : 'on', summary.source_errors > 0 ? 'No answer' : 'Overdue'),
+    guard('Messages to you', alerts.channels === 0 ? 'off' : alerts.failing > 0 ? 'warn' : 'on', 'Refused'),
   ];
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -94,6 +95,24 @@ func TestDiscover(t *testing.T) {
 	cancel()
 	if _, partial := Discover(ctx, []string{root}); !partial {
 		t.Error("a cancelled search claims to be complete")
+	}
+}
+
+func TestDiscoverTellsOfLongDirectories(t *testing.T) {
+	root := t.TempDir()
+	for i := range discoverEntries {
+		if err := os.WriteFile(filepath.Join(root, strconv.Itoa(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, partial := Discover(context.Background(), []string{root}); partial {
+		t.Error("a directory that was read to its end counts as cut off")
+	}
+	if err := os.WriteFile(filepath.Join(root, "one more"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, partial := Discover(context.Background(), []string{root}); !partial {
+		t.Error("entries were left out without a word")
 	}
 }
 

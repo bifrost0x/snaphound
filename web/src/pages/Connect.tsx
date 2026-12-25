@@ -52,6 +52,7 @@ function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: str
         <span className="muted">
           {f.snapshots ? plural(f.snapshots, 'snapshot') : name} in <PathText>{f.path}</PathText>
         </span>
+        {f.same_name && <span className="muted">A datastore with this name is connected already. It may be this one.</span>}
       </div>
       {f.connected ? (
         <span className="found-done">
@@ -62,7 +63,7 @@ function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: str
           Connect
         </Button>
       ) : (
-        <ButtonLink to={`/sources/new?kind=${f.kind}`} state={{ preset: f.values }} variant="primary">
+        <ButtonLink to={`/sources/new?kind=${f.kind}`} state={{ preset: f.values }} variant={f.same_name ? 'default' : 'primary'}>
           {f.kind === 'pbs' ? 'Connect' : 'Enter password'}
         </ButtonLink>
       )}
@@ -73,7 +74,9 @@ function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: str
 function Picker({ kinds }: { kinds: SourceKind[] }) {
   const discovery = useApi<Discovery>('/sources/discover');
   const known = choices.filter((c) => kinds.some((k) => k.id === c.id));
-  const found = [...(discovery.data?.found ?? [])].sort((a, b) => Number(a.connected) - Number(b.connected));
+  const found = [...(discovery.data?.found ?? [])].sort(
+    (a, b) => Number(a.connected || !!a.same_name) - Number(b.connected || !!b.same_name),
+  );
   const roots = (discovery.data?.roots ?? []).join(', ');
   return (
     <div className="connect">

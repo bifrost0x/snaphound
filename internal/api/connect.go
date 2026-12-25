@@ -17,6 +17,9 @@ type foundSource struct {
 	source.Found
 	// Connected means that a source reads this place already.
 	Connected bool `json:"connected"`
+	// SameName means that a source reads a datastore of this name. Whether it
+	// is this one cannot be told: servers may use the same names.
+	SameName bool `json:"same_name,omitempty"`
 }
 
 func (s *Server) discoverSources(w http.ResponseWriter, r *http.Request, _ *principal) error {
@@ -24,7 +27,7 @@ func (s *Server) discoverSources(w http.ResponseWriter, r *http.Request, _ *prin
 	if err != nil {
 		return err
 	}
-	used := map[string]bool{}
+	used, stores := map[string]bool{}, map[string]bool{}
 	for _, src := range existing {
 		for _, key := range []string{"path", "repository"} {
 			if p := src.Config[key]; p != "" {
@@ -32,13 +35,13 @@ func (s *Server) discoverSources(w http.ResponseWriter, r *http.Request, _ *prin
 			}
 		}
 		if src.Kind == "pbs" {
-			used["pbs "+src.Config["datastore"]] = true
+			stores[src.Config["datastore"]] = true
 		}
 	}
 	found, partial := s.Svc.Discover(r.Context())
 	out := make([]foundSource, len(found))
 	for i, f := range found {
-		out[i] = foundSource{f, used[f.Path] || (f.Kind == "pbs" && used["pbs "+f.Values["datastore"]])}
+		out[i] = foundSource{f, used[f.Path], f.Kind == "pbs" && stores[f.Values["datastore"]]}
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"found": out, "partial": partial, "roots": s.Svc.Roots()})
 	return nil
