@@ -79,11 +79,36 @@ the engines worked.
 The memory is that of the whole container without the file cache, but with the files that wait for the engines in
 memory. With 30 random files of 62 MB each it was 519 MB. ClamAV ran in a container of its own and needed another 1.1 GB.
 
-Without ClamAV that is about 120 MB/s, as much as a gigabit network carries. For 2 to 3 TB in use the first scan would
-take 5 to 7 hours at that rate, with ClamAV 10 to 15. This is extrapolated, not measured; hard disks, many small files
-or a small server make it longer. Files above 64 MB are not passed to the engines and go
-faster. Every older snapshot that is included adds the time for what changed in it. By default one machine is scanned
-after the other. Memory was measured with 96,000 files; how it grows with millions is not known.
+### Reading faster
+
+Reading was still the slowest part, but not because of the server: a single connection delivered 400 to 500 MB/s and
+the scan used 120. Three things were changed.
+
+- Chunks that follow each other are fetched ahead of time, four at once.
+- File contents no longer pass through the confined process that parses the disk. It only says where they are.
+- The search for passwords, keys and account numbers applies its expressions only where a match can begin.
+
+The first machine was gone by then, so both versions were measured on a new one of the same kind: 16.4 GB in 100,000
+files, 12 GB of it pictures, under the same limits.
+
+| | First scan | Next day | Day after | Peak memory |
+| --- | --- | --- | --- | --- |
+| No rules, before | 3:15 min | 19 s | 19 s | 587 MB |
+| No rules, after | 0:48 min | 8 s | 7 s | 376 MB |
+| YARA Forge, before | 3:25 min | 19 s | 20 s | 711 MB |
+| YARA Forge, after | 1:07 min | 8 s | 8 s | 690 MB |
+| YARA Forge and ClamAV, after | 3:30 min | 9 s | 8 s | 682 MB |
+
+Both versions stored the same digest, entropy, type and flags for all 152,131 indexed files. With one chunk at a time
+the first scan took 1:14 min, with eight 0:48 min, as with four. The server used 37 seconds of processor time instead
+of 27.
+
+That is about 340 MB/s without rules, 245 MB/s with YARA and 80 MB/s with ClamAV. For 2 to 3 TB in use the first scan
+would take about 2 to 3½ hours with YARA and 7 to 11 hours with ClamAV as well. This is extrapolated, not measured.
+It holds for a server on the same machine with fast disks. A gigabit network carries no more than about 120 MB/s, and
+hard disks, many small files or a small processor make it longer too. Files above 64 MB are not passed to the engines
+and go faster. Every older snapshot that is included adds the time for what changed in it. By default one machine is
+scanned after the other. Memory was measured with 100,000 files; how it grows with millions is not known.
 
 ## What this does not show
 

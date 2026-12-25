@@ -22,7 +22,8 @@ import (
 //	parent → child  data                         or fail
 //	child  → parent volume  name, problem
 //	child  → parent file    one File
-//	child  → parent begin   index into Want, then content…, then end or skip
+//	child  → parent begin   index into Want, then content or stored…, then end or skip
+//	child  → parent stored  disk, offset, length: the content is there as it is
 //	child  → parent done | fail  error text
 const (
 	msgRequest = 'q'
@@ -33,6 +34,7 @@ const (
 	msgFile    = 'f'
 	msgBegin   = 'b'
 	msgContent = 'c'
+	msgStored  = 'p'
 	msgEnd     = 'e'
 	msgSkip    = 's'
 	msgDone    = 'z'
@@ -144,7 +146,7 @@ func (r *Reader) run(ctx context.Context, want []Wanted, h Handler) error {
 		if err := w.Flush(); err != nil {
 			return err
 		}
-		p := &parent{r: r, w: w, br: br, h: h, want: len(want)}
+		p := &parent{r: r, w: w, br: br, h: h, want: want}
 		err := p.serve()
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return errors.New("the process reading the disk ended early")
@@ -158,7 +160,7 @@ type parent struct {
 	w    *bufio.Writer
 	br   *bufio.Reader
 	h    Handler
-	want int
+	want []Wanted
 	vol  string
 	buf  []byte
 }
@@ -170,11 +172,11 @@ func (p *parent) next() (message, error) {
 		if err != nil || m.typ != msgRead {
 			return m, err
 		}
-		if len(m.body) != 20 {
-			return m, errors.New("invalid message")
+		disk, off, n, err := p.place(m.body)
+		if err != nil {
+			return m, err
 		}
-		disk, off, n := int(le.Uint32(m.body)), int64(le.Uint64(m.body[4:])), int64(le.Uint64(m.body[12:]))
-		if disk >= len(p.r.Images) || off < 0 || n <= 0 || n > maxRead || off > p.r.Images[disk].Size-n {
+		if n > maxRead {
 			return m, errors.New("invalid message")
 		}
 		if int64(cap(p.buf)) < n {
@@ -192,6 +194,17 @@ func (p *parent) next() (message, error) {
 			return m, err
 		}
 	}
+}
+
+// place reads a range of an image from a message and checks it.
+func (p *parent) place(b []byte) (disk int, off, n int64, err error) {
+	if len(b) == 20 {
+		disk, off, n = int(le.Uint32(b)), int64(le.Uint64(b[4:])), int64(le.Uint64(b[12:]))
+		if disk < len(p.r.Images) && off >= 0 && n > 0 && off <= p.r.Images[disk].Size-n {
+			return disk, off, n, nil
+		}
+	}
+	return 0, 0, 0, errors.New("invalid message")
 }
 
 func (p *parent) serve() error {
@@ -217,12 +230,13 @@ func (p *parent) serve() error {
 				err = p.h.File(p.vol, f)
 			}
 		case msgBegin:
-			if len(m.body) != 4 || int(le.Uint32(m.body)) >= p.want {
+			if len(m.body) != 4 || int(le.Uint32(m.body)) >= len(p.want) {
 				return errors.New("invalid message")
 			}
-			c := &content{p: p}
-			if err = p.h.Content(int(le.Uint32(m.body)), c); err == nil {
-				_, err = io.Copy(io.Discard, c)
+			i := int(le.Uint32(m.body))
+			c := &content{p: p, left: p.want[i].Size}
+			if err = p.h.Content(i, c); err == nil {
+				err = c.skip()
 			}
 			if errors.Is(err, errUnread) {
 				err = nil
@@ -247,35 +261,82 @@ func clean(s string) string {
 
 var errUnread = errors.New("the file cannot be read")
 
-// content is one file on its way from the child.
+// content is one file on its way from the child. Most of it stays where it is:
+// the child only says in which part of an image it is stored, and it is read
+// from there directly.
 type content struct {
 	p    *parent
+	left int64 // how much more of the file the child may announce
 	rest []byte
 	err  error
+
+	disk   int
+	off, n int64 // the stored part that is being read
+}
+
+// advance takes the next message about the file.
+func (c *content) advance() {
+	m, err := c.p.next()
+	switch {
+	case err != nil:
+		c.err = err
+		return
+	case m.typ == msgContent:
+		c.rest = m.body
+		c.left -= int64(len(m.body))
+	case m.typ == msgStored:
+		if c.disk, c.off, c.n, c.err = c.p.place(m.body); c.err != nil {
+			return
+		}
+		c.left -= c.n
+	case m.typ == msgEnd:
+		c.err = io.EOF
+	case m.typ == msgSkip:
+		c.err = errUnread
+	default:
+		c.err = errors.New("invalid message")
+	}
+	if c.left < 0 {
+		c.err = errors.New("invalid message")
+	}
 }
 
 func (c *content) Read(b []byte) (int, error) {
-	for len(c.rest) == 0 {
-		if c.err != nil {
+	for len(c.rest) == 0 && c.n == 0 && c.err == nil {
+		c.advance()
+	}
+	switch {
+	case c.err != nil:
+		return 0, c.err
+	case c.n > 0:
+		img := c.p.r.Images[c.disk]
+		n, err := img.R.ReadAt(b[:min(int64(len(b)), c.n)], c.off)
+		c.off, c.n = c.off+int64(n), c.n-int64(n)
+		if n == 0 && len(b) > 0 {
+			// As in next, this ends the scan.
+			if err == nil || errors.Is(err, io.EOF) {
+				err = io.ErrNoProgress
+			}
+			c.err = fmt.Errorf("read %s: %w", img.Name, err)
 			return 0, c.err
 		}
-		m, err := c.p.next()
-		switch {
-		case err != nil:
-			c.err = err
-		case m.typ == msgContent:
-			c.rest = m.body
-		case m.typ == msgEnd:
-			c.err = io.EOF
-		case m.typ == msgSkip:
-			c.err = errUnread
-		default:
-			c.err = errors.New("invalid message")
-		}
+		return n, nil
 	}
 	n := copy(b, c.rest)
 	c.rest = c.rest[n:]
 	return n, nil
+}
+
+// skip passes over what nobody read.
+func (c *content) skip() error {
+	for c.err == nil {
+		c.rest, c.n = nil, 0
+		c.advance()
+	}
+	if errors.Is(c.err, io.EOF) {
+		return nil
+	}
+	return c.err
 }
 
 // remote reads an image through the parent and keeps recently used pages,
@@ -298,12 +359,14 @@ const (
 	maxPages = 1024
 )
 
+// rangeOf is how a message names a part of an image.
+func rangeOf(disk int, off, n int64) []byte {
+	b := le.AppendUint32(make([]byte, 0, 20), uint32(disk))
+	return le.AppendUint64(le.AppendUint64(b, uint64(off)), uint64(n))
+}
+
 func (r *remote) fetch(off, n int64) ([]byte, error) {
-	var b [20]byte
-	le.PutUint32(b[:], uint32(r.disk))
-	le.PutUint64(b[4:], uint64(off))
-	le.PutUint64(b[12:], uint64(n))
-	if err := send(r.c.w, msgRead, b[:]); err != nil {
+	if err := send(r.c.w, msgRead, rangeOf(r.disk, off, n)); err != nil {
 		return nil, r.c.lost(err)
 	}
 	if err := r.c.w.Flush(); err != nil {
@@ -502,29 +565,49 @@ func (c *child) contents(vols []Volume, want []Wanted) error {
 		if err := send(c.w, msgBegin, no[:]); err != nil {
 			return c.lost(err)
 		}
-		end := byte(msgEnd)
-		r = io.LimitReader(r, w.Size)
-		for {
-			n, err := r.Read(buf)
-			if c.gone != nil {
-				return c.gone
-			}
-			if n > 0 {
-				if err := send(c.w, msgContent, buf[:n]); err != nil {
-					return c.lost(err)
-				}
-			}
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				end = msgSkip
-				break
-			}
+		end, err := c.content(r, w.Size, buf)
+		if err != nil {
+			return err
 		}
 		if err := send(c.w, end, nil); err != nil {
 			return c.lost(err)
 		}
 	}
 	return nil
+}
+
+// content sends up to size bytes of a file and returns how it ended. An error
+// means that the parent is gone.
+func (c *child) content(r io.Reader, size int64, buf []byte) (end byte, err error) {
+	runs, _ := r.(*runReader)
+	for size > 0 {
+		if runs != nil && runs.pos < runs.size {
+			at, n := runs.next(size)
+			if img, off, n, ok := locate(runs.v, at, n); ok {
+				if err := send(c.w, msgStored, rangeOf(img.disk, off, n)); err != nil {
+					return 0, c.lost(err)
+				}
+				runs.pos += n
+				size -= n
+				continue
+			}
+		}
+		n, err := r.Read(buf[:min(int64(len(buf)), size)])
+		if c.gone != nil {
+			return 0, c.gone
+		}
+		size -= int64(n)
+		if n > 0 {
+			if err := send(c.w, msgContent, buf[:n]); err != nil {
+				return 0, c.lost(err)
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return msgSkip, nil //nolint:nilerr // the file is unreadable, the parent is still there
+		}
+	}
+	return msgEnd, nil
 }

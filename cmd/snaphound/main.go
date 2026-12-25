@@ -90,6 +90,7 @@ type config struct {
 	TLSCert      string
 	TLSKey       string
 	Workers      int
+	Readers      int
 	ScanTimeout  time.Duration
 	MaxFileSize  int64
 	EngineMax    int64
@@ -193,6 +194,9 @@ func loadConfig() (config, error) {
 	if c.Workers, err = strconv.Atoi(env("SCAN_WORKERS", "1")); err != nil || c.Workers < 1 || c.Workers > 16 {
 		return c, errors.New("SNAPHOUND_SCAN_WORKERS must be between 1 and 16")
 	}
+	if c.Readers, err = strconv.Atoi(env("PBS_READERS", "4")); err != nil || c.Readers < 1 || c.Readers > 8 {
+		return c, errors.New("SNAPHOUND_PBS_READERS must be between 1 and 8")
+	}
 	if c.ScanTimeout, err = time.ParseDuration(env("SCAN_TIMEOUT", "12h")); err != nil || c.ScanTimeout < time.Minute {
 		return c, errors.New("SNAPHOUND_SCAN_TIMEOUT must be a duration such as 12h")
 	}
@@ -267,7 +271,7 @@ func serve() error {
 	svc, err := service.New(st, box, service.Config{
 		DataDir: c.DataDir, RunDir: c.RunDir, AllowedRoots: c.AllowedRoots,
 		DiskReader:  execx.Cmd{Name: self, Args: []string{disk.ChildArg}},
-		ScanWorkers: c.Workers, ScanTimeout: c.ScanTimeout, PublicURL: c.PublicURL,
+		ScanWorkers: c.Workers, Readers: c.Readers, ScanTimeout: c.ScanTimeout, PublicURL: c.PublicURL,
 		Scan: scan.Options{MaxFileSize: c.MaxFileSize, EngineMaxSize: c.EngineMax, Sensitive: c.Sensitive},
 	}, log)
 	if err != nil {

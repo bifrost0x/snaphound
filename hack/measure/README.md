@@ -11,7 +11,7 @@ the UPX program as `/lab/src/upx`.
 | Document sets | `python:3.13` with Pillow and gnupg | `documents.py <zip> <target> <seed>` |
 | Attacks | the same, with cryptography | `attacks.py <document set> <target> <seed>` |
 | Windows programs | the same | `windows.py <target> 8` |
-| Machine for the duration | the image of `test/e2e/pbs`, `--privileged` | `machine.sh` |
+| Machine for the duration | the image of `test/e2e/pbs`, `--privileged --tmpfs /run` | `machine.sh` |
 | A run | the host | `run.sh <name> [docker options] -- [--rules] <directory>...` |
 
 The systems were built with 24 dates each: Debian every 14 days from 2026-01-15 to 2026-12-03, `bookworm trixie 20`;

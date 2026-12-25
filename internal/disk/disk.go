@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"sort"
 	"strings"
 	"unicode/utf16"
 )
@@ -308,40 +309,39 @@ type runReader struct {
 	pos  int64
 }
 
+// next returns where in the volume the data at the current position is, and up
+// to limit bytes of how much follows there. In a hole at is -1.
+func (r *runReader) next(limit int64) (at, n int64) {
+	for len(r.runs) > 0 && (r.runs[0].logical+r.runs[0].count)*r.bs <= r.pos {
+		r.runs = r.runs[1:]
+	}
+	if len(r.runs) == 0 {
+		return -1, min(limit, r.size-r.pos)
+	}
+	cur := r.runs[0]
+	in := r.pos - cur.logical*r.bs
+	if in < 0 {
+		return -1, min(limit, r.size-r.pos, -in)
+	}
+	n = min(limit, r.size-r.pos, cur.count*r.bs-in)
+	if cur.zero {
+		return -1, n
+	}
+	return cur.phys*r.bs + in, n
+}
+
 func (r *runReader) Read(p []byte) (int, error) {
 	if r.pos >= r.size {
 		return 0, io.EOF
 	}
-	if rest := r.size - r.pos; int64(len(p)) > rest {
-		p = p[:rest]
-	}
-	for len(r.runs) > 0 && (r.runs[0].logical+r.runs[0].count)*r.bs <= r.pos {
-		r.runs = r.runs[1:]
-	}
-	zero := func(n int64) (int, error) {
-		if int64(len(p)) > n {
-			p = p[:n]
-		}
+	at, left := r.next(int64(len(p)))
+	p = p[:left]
+	if at < 0 {
 		clear(p)
-		r.pos += int64(len(p))
+		r.pos += left
 		return len(p), nil
 	}
-	if len(r.runs) == 0 {
-		return zero(r.size - r.pos)
-	}
-	cur := r.runs[0]
-	if start := cur.logical * r.bs; r.pos < start {
-		return zero(start - r.pos)
-	}
-	in := r.pos - cur.logical*r.bs
-	left := cur.count*r.bs - in
-	if cur.zero {
-		return zero(left)
-	}
-	if int64(len(p)) > left {
-		p = p[:left]
-	}
-	n, err := r.v.ReadAt(p, cur.phys*r.bs+in)
+	n, err := r.v.ReadAt(p, at)
 	r.pos += int64(n)
 	if n > 0 {
 		return n, nil
@@ -350,6 +350,33 @@ func (r *runReader) Read(p []byte) (int, error) {
 		err = errCorrupt
 	}
 	return 0, err
+}
+
+// locate follows a position in a volume down to the image it is stored in and
+// returns how many of the n bytes are there in one piece.
+func locate(r io.ReaderAt, off, n int64) (img *remote, at, m int64, ok bool) {
+	for off >= 0 && n > 0 {
+		switch x := r.(type) {
+		case *volume:
+			r = x.r
+		case *io.SectionReader:
+			inner, base, size := x.Outer()
+			r, off, n = inner, base+off, min(n, size-off)
+		case *segments:
+			i := sort.Search(len(x.list), func(i int) bool { return x.list[i].off+x.list[i].size > off })
+			if i == len(x.list) {
+				return nil, 0, 0, false
+			}
+			g := x.list[i]
+			r, off, n = g.r, g.at+off-g.off, min(n, g.off+g.size-off)
+		case *remote:
+			n = min(n, x.size-off)
+			return x, off, n, n > 0
+		default:
+			return nil, 0, 0, false
+		}
+	}
+	return nil, 0, 0, false
 }
 
 // checkRuns validates runs that came from the disk.

@@ -38,11 +38,20 @@ type pbsReader struct {
 	host string
 	key  *pbsKey
 	zstd *zstd.Decoder
+
+	// Chunks are fetched in the background, never more than slots holds at
+	// the same time, and up to ahead of them before somebody asks.
+	ahead  int
+	slots  chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
 }
 
 const (
 	pbsReaderProtocol = "proxmox-backup-reader-protocol-v1"
 	maxChunk          = 16 << 20
+	maxReaders        = 8
 	chunkTimeout      = 2 * time.Minute
 )
 
@@ -75,7 +84,11 @@ func (s *pbsSource) openReader(ctx context.Context, q url.Values) (*pbsReader, e
 		resp.Body.Close()
 		return nil, errors.New("the connection to the backup server cannot be upgraded")
 	}
-	// From here on the connection, which is encrypted already, speaks HTTP/2.
+	return s.session(ctx, rw)
+}
+
+// session starts to speak HTTP/2 on a connection, which is encrypted already.
+func (s *pbsSource) session(ctx context.Context, rw io.ReadWriteCloser) (*pbsReader, error) {
 	tr := &http.Transport{Protocols: new(http.Protocols), DialContext: func(context.Context, string, string) (net.Conn, error) {
 		return streamConn{rw}, nil
 	}}
@@ -85,17 +98,25 @@ func (s *pbsSource) openReader(ctx context.Context, q url.Values) (*pbsReader, e
 		rw.Close()
 		return nil, err
 	}
-	dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(maxChunk))
+	dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(s.readers), zstd.WithDecoderMaxMemory(maxChunk))
 	if err != nil {
 		rw.Close()
 		return nil, err
 	}
-	return &pbsReader{conn: rw, cc: cc, host: s.server, key: s.key, zstd: dec}, nil
+	r := &pbsReader{conn: rw, cc: cc, host: s.server, key: s.key, zstd: dec, slots: make(chan struct{}, s.readers)}
+	if s.readers > 1 {
+		r.ahead = s.readers
+	}
+	r.ctx, r.cancel = context.WithCancel(ctx)
+	return r, nil
 }
 
+// Close ends the session. Archives of the reader must not be used afterwards.
 func (r *pbsReader) Close() {
-	r.zstd.Close()
+	r.cancel()
 	r.conn.Close()
+	r.wg.Wait()
+	r.zstd.Close()
 }
 
 func (r *pbsReader) get(ctx context.Context, path string, q url.Values, limit int64) ([]byte, error) {
@@ -208,12 +229,19 @@ type chunked struct {
 	clock int64
 }
 
+// cachedChunk is a chunk that was fetched or is on its way.
 type cachedChunk struct {
+	done chan struct{} // closed when data or err is set
 	data []byte
+	err  error
+
 	used int64
+	read bool // somebody asked for it, it was not only fetched ahead
+	run  int  // how many chunks right before it were read
 }
 
-// maxCached chunks of usually 4 MiB are kept per archive.
+// maxCached chunks of usually 4 MiB are kept per archive. It has to be larger
+// than twice maxReaders, so that no chunk is dropped before it is read.
 const maxCached = 16
 
 func (r *pbsReader) archive(ctx context.Context, name string) (*chunked, error) {
@@ -221,7 +249,7 @@ func (r *pbsReader) archive(ctx context.Context, name string) (*chunked, error) 
 	if err != nil {
 		return nil, err
 	}
-	c := &chunked{ctx: ctx, r: r, cache: map[int]*cachedChunk{}}
+	c := &chunked{ctx: r.ctx, r: r, cache: map[int]*cachedChunk{}}
 	if strings.HasSuffix(name, ".fidx") {
 		ix, err := parseFidx(raw, name)
 		if err != nil {
@@ -260,30 +288,83 @@ func (c *chunked) bounds(i int) (start, end int64) {
 	return start, c.ends[i]
 }
 
+// chunk returns chunk i. While chunks are read one after the other, it fetches
+// the following ones ahead of time. How many grows with the length of the run,
+// so that scattered small reads load nothing in vain. A run is recognised by
+// the chunk before, because reads of file data and of the tables that describe
+// it alternate.
 func (c *chunked) chunk(i int) ([]byte, error) {
 	c.mu.Lock()
+	s := c.start(i)
+	if !s.read {
+		s.read = true
+		if prev := c.cache[i-1]; prev != nil && prev.read {
+			s.run = prev.run + 1
+			for k := 1; k <= min(1<<min(s.run-1, 8), c.r.ahead); k++ {
+				c.start(i + k)
+			}
+		}
+	}
+	c.mu.Unlock()
+	return c.wait(s)
+}
+
+func (c *chunked) wait(s *cachedChunk) ([]byte, error) {
+	select {
+	case <-s.done:
+		return s.data, s.err
+	case <-c.ctx.Done():
+		return nil, c.ctx.Err()
+	}
+}
+
+// expect starts to fetch chunk i, which is going to be read soon.
+func (c *chunked) expect(i int) *cachedChunk {
+	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.start(i)
+}
+
+// start returns the cache entry of chunk i and fetches the chunk in the
+// background if there is none. The lock must be held. It returns nil for a
+// chunk past the end.
+func (c *chunked) start(i int) *cachedChunk {
+	if i < 0 || i >= len(c.digests)/32 {
+		return nil
+	}
 	c.clock++
 	if hit := c.cache[i]; hit != nil {
 		hit.used = c.clock
-		return hit.data, nil
-	}
-	start, end := c.bounds(i)
-	data, err := c.r.chunk(c.ctx, c.digest(i), end-start)
-	if err != nil {
-		return nil, err
+		return hit
 	}
 	if len(c.cache) >= maxCached {
-		oldest := -1
-		for k, v := range c.cache {
-			if oldest < 0 || v.used < c.cache[oldest].used {
-				oldest = k
-			}
-		}
-		delete(c.cache, oldest)
+		c.evict()
 	}
-	c.cache[i] = &cachedChunk{data: data, used: c.clock}
-	return data, nil
+	s := &cachedChunk{done: make(chan struct{}), used: c.clock}
+	c.cache[i] = s
+	start, end := c.bounds(i)
+	c.r.wg.Go(func() {
+		defer close(s.done)
+		select {
+		case c.r.slots <- struct{}{}:
+			defer func() { <-c.r.slots }()
+			s.data, s.err = c.r.chunk(c.ctx, c.digest(i), end-start)
+		case <-c.ctx.Done():
+			s.err = c.ctx.Err()
+		}
+	})
+	return s
+}
+
+// evict drops the chunk that was not used for the longest time.
+func (c *chunked) evict() {
+	oldest := -1
+	for k, v := range c.cache {
+		if oldest < 0 || v.used < c.cache[oldest].used {
+			oldest = k
+		}
+	}
+	delete(c.cache, oldest)
 }
 
 func (c *chunked) ReadAt(p []byte, off int64) (int, error) {

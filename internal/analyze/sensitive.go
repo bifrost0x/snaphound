@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"bytes"
 	"math/big"
 	"regexp"
 	"strings"
@@ -22,11 +23,19 @@ var (
 	reAWSKey     = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
 	reGitHub     = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b`)
 	reSlack      = regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}\b`)
-	reIBAN       = regexp.MustCompile(`\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`)
-	reCard       = regexp.MustCompile(`\b(?:[0-9][ -]?){12,18}[0-9]\b`)
+	reIBAN       = regexp.MustCompile(`^[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`)
+	reCard       = regexp.MustCompile(`^(?:[0-9][ -]?){12,18}[0-9]\b`)
 )
 
-// FindSensitive counts sensitive-data hits per category in text.
+// The longest matches of reIBAN and reCard, and one byte for the word boundary.
+const (
+	maxIBAN = 4 + 7*5 + 5 + 1
+	maxCard = 18*2 + 1 + 1
+)
+
+// FindSensitive counts sensitive-data hits per category in text. It runs over
+// the start of every text file, so the expressions are applied only where the
+// text allows a match at all.
 func FindSensitive(text []byte) map[string]int {
 	out := map[string]int{}
 	add := func(k string, n int) {
@@ -34,31 +43,77 @@ func FindSensitive(text []byte) map[string]int {
 			out[k] = n
 		}
 	}
-	add(SensPrivateKey, len(rePrivateKey.FindAllIndex(text, -1)))
-	add(SensAWSKey, len(reAWSKey.FindAllIndex(text, -1)))
-	add(SensGitHub, len(reGitHub.FindAllIndex(text, -1)))
-	add(SensSlack, len(reSlack.FindAllIndex(text, -1)))
+	count := func(k string, re *regexp.Regexp, needs ...string) {
+		for _, s := range needs {
+			if bytes.Contains(text, []byte(s)) {
+				add(k, len(re.FindAllIndex(text, -1)))
+				return
+			}
+		}
+	}
+	count(SensPrivateKey, rePrivateKey, "PRIVATE KEY")
+	count(SensAWSKey, reAWSKey, "AKIA", "ASIA")
+	count(SensGitHub, reGitHub, "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")
+	count(SensSlack, reSlack, "xox")
 
-	n := 0
-	for _, m := range reIBAN.FindAll(text, -1) {
+	ibans, cards := 0, 0
+	eachMatch(text, reIBAN, maxIBAN, startsIBAN, func(m []byte) {
 		if validIBAN(string(m)) {
-			n++
+			ibans++
 		}
-	}
-	add(SensIBAN, n)
-
-	n = 0
-	for _, m := range reCard.FindAll(text, -1) {
+	})
+	eachMatch(text, reCard, maxCard, startsCard, func(m []byte) {
 		if validCard(m) {
-			n++
+			cards++
 		}
-	}
-	add(SensCard, n)
+	})
+	add(SensIBAN, ibans)
+	add(SensCard, cards)
 
 	if len(out) == 0 {
 		return nil
 	}
 	return out
+}
+
+// eachMatch calls fn for every match of an anchored expression that begins at
+// a word boundary. Matches do not overlap and are at most limit-1 bytes long.
+// starts rules out most positions cheaply.
+func eachMatch(text []byte, re *regexp.Regexp, limit int, starts func([]byte) bool, fn func([]byte)) {
+	for i := 0; i < len(text); i++ {
+		if i > 0 && isWord(text[i-1]) || !starts(text[i:]) {
+			continue
+		}
+		if m := re.Find(text[i:min(i+limit, len(text))]); m != nil {
+			fn(m)
+			i += len(m) - 1
+		}
+	}
+}
+
+func isWord(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+func startsIBAN(b []byte) bool {
+	return len(b) >= 12 && b[0] >= 'A' && b[0] <= 'Z' && b[1] >= 'A' && b[1] <= 'Z' && isDigit(b[2]) && isDigit(b[3])
+}
+
+// startsCard tells whether 13 digits follow with at most one separator
+// between them.
+func startsCard(b []byte) bool {
+	digits := 0
+	for i := 0; i < len(b) && isDigit(b[i]); i++ {
+		if digits++; digits == 13 {
+			return true
+		}
+		if i+1 < len(b) && (b[i+1] == ' ' || b[i+1] == '-') {
+			i++
+		}
+	}
+	return false
 }
 
 var ibanLen = map[string]int{

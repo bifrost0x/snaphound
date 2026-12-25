@@ -32,6 +32,8 @@ type Config struct {
 	// DiskReader starts the process that parses the disks of virtual machines.
 	DiskReader  execx.Cmd
 	ScanWorkers int
+	// Readers is how many pieces of one backup are fetched at the same time.
+	Readers     int
 	ScanTimeout time.Duration
 	PublicURL   string
 	Scan        scan.Options
@@ -264,6 +266,7 @@ func (s *Service) env(key string) source.Env {
 		RunDir:       filepath.Join(s.cfg.RunDir, key),
 		AllowedRoots: s.cfg.AllowedRoots,
 		Helper:       s.cfg.DiskReader,
+		Readers:      s.cfg.Readers,
 	}
 }
 

@@ -35,6 +35,9 @@ All notable changes to this project are documented here. The format follows
   as socat, are listed as indicators. They no longer mark a backup as infected and send no alert.
 - Checks with YARA and ClamAV run beside the reading, with rules that are compiled once. In the measurements the first
   scan took a third of the time.
+- Files inside virtual machines are read three to four times as fast where the network and the disks allow it. Up to
+  four chunks are fetched at once; `SNAPHOUND_PBS_READERS` changes that.
+- The search for sensitive data takes a fraction of the time for all sources, with the same results.
 
 ### Fixed
 

@@ -16,6 +16,7 @@ interface.
 | `SNAPHOUND_TRUSTED_PROXIES` | | comma-separated networks whose `X-Forwarded-For` is believed |
 | `SNAPHOUND_TLS_CERT`, `SNAPHOUND_TLS_KEY` | | serve HTTPS directly |
 | `SNAPHOUND_SCAN_WORKERS` | `1` | workloads scanned at the same time, up to 16 |
+| `SNAPHOUND_PBS_READERS` | `4` | chunks fetched at the same time from a Proxmox Backup Server for one scan, up to 8; `1` is gentler on the server |
 | `SNAPHOUND_SCAN_TIMEOUT` | `12h` | limit for one snapshot |
 | `SNAPHOUND_MAX_FILE_SIZE` | `4G` | larger files are not read |
 | `SNAPHOUND_ENGINE_MAX_SIZE` | `64M` | larger files are analysed but not passed to YARA and ClamAV |

@@ -68,6 +68,7 @@ type pbsSource struct {
 	key     *pbsKey
 	vmFiles bool // also read the files inside virtual machines
 	helper  execx.Cmd
+	readers int
 	base    string
 	store   string
 	ns      string
@@ -146,6 +147,7 @@ func openPBS(env Env, cfg, sec map[string]string) (Source, error) {
 		// somebody turns it on, because the first scan is a long one.
 		vmFiles: cfg["vm_files"] == vmFiles,
 		helper:  env.Helper,
+		readers: min(max(env.Readers, 1), maxReaders),
 		base:    "https://" + server + "/api2/json/admin/datastore/" + url.PathEscape(cfg["datastore"]),
 		store:   cfg["datastore"],
 		ns:      cfg["namespace"],
@@ -667,7 +669,13 @@ func (s *pbsSource) imageContents(ctx context.Context, q url.Values, want []Entr
 		return err
 	}
 	defer r.Close()
+	type block struct {
+		entry Entry
+		disk  *chunked
+		index int
+	}
 	disks := map[string]*chunked{}
+	blocks := make([]block, 0, len(want))
 	for _, e := range want {
 		name, idx, ok := strings.Cut(e.Ref, "|")
 		i, err := strconv.Atoi(idx)
@@ -684,11 +692,17 @@ func (s *pbsSource) imageContents(ctx context.Context, q url.Values, want []Entr
 		if i < 0 || i >= len(d.digests)/32 {
 			continue
 		}
-		block, err := d.chunk(i)
+		blocks = append(blocks, block{e, d, i})
+	}
+	for k, b := range blocks {
+		for _, next := range blocks[k:min(k+1+r.ahead, len(blocks))] {
+			next.disk.expect(next.index)
+		}
+		data, err := b.disk.wait(b.disk.expect(b.index))
 		if err != nil {
 			return err
 		}
-		if err := fn(e, bytes.NewReader(block)); err != nil {
+		if err := fn(b.entry, bytes.NewReader(data)); err != nil {
 			return err
 		}
 	}

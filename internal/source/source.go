@@ -122,6 +122,9 @@ type Env struct {
 	AllowedRoots []string
 	// Helper starts the process that parses the disks of virtual machines.
 	Helper execx.Cmd
+	// Readers is how many pieces of a backup may be fetched at the same time
+	// by sources that read piece by piece.
+	Readers int
 }
 
 var kinds = map[string]*Kind{}

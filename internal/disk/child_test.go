@@ -1,10 +1,12 @@
 package disk
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -23,6 +25,20 @@ func TestMain(m *testing.M) {
 			if err := RunChild(os.Stdin, os.Stdout); err != nil {
 				os.Exit(1)
 			}
+			os.Exit(0)
+		case "lie":
+			// Announces a file and then the part of the image it was told to.
+			w := bufio.NewWriter(os.Stdout)
+			var disk int
+			var off, n int64
+			fmt.Sscan(os.Args[2], &disk)
+			fmt.Sscan(os.Args[3], &off)
+			fmt.Sscan(os.Args[4], &n)
+			_ = send(w, msgBegin, make([]byte, 4))
+			_ = send(w, msgStored, rangeOf(disk, off, n))
+			_ = send(w, msgEnd, nil)
+			_ = send(w, msgDone, nil)
+			_ = w.Flush()
 			os.Exit(0)
 		case "try-escape":
 			os.Exit(tryEscape())
@@ -172,5 +188,38 @@ func TestChildIsConfined(t *testing.T) {
 	cmd.Env = map[string]string{"SNAPHOUND_ESCAPE": own}
 	if _, err := cmd.Output(context.Background(), 1000); err != nil {
 		t.Errorf("exit code %d: 1 read a file, 2 wrote one, 4 used the network, 8 emptied a file", execx.ExitCode(err))
+	}
+}
+
+// The child parses what the guest wrote and may be taken over by it. It must
+// not make the parent read outside the images or without end.
+func TestStoredPartsAreChecked(t *testing.T) {
+	for _, tc := range []struct {
+		place string
+		ok    bool
+	}{
+		{"0 100 50", true},
+		{"0 100 51", false}, // more than was asked for
+		{"0 980 50", false},
+		{"0 -1 50", false},
+		{"0 100 -5", false},
+		{"0 9223372036854775807 50", false},
+		{"1 0 50", false},
+	} {
+		image := []byte(strings.Repeat("0123456789", 100))
+		cmd := self(t, "lie")
+		cmd.Args = append(cmd.Args, strings.Fields(tc.place)...)
+		r := &Reader{Command: cmd, Images: []Image{{Name: "scsi0", Size: 1000, R: strings.NewReader(string(image))}}}
+		var got []byte
+		err := r.Read(context.Background(), []Wanted{{Volume: "v", Ref: "r", Size: 50}}, Handler{Content: func(_ int, in io.Reader) error {
+			got, _ = io.ReadAll(in)
+			return nil
+		}})
+		if tc.ok && (err != nil || string(got) != string(image[100:150])) {
+			t.Errorf("%s: %q, %v", tc.place, got, err)
+		}
+		if !tc.ok && (err == nil || len(got) > 0) {
+			t.Errorf("%s was accepted: %q", tc.place, got)
+		}
 	}
 }

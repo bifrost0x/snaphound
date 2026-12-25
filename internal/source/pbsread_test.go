@@ -13,12 +13,15 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 	"golang.org/x/crypto/scrypt"
@@ -256,5 +259,207 @@ func TestFilesInsideAnEncryptedMachine(t *testing.T) {
 		if err := openWith(key).Manifest(ctx, snap, func(Entry) error { return nil }); !errors.As(err, &ue) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// chunkServer is an open session with one archive of n chunks of random
+// content, in an index with fixed or with varying chunk sizes.
+type chunkServer struct {
+	content []byte
+	chunks  map[string][]byte
+	digests []string
+
+	mu     sync.Mutex
+	asked  map[string]int
+	active int
+	most   int
+	hold   chan struct{} // requests wait until it is closed
+}
+
+func newChunkServer(t *testing.T, readers, n int, fixed bool) (*chunkServer, *chunked) {
+	t.Helper()
+	const size = 64 << 10
+	rnd := rand.New(rand.NewPCG(1, 2))
+	s := &chunkServer{chunks: map[string][]byte{}, asked: map[string]int{}}
+	index := make([]byte, fidxHeader)
+	name := "a.pxar.didx"
+	copy(index, didxMagic)
+	if fixed {
+		name = "a.img.fidx"
+		copy(index, fidxMagic)
+		binary.LittleEndian.PutUint64(index[64:], uint64(n*size-100))
+		binary.LittleEndian.PutUint64(index[72:], size)
+	}
+	for i := range n {
+		part := make([]byte, size)
+		if fixed && i == n-1 {
+			part = part[:size-100]
+		} else if !fixed {
+			part = part[:1+rnd.IntN(size)]
+		}
+		for k := range part {
+			part[k] = byte(rnd.Uint32())
+		}
+		s.content = append(s.content, part...)
+		if !fixed {
+			index = binary.LittleEndian.AppendUint64(index, uint64(len(s.content)))
+		}
+		sum := sha256.Sum256(part)
+		index = append(index, sum[:]...)
+		s.digests = append(s.digests, hex.EncodeToString(sum[:]))
+		s.chunks[s.digests[i]] = blob(part, nil, true)
+	}
+	client, server := net.Pipe()
+	h2 := &http.Server{Protocols: new(http.Protocols), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chunk" {
+			w.Write(index)
+			return
+		}
+		d := r.URL.Query().Get("digest")
+		s.mu.Lock()
+		s.asked[d]++
+		s.active++
+		s.most = max(s.most, s.active)
+		hold, body := s.hold, s.chunks[d]
+		s.mu.Unlock()
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+			}
+		}
+		s.mu.Lock()
+		s.active--
+		s.mu.Unlock()
+		w.Write(body)
+	})}
+	h2.Protocols.SetUnencryptedHTTP2(true)
+	go h2.Serve(&oneConn{conn: server})
+	src := &pbsSource{server: "test:8007", readers: readers}
+	r, err := src.session(context.Background(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	a, err := r.archive(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, a
+}
+
+func (s *chunkServer) requests() (n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range s.asked {
+		n += k
+	}
+	return n
+}
+
+func TestReadingAheadReturnsTheSameBytes(t *testing.T) {
+	for _, fixed := range []bool{true, false} {
+		for _, readers := range []int{1, 4, maxReaders} {
+			s, a := newChunkServer(t, readers, 60, fixed)
+			got, err := io.ReadAll(io.NewSectionReader(a, 0, a.size))
+			if err != nil || !bytes.Equal(got, s.content) {
+				t.Fatalf("fixed %v, %d readers: %d of %d bytes, %v", fixed, readers, len(got), len(s.content), err)
+			}
+			if s.most > readers {
+				t.Errorf("fixed %v: %d requests at the same time, allowed are %d", fixed, s.most, readers)
+			}
+			if n := s.requests(); n != 60 {
+				t.Errorf("fixed %v, %d readers: %d requests for 60 chunks", fixed, readers, n)
+			}
+			var wg sync.WaitGroup
+			for g := range 4 {
+				wg.Go(func() {
+					rnd := rand.New(rand.NewPCG(uint64(g), 0))
+					for range 50 {
+						off := rnd.IntN(len(s.content) - 1)
+						b := make([]byte, 1+rnd.IntN(min(200_000, len(s.content)-off)))
+						n, err := a.ReadAt(b, int64(off))
+						if err != nil && n < len(b) || !bytes.Equal(b[:n], s.content[off:off+n]) {
+							t.Errorf("%d bytes at %d: %d, %v", len(b), off, n, err)
+						}
+					}
+				})
+			}
+			wg.Wait()
+		}
+	}
+}
+
+func TestReadingAheadOverlapsRequests(t *testing.T) {
+	s, a := newChunkServer(t, 4, 40, true)
+	buf := make([]byte, 1)
+	for i := range 6 {
+		if _, err := a.ReadAt(buf, int64(i)*a.fixed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for end := time.Now().Add(10 * time.Second); s.requests() < 10 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	if n := s.requests(); n != 10 {
+		t.Errorf("%d chunks requested after reading 6, want 4 more", n)
+	}
+}
+
+// Changed files are scattered. Fetching what follows each of them would load
+// the server for nothing.
+func TestScatteredReadsFetchNothingElse(t *testing.T) {
+	s, a := newChunkServer(t, maxReaders, 60, true)
+	buf := make([]byte, 100)
+	for i := 0; i < 60; i += 3 {
+		if _, err := a.ReadAt(buf, int64(i)*a.fixed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := s.requests(); n != 20 {
+		t.Errorf("%d requests for 20 scattered chunks", n)
+	}
+}
+
+func TestDamageCountsOnlyWhereItIsRead(t *testing.T) {
+	s, a := newChunkServer(t, 4, 20, true)
+	s.mu.Lock()
+	s.chunks[s.digests[4]] = []byte("not a chunk")
+	s.mu.Unlock()
+	if _, err := a.ReadAt(make([]byte, 4*a.fixed), 0); err != nil {
+		t.Errorf("chunks before the damaged one: %v", err)
+	}
+	if _, err := a.ReadAt(make([]byte, 10), 5*a.fixed); err != nil {
+		t.Errorf("chunk after the damaged one: %v", err)
+	}
+	if _, err := a.ReadAt(make([]byte, 10), 4*a.fixed); err == nil {
+		t.Error("the damaged chunk was read without an error")
+	}
+}
+
+func TestClosingWhileChunksAreFetched(t *testing.T) {
+	s, a := newChunkServer(t, 4, 20, true)
+	s.mu.Lock()
+	s.hold = make(chan struct{})
+	s.mu.Unlock()
+	failed := make(chan error, 1)
+	go func() {
+		_, err := a.ReadAt(make([]byte, 10), 0)
+		failed <- err
+	}()
+	a.expect(1)
+	a.expect(2)
+	for end := time.Now().Add(10 * time.Second); s.requests() < 3 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	closed := make(chan struct{})
+	go func() { a.r.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("closing waits for the server")
+	}
+	if err := <-failed; err == nil {
+		t.Error("the read did not fail")
 	}
 }

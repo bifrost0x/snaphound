@@ -42,7 +42,8 @@ Server is the exception: its reader protocol is spoken directly, because the man
 chunks nor decrypt.
 
 **Disks are parsed, not mounted.** Mounting needs privileges and hands images written by a possibly infected guest to the
-kernel. The parsers are plain Go, fuzzed, and run in a child process that gets blocks through a pipe.
+kernel. The parsers are plain Go, fuzzed, and run in a child process that gets blocks through a pipe. The child
+answers where the content of a file is stored; the parent checks the range and reads it itself.
 
 **One or many reads.** Fetching single files costs a process start each, streaming costs the whole snapshot. The
 adapter estimates both and takes the cheaper one.

@@ -115,5 +115,5 @@ func (a *pxar) open(ref string) (io.Reader, error) {
 	if err != nil || err2 != nil || at < 0 || n < 0 || at > a.payload.size-n {
 		return nil, errCorrupt
 	}
-	return io.NewSectionReader(a.payload, at, n), nil
+	return &runReader{v: a.payload, bs: 1, runs: []run{{phys: at, count: n}}, size: n}, nil
 }
