@@ -72,3 +72,62 @@ func TestRemovalsAreDatedByTheLastGoodSync(t *testing.T) {
 		}
 	}
 }
+
+func TestBacklog(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := st.w.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hour, dayAgo := time.Now().Add(-time.Hour), time.Now().Add(-24*time.Hour)
+	expect := func(step string, want Backlog) {
+		t.Helper()
+		got, err := st.Backlog(ctx, hour, dayAgo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: %+v, want %+v", step, got, want)
+		}
+	}
+	expect("nothing is there", Backlog{})
+
+	old := time.Now().Add(-48 * time.Hour).Unix()
+	exec(`INSERT INTO channels (id, name, kind, config, enabled, min_severity, created_at) VALUES (1, 'a', 'webhook', '', 1, 'high', 0)`)
+	exec(`INSERT INTO notifications (id, channel_id, event, next_at, created_at) VALUES (1, 1, '{}', 0, ?)`, now())
+	expect("a new alert", Backlog{})
+	exec(`UPDATE notifications SET created_at = ?`, old)
+	expect("an old alert", Backlog{Undelivered: true})
+	exec(`UPDATE channels SET enabled = 0`)
+	expect("its channel is off", Backlog{})
+	exec(`UPDATE channels SET enabled = 1`)
+	if err := st.DropNotification(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	expect("it was delivered", Backlog{})
+
+	src, err := st.CreateSource(ctx, Source{Name: "a", Kind: "dir", Config: map[string]string{}, IntervalSec: 3600, Backfill: 100, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SyncSnapshots(ctx, src, 100, []DiscoveredSnapshot{
+		{WorkloadKey: "w", WorkloadName: "w", WorkloadKind: "files", NativeID: "1", TakenAt: time.Now().Add(-72 * time.Hour)},
+		{WorkloadKey: "w", WorkloadName: "w", WorkloadKind: "files", NativeID: "2", TakenAt: time.Now().Add(-71 * time.Hour)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	expect("just found", Backlog{})
+	exec(`UPDATE snapshots SET discovered_at = ?`, old)
+	expect("nobody scans", Backlog{Unscanned: true})
+	exec(`UPDATE snapshots SET state = 'scanning' WHERE native_id = '1'`)
+	expect("a long scan runs", Backlog{})
+	exec(`UPDATE snapshots SET state = 'scanned', scanned_at = ? WHERE native_id = '1'`, now())
+	expect("the queue moves", Backlog{})
+}

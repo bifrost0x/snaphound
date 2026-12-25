@@ -34,6 +34,8 @@ backup could not be scanned. A finding always blocks.
 
 ## Recipes
 
+The commands follow the manuals of the programs. Try yours by hand before you rely on it.
+
 **Proxmox Backup Server.** The second server pulls. Remove the schedule of its sync job and run this there from a timer,
 with the names of the remote and both datastores:
 
@@ -46,6 +48,9 @@ curl … && proxmox-backup-manager pull main-pbs main-store offsite-store
 ```sh
 curl … && restic -r sftp:backup@offsite:/srv/restic copy --from-repo /srv/restic
 ```
+
+The second repository has to exist. `RESTIC_FROM_PASSWORD_FILE` names the password of the first one, `RESTIC_PASSWORD_FILE`
+that of the second.
 
 **Kopia, Borg, directories.** Use what you copy with today, for example `rclone copy`. A command that also deletes at
 the destination, such as `rclone sync`, takes away there what an attacker deleted here.

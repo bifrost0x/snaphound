@@ -91,7 +91,8 @@ func TestAttackVariants(t *testing.T) {
 }
 
 // Files that come and go in different places have nothing to do with each
-// other, as during a system upgrade.
+// other. Only an upgrade that leaves far fewer files is worth a finding, and
+// that one is about the missing files.
 func TestUnrelatedFilesAreNotReplaced(t *testing.T) {
 	f := quietWeek(t)
 	f.clone(day(6), day(7))

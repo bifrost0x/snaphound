@@ -21,7 +21,7 @@ it asks two questions.
 Enough encrypted files raise an alarm even when the amount of change is normal. Fewer add up: 30 files on at least
 three days among the last 15 snapshots, counted from the last alarm, raise one as well. The snapshots before it stay clean although they hold the first of
 these files, and the alarm says so. A large but ordinary change, such
-as a system upgrade, does not. Later snapshots stay suspicious for as long as the encrypted files in them amount to at
+as a system upgrade, does not, unless it leaves far fewer files (see below). Later snapshots stay suspicious for as long as the encrypted files in them amount to at
 least half of the first count. Touching, copying or encrypting them again does not change that.
 
 Where VM disks are compared by block there are no files to look at. There, an alarm needs both an unusual share of changed blocks and nearly all of
@@ -32,7 +32,8 @@ them being random data.
 An empty backup holds nothing encrypted and nothing infected. Snaphound therefore raises an alarm of its own when a
 snapshot has at least 20 files and 30 % fewer than the one before, or none at all. That happens when somebody deletes
 the files, and also when a drive was not mounted during the backup. Replaced files and moved directories do not count,
-because the number of files stays about the same.
+because the number of files stays about the same. VM disks compared by block have no files to count, so there is no
+such alarm for them.
 
 The snapshots after it stay suspicious until half of the missing files are back at their old paths. If you deleted them
 yourself, open the finding and press *This was intended*.

@@ -66,6 +66,15 @@ func TestMissingFilesAlertAndTheLastCleanBackupIsNamed(t *testing.T) {
 	if n := strings.Count(got, "Many files are missing from a backup of nas"); n != 1 {
 		t.Errorf("%d alerts about missing files: %s", n, got)
 	}
+	// The next backup is as empty. It is bad as well, but no news.
+	fill(t, snaps, 1, 1)
+	run(t, svc)
+	if err := pump(svc); err != nil {
+		t.Fatal(err)
+	}
+	if again := h.got(); again != got {
+		t.Errorf("the day after sent more: %s", again)
+	}
 	texts := strings.Join(h.texts, "\n")
 	if !strings.Contains(texts, "49 of 50 files disappeared") || strings.Contains(texts, "encryption event") {
 		t.Errorf("the alert has the wrong reason: %s", texts)
@@ -168,6 +177,12 @@ func TestHeartbeatStopsWhenTheWorkDoes(t *testing.T) {
 	status.Store(500)
 	if err := svc.SetHeartbeat(ctx, address); err == nil || strings.Contains(err.Error(), "secret-token") {
 		t.Errorf("a refused first signal: %v", err)
+	}
+	// A transport error of the standard library names the whole address.
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	if err := svc.SetHeartbeat(ctx, closed.URL+"/ping/secret-token"); err == nil || strings.Contains(err.Error(), "secret-token") {
+		t.Errorf("a monitor that is down: %v", err)
 	}
 	status.Store(200)
 	if err := svc.SetHeartbeat(ctx, address); err != nil {
