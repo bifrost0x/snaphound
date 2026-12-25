@@ -71,6 +71,9 @@ export const IconRules = icon(
     <path d="M5.75 8.5h4.5M5.75 11h3" />
   </>,
 );
+export const IconShield = icon(
+  <path d="M8 1.75 13.500 3.750v4c0 3.200-2.200 5.400-5.500 6.500-3.300-1.100-5.500-3.300-5.500-6.500v-4zM5.750 8 7.400 9.650 10.400 6.250" />,
+);
 export const IconSettings = icon(
   <>
     <path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" />

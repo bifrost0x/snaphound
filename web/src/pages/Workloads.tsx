@@ -6,7 +6,8 @@ import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { DrillPanel, IncidentPanel, ReadTestPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
-import { VerdictHound } from '../components/Hound';
+import { VerdictDots } from '../components/Trail';
+import type { Tone } from '../components/Scene';
 import { Stage } from '../components/Stage';
 import {
   Async,
@@ -16,6 +17,7 @@ import {
   Notice,
   Empty,
   PageHeader,
+  PageTitle,
   Pagination,
   Panel,
   Skeleton,
@@ -30,6 +32,12 @@ import { LastClean } from './Overview';
 import { visible } from '../components/text';
 import { timezone } from '../lib/hound';
 
+/** The state of all machines together, as the home page shows it. */
+function toneOf(list: Workload[] | null | undefined): Tone {
+  if (list?.some((w) => w.verdict === 'infected' || w.verdict === 'suspicious')) return 'bad';
+  return list?.length && list.every((w) => w.verdict === 'clean' && w.latest_id !== null && !w.overdue && !w.unscanned) ? 'ok' : 'none';
+}
+
 export function Workloads() {
   const workloads = useApi<Workload[]>('/workloads', { poll: 15_000 });
   const isAdmin = useIsAdmin();
@@ -39,24 +47,27 @@ export function Workloads() {
   return (
     <>
       <PageHeader
-        title="Workloads"
-        description="Everything that has snapshots in a connected backup repository: hosts, archives, virtual machines, directories."
+        title="Machines"
+        hound
+        tone={toneOf(workloads.data)}
+        description="Everything your backups cover: computers, containers, virtual machines and folders."
+        actions={<ButtonLink to="/sources">Connected backups</ButtonLink>}
       />
       <Async state={workloads}>
         {(list) => {
           if (list.length === 0) {
             return (
               <Empty
-                title="No workloads yet"
+                title="No machines yet"
                 action={
                   isAdmin && (
-                    <ButtonLink to="/sources" variant="primary">
-                      Go to sources
+                    <ButtonLink to="/sources/new" variant="primary">
+                      Connect a backup
                     </ButtonLink>
                   )
                 }
               >
-                Workloads appear after the first sync of a source.
+                They appear as soon as a connected backup has been read.
               </Empty>
             );
           }
@@ -67,7 +78,7 @@ export function Workloads() {
                 <input
                   className="input filter-input"
                   type="search"
-                  aria-label="Filter workloads"
+                  aria-label="Filter machines"
                   placeholder="Filter by name or source"
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
@@ -77,7 +88,7 @@ export function Workloads() {
                 <table className="table stackable">
                   <thead>
                     <tr>
-                      <th>Workload</th>
+                      <th>Machine</th>
                       <th>Verdict</th>
                       <th>Last clean snapshot</th>
                       <th>Recent scans</th>
@@ -88,7 +99,7 @@ export function Workloads() {
                   <tbody>
                     {shown.map((w) => (
                       <tr key={w.id}>
-                        <td data-label="Workload">
+                        <td data-label="Machine">
                           <Link to={`/workloads/${w.id}`} className="name strong-link">
                             {visible(w.name)}
                           </Link>
@@ -103,7 +114,7 @@ export function Workloads() {
                           </span>
                         </td>
                         <td data-label="Recent scans">
-                          <VerdictHound verdicts={w.recent} />
+                          <VerdictDots verdicts={w.recent} />
                         </td>
                         <td data-label="Open findings" className="right num">
                           {w.open_findings > 0 ? <Link to={`/findings?workload=${w.id}`}>{formatNumber(w.open_findings)}</Link> : '0'}
@@ -117,7 +128,7 @@ export function Workloads() {
                   </tbody>
                 </table>
               </div>
-              {shown.length === 0 && <p className="muted">No workload matches “{filter}”.</p>}
+              {shown.length === 0 && <p className="muted">No machine matches “{filter}”.</p>}
             </div>
           );
         }}
@@ -224,26 +235,26 @@ export function WorkloadPage() {
   const w = workload.data;
   return (
     <>
-      <PageHeader
-        breadcrumb={<Link to="/workloads">Workloads</Link>}
-        title={w ? <span className="path-title">{visible(w.name)}</span> : 'Workload'}
-        documentTitle={w?.name ?? 'Workload'}
-        badge={w && <WorkloadBadge workload={w} large />}
-        description={
-          w && (
-            <>
-              {w.kind === 'image' ? 'Disk image' : 'Files'} from source <span className="name">{visible(w.source_name)}</span>,{' '}
-              {plural(w.snapshots, 'snapshot')}
-              {w.pending > 0 && `, ${formatNumber(w.pending)} waiting for a scan`}
-            </>
-          )
-        }
-      />
+      {w ? (
+        <PageTitle>{w.name}</PageTitle>
+      ) : (
+        <PageHeader breadcrumb={<Link to="/workloads">Machines</Link>} title="Machine" documentTitle="Machine" />
+      )}
       <div className="stack-lg">
         <Async state={workload} skeleton={<Skeleton rows={1} tall />}>
           {(wl) => (
             <div className="stack">
-              <Stage workload={wl} nights={wl.nights} />
+              <Stage
+                workload={wl}
+                nights={wl.nights}
+                breadcrumb={<Link to="/workloads">Machines</Link>}
+                note={
+                  <>
+                    {wl.kind === 'image' ? 'Disk image' : 'Files'} from <span className="name">{visible(wl.source_name)}</span>,{' '}
+                    {plural(wl.snapshots, 'backup')}
+                  </>
+                }
+              />
               {wl.unscanned && (
                 <Notice tone="warning" title="The newest snapshot has no verdict">
                   <p>

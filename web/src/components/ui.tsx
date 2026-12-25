@@ -15,6 +15,8 @@ import { errorText } from '../api/client';
 import type { FindingStatus, HuntState, Severity, SnapshotState, Verdict, Workload } from '../api/types';
 import { formatDateTime, formatFullTime, formatNumber, formatRelative } from '../lib/format';
 import { huntStateLabel, severityLabel, stateLabel, statusLabel, verdictLabel } from '../lib/labels';
+import { Hound } from './Hound';
+import { Scene, type Tone } from './Scene';
 import {
   IconCheck,
   IconChevronLeft,
@@ -58,21 +60,21 @@ export function ButtonLink({ variant = 'default', small, ...rest }: LinkProps & 
 const verdictIcon = { clean: IconCheck, suspicious: IconWarning, infected: IconInfected, unknown: IconUnknown };
 
 /** Verdict of the newest scanned snapshot, or that there is none yet. */
-export function WorkloadBadge({ workload: w, large }: { workload: Workload; large?: boolean }) {
-  if (w.latest_id !== null) return <VerdictBadge verdict={w.verdict} large={large} />;
+export function WorkloadBadge({ workload: w }: { workload: Workload }) {
+  if (w.latest_id !== null) return <VerdictBadge verdict={w.verdict} />;
   return (
-    <span className={large ? 'badge badge-lg verdict-unknown' : 'badge verdict-unknown'}>
-      <IconClock size={large ? 18 : 14} />
+    <span className="badge verdict-unknown">
+      <IconClock size={14} />
       Not scanned yet
     </span>
   );
 }
 
-export function VerdictBadge({ verdict, large }: { verdict: Verdict; large?: boolean }) {
+export function VerdictBadge({ verdict }: { verdict: Verdict }) {
   const Icon = verdictIcon[verdict] ?? IconUnknown;
   return (
-    <span className={`badge verdict-${verdict}${large ? ' badge-lg' : ''}`}>
-      <Icon size={large ? 18 : 14} />
+    <span className={`badge verdict-${verdict}`}>
+      <Icon size={14} />
       {verdictLabel[verdict] ?? verdict}
     </span>
   );
@@ -309,6 +311,10 @@ export function PageTitle({ children }: { children: string }) {
   return null;
 }
 
+/**
+ * The head of a page, in the same landscape as the home page. Its colour says
+ * how the backups are, or nothing where the page is not about that.
+ */
 export function PageHeader({
   title,
   documentTitle,
@@ -316,7 +322,9 @@ export function PageHeader({
   actions,
   breadcrumb,
   badge,
-  picture,
+  tone = 'none',
+  hound,
+  trail,
 }: {
   title: ReactNode;
   documentTitle?: string;
@@ -324,29 +332,35 @@ export function PageHeader({
   actions?: ReactNode;
   breadcrumb?: ReactNode;
   badge?: ReactNode;
-  picture?: ReactNode;
+  tone?: Tone;
+  /** Shows the hound; it points where something is wrong. */
+  hound?: boolean;
+  trail?: ReactNode;
 }) {
   const name = documentTitle ?? (typeof title === 'string' ? title : '');
   useEffect(() => {
     document.title = name ? `${name} – Snaphound` : 'Snaphound';
   }, [name]);
   return (
-    <header className={picture ? 'page-header has-picture' : 'page-header'}>
-      {picture}
-      {breadcrumb && (
-        <nav className="breadcrumb" aria-label="Breadcrumb">
-          {breadcrumb}
-        </nav>
-      )}
-      <div className="page-header-row">
-        <div className="page-title">
-          <h1>{title}</h1>
-          {badge}
+    <Scene tone={tone}>
+      <header className={hound ? 'page-header has-hound' : 'page-header'}>
+        <div className="page-header-text">
+          {breadcrumb && (
+            <nav className="breadcrumb" aria-label="Breadcrumb">
+              {breadcrumb}
+            </nav>
+          )}
+          <div className="page-title">
+            <h1>{title}</h1>
+            {badge}
+          </div>
+          {description && <div className="page-description">{description}</div>}
+          {trail}
+          {actions && <div className="button-row">{actions}</div>}
         </div>
-        {actions && <div className="page-actions">{actions}</div>}
-      </div>
-      {description && <p className="page-description">{description}</p>}
-    </header>
+        {hound && <Hound className="hound-page" pointing={tone === 'bad'} collar={tone} />}
+      </header>
+    </Scene>
   );
 }
 

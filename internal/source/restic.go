@@ -22,12 +22,12 @@ func init() {
 			Placeholder: "/repos/nas  ·  rest:https://host:8000/nas  ·  s3:https://s3.example/bucket",
 			Help:        "Local path, REST server, S3, B2, Azure, Google Cloud Storage or SFTP location, as you would pass to restic -r."},
 		{Key: "password", Label: "Repository password", Type: "password", Secret: true, Required: true},
-		{Key: "rest_username", Label: "REST server user", Type: "text"},
-		{Key: "rest_password", Label: "REST server password", Type: "password", Secret: true},
-		{Key: "aws_access_key_id", Label: "S3 access key ID", Type: "text"},
-		{Key: "aws_secret_access_key", Label: "S3 secret access key", Type: "password", Secret: true},
-		{Key: "b2_account_id", Label: "B2 key ID", Type: "text"},
-		{Key: "b2_account_key", Label: "B2 application key", Type: "password", Secret: true},
+		{Key: "rest_username", Label: "REST server user", Type: "text", Places: []string{"rest"}},
+		{Key: "rest_password", Label: "REST server password", Type: "password", Secret: true, Places: []string{"rest"}},
+		{Key: "aws_access_key_id", Label: "S3 access key ID", Type: "text", Places: []string{"s3"}},
+		{Key: "aws_secret_access_key", Label: "S3 secret access key", Type: "password", Secret: true, Places: []string{"s3"}},
+		{Key: "b2_account_id", Label: "B2 key ID", Type: "text", Places: []string{"b2"}},
+		{Key: "b2_account_key", Label: "B2 application key", Type: "password", Secret: true, Places: []string{"b2"}},
 		caField,
 	}
 	register(Kind{
@@ -36,6 +36,14 @@ func init() {
 		Description: "restic repositories on local disk, REST server, S3-compatible storage, B2 or SFTP.",
 		Tools:       []string{"restic"},
 		Fields:      append(fields, sshFields...),
+		PlaceField:  "repository",
+		Places: []Place{
+			{ID: "folder", Label: "Folder on this server", Placeholder: "/backups/nas"},
+			{ID: "rest", Label: "REST server", Prefix: "rest:", Placeholder: "rest:http://nas.lan:8000/nas"},
+			{ID: "s3", Label: "S3", Prefix: "s3:", Placeholder: "s3:https://s3.example.com/bucket"},
+			{ID: "b2", Label: "Backblaze B2", Prefix: "b2:", Placeholder: "b2:bucket:path"},
+			{ID: "sftp", Label: "SFTP", Prefix: "sftp:", Placeholder: "sftp:user@nas.lan:/backups/nas"},
+		},
 	}, openRestic)
 }
 

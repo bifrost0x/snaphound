@@ -20,19 +20,19 @@ func init() {
 	fields := []Field{
 		{Key: "storage", Label: "Storage", Type: "select", Target: true, Required: true,
 			Options: []string{"filesystem", "s3", "b2", "sftp"}, Default: "filesystem"},
-		{Key: "path", Label: "Path", Type: "text", Target: true, Placeholder: "/repos/kopia",
+		{Key: "path", Places: []string{"filesystem", "sftp"}, Label: "Path", Type: "text", Target: true, Placeholder: "/backups/kopia",
 			Help: "Repository directory for filesystem and SFTP storage."},
-		{Key: "bucket", Label: "Bucket", Type: "text", Target: true, Help: "For S3 and B2 storage."},
-		{Key: "prefix", Label: "Prefix", Type: "text"},
-		{Key: "endpoint", Label: "S3 endpoint", Type: "text", Target: true, Placeholder: "s3.example.com:9000",
+		{Key: "bucket", Places: []string{"s3", "b2"}, Label: "Bucket", Type: "text", Target: true, Help: "For S3 and B2 storage."},
+		{Key: "prefix", Places: []string{"s3", "b2"}, More: true, Label: "Prefix", Type: "text"},
+		{Key: "endpoint", Places: []string{"s3"}, Label: "S3 endpoint", Type: "text", Target: true, Placeholder: "s3.example.com:9000",
 			Help: "Start with http:// for a server without TLS."},
-		{Key: "region", Label: "S3 region", Type: "text"},
-		{Key: "access_key", Label: "Access key ID", Type: "text", Help: "S3 access key or B2 key ID."},
-		{Key: "secret_key", Label: "Secret key", Type: "password", Secret: true,
+		{Key: "region", Places: []string{"s3"}, More: true, Label: "S3 region", Type: "text"},
+		{Key: "access_key", Places: []string{"s3", "b2"}, Label: "Access key ID", Type: "text", Help: "S3 access key or B2 key ID."},
+		{Key: "secret_key", Places: []string{"s3", "b2"}, Label: "Secret key", Type: "password", Secret: true,
 			Help: "S3 secret access key or B2 application key."},
-		{Key: "host", Label: "SFTP host", Type: "text", Target: true},
-		{Key: "port", Label: "SFTP port", Type: "text", Target: true, Placeholder: "22"},
-		{Key: "username", Label: "SFTP user", Type: "text"},
+		{Key: "host", Places: []string{"sftp"}, Label: "SFTP host", Type: "text", Target: true},
+		{Key: "port", Places: []string{"sftp"}, More: true, Label: "SFTP port", Type: "text", Target: true, Placeholder: "22"},
+		{Key: "username", Places: []string{"sftp"}, Label: "SFTP user", Type: "text"},
 		{Key: "password", Label: "Repository password", Type: "password", Secret: true, Required: true},
 		caField,
 	}
@@ -42,6 +42,13 @@ func init() {
 		Description: "Kopia repositories on local disk, S3-compatible storage, B2 or SFTP.",
 		Tools:       []string{"kopia"},
 		Fields:      append(fields, sshFields...),
+		PlaceField:  "storage",
+		Places: []Place{
+			{ID: "filesystem", Label: "Folder on this server"},
+			{ID: "s3", Label: "S3"},
+			{ID: "b2", Label: "Backblaze B2"},
+			{ID: "sftp", Label: "SFTP"},
+		},
 	}, openKopia)
 }
 

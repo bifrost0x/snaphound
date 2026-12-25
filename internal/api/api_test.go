@@ -577,3 +577,28 @@ func TestStoredCredentialsAreNotSentElsewhere(t *testing.T) {
 		t.Errorf("%d %s", code, list)
 	}
 }
+
+// The text of a feed may be larger than a request is allowed to be, so the
+// interface sends the switch without it.
+func TestFeedIsSwitchedWithoutItsText(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	ctx := context.Background()
+	const text = "rule a { condition: false }"
+	if err := e.st.SaveFeed(ctx, service.YaraForge, "Feed", text, "note"); err != nil {
+		t.Fatal(err)
+	}
+	rule, err := e.st.FeedRule(ctx, service.YaraForge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{false, true} {
+		if code := e.do("PUT", fmt.Sprintf("/api/v1/rules/%d", rule.ID), map[string]any{"kind": "yara", "name": "Feed", "body": "", "enabled": on}, nil); code != 200 {
+			t.Fatalf("switch to %v: %d", on, code)
+		}
+		got, err := e.st.Rule(ctx, rule.ID)
+		if err != nil || got.Enabled != on || got.Body != text {
+			t.Fatalf("after switching to %v: enabled %v, %d bytes, %v", on, got.Enabled, len(got.Body), err)
+		}
+	}
+}

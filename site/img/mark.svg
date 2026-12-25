@@ -1,7 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Snaphound">
-  <rect width="64" height="64" rx="14" fill="#12151c"/>
-  <path d="M22 13l16-1 5 9 15 8.5 1 5.5-4.5 4.500L42 42l-4 11H21l-3-29z" fill="#f2efe8"/>
-  <path d="M53.500 27l4.500 2.500 1 5.500-4-1z" fill="#12151c"/>
-  <circle cx="42" cy="25" r="2.200" fill="#12151c"/>
-  <path d="M15 15l17-2.500 3 17-6.500 19.500L18 41z" fill="#8c9bff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 64" role="img" aria-label="Snaphound">
+  <g transform="translate(21.500 27.500) scale(.38)">
+    <path fill="#ffd0a3" d="M-46 34C-62-8-40-58 8-64C40-67 62-52 80-34C112-28 146-22 168-12C184-4 184 18 170 28C140 44 96 48 62 48C30 62-20 66-46 34Z"/>
+    <path fill="#d98f58" d="M66 47C98 47 140 43 168 28C160 46 118 60 82 58Z"/>
+    <path fill="#14241d" stroke="#6f8a7c" stroke-width="3" d="M150-19C166-26 188-16 188-2C188 10 176 14 168 8C160 2 152-8 150-19Z"/>
+    <path fill="none" stroke="#b9642f" stroke-width="4" stroke-linecap="round" d="M78 25C108 30 140 26 160 15M42-43Q56-50 68-40"/>
+    <ellipse fill="#14241d" cx="56" cy="-24" rx="8" ry="9"/>
+    <circle fill="#fff" cx="58.500" cy="-27" r="2.500"/>
+    <path fill="#8a4420" d="M-10-54C18-58 28-34 26-4C24 36 18 78-8 84C-36 88-48 52-42 16C-38-16-34-48-10-54Z"/>
+  </g>
 </svg>

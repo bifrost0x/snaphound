@@ -195,7 +195,7 @@ export function FindingDrawer({
                 </div>
               )}
               <div>
-                <dt>Workload</dt>
+                <dt>Machine</dt>
                 <dd>
                   <Link to={`/workloads/${x.workload_id}`} className="name">
                     {visible(x.workload_name)}

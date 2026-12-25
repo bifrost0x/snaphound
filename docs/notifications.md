@@ -1,6 +1,6 @@
 # Notifications
 
-Channels are set up under Alerts. Adding one sends a test message right away. "Accepted" means that
+Channels are set up under *Protection → Messages to you*. Adding one sends a test message right away. "Accepted" means that
 the service took the message; only your phone can tell whether it arrived.
 
 | Event | Severity |

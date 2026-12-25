@@ -38,7 +38,7 @@ func init() {
 			{Key: "server", Label: "Server", Type: "text", Target: true, Required: true, Placeholder: "pbs.lan:8007",
 				Help: "Host name or address, with the port if it is not 8007."},
 			{Key: "datastore", Label: "Datastore", Type: "text", Required: true},
-			{Key: "namespace", Label: "Namespace", Type: "text",
+			{Key: "namespace", Label: "Namespace", Type: "text", More: true,
 				Help: "Leave empty to read the root namespace and everything below it."},
 			{Key: "token_id", Label: "API token ID", Type: "text", Required: true,
 				Placeholder: "snaphound@pbs!read",
@@ -48,12 +48,12 @@ func init() {
 				Placeholder: "AA:BB:… (SHA-256)",
 				Help: "Required for the self-signed certificate PBS ships with. Shown on the PBS dashboard. " +
 					"Leave empty only if the certificate is signed by a public authority."},
-			{Key: "vm_files", Label: "Virtual machines", Type: "select", Options: []string{vmFiles, vmBlocks}, Default: vmFiles,
+			{Key: "vm_files", Label: "Virtual machines", Type: "select", More: true, Options: []string{vmFiles, vmBlocks}, Default: vmFiles,
 				Help: "Files are checked like those of any other backup. The first scan reads all used space of each machine."},
-			{Key: "key", Label: "Encryption key", Type: "textarea", Secret: true, Placeholder: "{\"kdf\": …}",
+			{Key: "key", Label: "Encryption key", Type: "textarea", More: true, Secret: true, Placeholder: "{\"kdf\": …}",
 				Help: "Only for backups encrypted on the client: the content of the key file. Proxmox VE keeps it in " +
 					"/etc/pve/priv/storage/<name>.enc, the client in ~/.config/proxmox-backup/encryption-key.json."},
-			{Key: "key_password", Label: "Password of the key", Type: "password", Secret: true,
+			{Key: "key_password", Label: "Password of the key", Type: "password", More: true, Secret: true,
 				Help: "Leave empty if the key file has none."},
 		},
 	}, openPBS)
@@ -85,12 +85,9 @@ var (
 )
 
 func openPBS(env Env, cfg, sec map[string]string) (Source, error) {
-	server := cfg["server"]
-	if !pbsHost.MatchString(server) {
-		return nil, errors.New("server must be a host name or address, optionally with a port")
-	}
-	if !strings.Contains(strings.TrimPrefix(server, "["), ":") || strings.HasSuffix(server, "]") {
-		server += ":8007"
+	server, err := pbsAddress(cfg["server"])
+	if err != nil {
+		return nil, err
 	}
 	if !pbsID.MatchString(cfg["datastore"]) {
 		return nil, errors.New("datastore name contains unsupported characters")

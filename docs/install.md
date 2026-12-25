@@ -1,7 +1,7 @@
 # Install
 
 Snaphound needs one process, one data directory and read access to your backups. 1 GB of memory is enough for
-file workloads with YARA; ClamAV needs about 2 GB on top.
+file backups with YARA; ClamAV needs about 2 GB on top.
 
 ## Docker Compose
 

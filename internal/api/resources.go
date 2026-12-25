@@ -57,6 +57,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/sources", s.guard(anyRole, s.listSources))
 	m.HandleFunc("POST "+v+"/sources", s.guard(admin, s.createSource))
 	m.HandleFunc("POST "+v+"/sources/test", s.guard(admin, s.testSource))
+	m.HandleFunc("GET "+v+"/sources/discover", s.guard(admin, s.discoverSources))
+	m.HandleFunc("POST "+v+"/sources/pbs/certificate", s.guard(admin, s.pbsCertificate))
+	m.HandleFunc("POST "+v+"/sources/pbs/datastores", s.guard(admin, s.pbsDatastores))
 	m.HandleFunc("PUT "+v+"/sources/{id}", s.guard(admin, s.updateSource))
 	m.HandleFunc("DELETE "+v+"/sources/{id}", s.guard(admin, s.deleteSource))
 	m.HandleFunc("POST "+v+"/sources/{id}/sync", s.guard(admin, s.syncSource))
@@ -496,7 +499,7 @@ func (s *Server) setFindingStatus(w http.ResponseWriter, r *http.Request, p *pri
 	}
 	detail := in.Status
 	if in.SameRule {
-		detail += " (all findings of this rule in the workload)"
+		detail += " (all findings of this rule on the machine)"
 	}
 	s.audit(r, p, "finding.status", "finding:"+strconv.FormatInt(id, 10), detail)
 	s.writeJSON(w, http.StatusNoContent, nil)

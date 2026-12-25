@@ -11,13 +11,14 @@
 <meta property="og:description" content="Know which backup is clean.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="img/share.png">
-<meta name="theme-color" content="#0e1116">
+<meta name="theme-color" content="#45dd97">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="wrap top">
+<header class="flood">
+<div class="wrap top">
   <a href="#main" class="brand"><img src="img/logo.svg" alt="Snaphound" width="168" height="42"></a>
   <nav aria-label="Main">
     <a href="#detection">Detection</a>
@@ -25,17 +26,24 @@
     <a href="#install">Install</a>
     <a href="https://github.com/bifrost0x/snaphound">GitHub</a>
   </nav>
+</div>
 </header>
 
 <main id="main">
-<section class="hero wrap">
+<section class="flood scene">
+<div class="wrap hero">
   <div class="hero-text">
     <h1>Know which backup is clean.</h1>
     <p class="lead">Your backup job also ran the night the ransomware did. Snaphound reads your Proxmox, restic, Kopia and Borg
     backups and names the last snapshot from before.</p>
     <p class="actions"><a class="button" href="#install">Install Snaphound</a> <a class="quiet" href="https://github.com/bifrost0x/snaphound">Read the source</a></p>
   </div>
-  <img class="shot" src="img/overview.png" width="1440" height="900" alt="Snaphound overview: three servers with their verdict, the last clean snapshot and a strip of recent scans. One server is marked suspicious.">
+  <img class="hound" src="img/hound.svg" width="540" height="374" alt="">
+</div>
+</section>
+
+<section class="wrap">
+  <img class="shot" src="img/overview.png" width="1440" height="900" alt="Start page on an orange ground: fileserver looks encrypted since December 22. A hound stands at the last clean backup on a trail of paw prints and points at the three after it.">
 </section>
 
 <section id="detection" class="wrap split">
@@ -53,7 +61,7 @@
     <h2>It looks for malware in old backups</h2>
     <p>Load YARA rules, connect ClamAV or paste a list of SHA-256 hashes. A hash published today is checked against every snapshot
     already indexed, without reading the backups again.</p>
-    <p>A hunt shows when a file first appeared, when it was last seen, and in which backup.</p>
+    <p>The search shows when a file first appeared, when it was last seen, and in which backup.</p>
   </div>
   <img class="shot" src="img/infected.png" width="1440" height="900" loading="lazy" alt="Snapshot page of a workstation: a file in the downloads folder matches a hash list.">
 </section>

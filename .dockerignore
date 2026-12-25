@@ -6,3 +6,5 @@ site
 test
 brand
 *.md
+backups
+.env*

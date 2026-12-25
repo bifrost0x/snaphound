@@ -1,0 +1,284 @@
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { api, errorText } from '../api/client';
+import type { Overview, RuleItem } from '../api/types';
+import { useFeedback } from '../components/Dialog';
+import { IconCheck, IconChevronRight, IconUnknown, IconWarning } from '../components/icons';
+import { RecordLine, finished } from '../components/Protection';
+import { visible, visibleText } from '../components/text';
+import { Async, Button, ButtonLink, CodeBox, Notice, PageHeader, Switch } from '../components/ui';
+import { plural } from '../lib/format';
+import { feedSwitch, guards } from '../lib/guards';
+import { useIsAdmin } from '../lib/session';
+import { useApi } from '../lib/useApi';
+
+type State = 'on' | 'off' | 'warn';
+
+function Guard({
+  state,
+  title,
+  children,
+  action,
+  more,
+}: {
+  state: State;
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+  more?: ReactNode;
+}) {
+  const label = { on: 'On', off: 'Off', warn: 'Needs attention' }[state];
+  return (
+    <li className={`guard guard-${state}`}>
+      <span className="guard-state">
+        {state === 'on' ? <IconCheck size={22} /> : state === 'warn' ? <IconWarning size={22} /> : <IconUnknown size={22} />}
+        <span className="visually-hidden">{label}</span>
+      </span>
+      <div className="guard-text">
+        <h2>{title}</h2>
+        <p>{children}</p>
+        {more}
+      </div>
+      {action && <div className="guard-action">{action}</div>}
+    </li>
+  );
+}
+
+/** Public YARA rules as a switch. Nothing is downloaded before somebody turns it on. */
+function MalwareGuard({ overview: o, rules, onChanged }: { overview: Overview; rules: RuleItem[]; onChanged: () => Promise<void> }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const feed = rules.find((r) => r.feed);
+  const on = !!feed?.enabled;
+
+  const run = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    setError('');
+    try {
+      toast(await fn());
+      setAsking(false);
+      await onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+  const load = () => run(async () => `On: ${(await api.post<{ note: string }>('/rules/feed')).note}`);
+  const toggle = (next: boolean) => {
+    if (next && !feed) return setAsking(true);
+    void run(async () => {
+      await api.put(`/rules/${feed!.id}`, feedSwitch(feed!, next));
+      return next ? 'Known malware is looked for again' : 'Known malware is no longer looked for';
+    });
+  };
+
+  if (!o.engines.yara_available) {
+    return (
+      <Guard state="off" title="Known malware">
+        Needs the program YARA, which is missing on this server. The container image includes it.
+      </Guard>
+    );
+  }
+  return (
+    <Guard
+      state={on && feed.feed_error ? 'warn' : on || o.engines.yara_rules > 0 ? 'on' : 'off'}
+      title="Known malware"
+      action={isAdmin && <Switch label="Look for known malware" checked={on} disabled={busy} onChange={toggle} />}
+      more={
+        <>
+          {asking && (
+            <div className="guard-ask">
+              <p>
+                This server downloads the rule collection YARA Forge Core from github.com, now and once a week. Nothing about your backups
+                is sent. Each rule keeps the licence of its author; some have none.
+              </p>
+              <div className="button-row">
+                <Button variant="primary" busy={busy} disabled={busy} onClick={load}>
+                  Download and turn on
+                </Button>
+                <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+          {error && (
+            <Notice tone="error" title="That did not work">
+              <span className="verbatim">{error}</span>
+            </Notice>
+          )}
+          {on && feed.feed_error && <p className="text-warning">The last update failed: {visible(feed.feed_error)}</p>}
+        </>
+      }
+    >
+      {on
+        ? 'New and changed files are compared with about 5,000 public rules for malware.'
+        : o.engines.yara_rules > 0
+          ? 'Only your own rules are in use. The switch adds about 5,000 public ones.'
+          : 'Compares new and changed files with about 5,000 public rules for malware. Best turned on before the first scan.'}
+    </Guard>
+  );
+}
+
+function ClamGuard({ overview: { engines } }: { overview: Overview }) {
+  const [open, setOpen] = useState(false);
+  if (engines.clamav_available) {
+    return (
+      <Guard state="on" title="Virus scanner">
+        ClamAV checks new and changed files. Its signatures are updated every day.
+      </Guard>
+    );
+  }
+  if (engines.clamav_address) {
+    return (
+      <Guard state="warn" title="Virus scanner">
+        ClamAV is set up at {engines.clamav_address} but does not answer. After a start it needs a few minutes.
+      </Guard>
+    );
+  }
+  return (
+    <Guard
+      state="off"
+      title="Virus scanner"
+      action={
+        <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Hide' : 'Set up'}
+        </Button>
+      }
+      more={
+        open && (
+          <div className="guard-ask">
+            <p>
+              In Dockhand or another interface set the variables <code>COMPOSE_PROFILES=clamav</code> and{' '}
+              <code>SNAPHOUND_CLAMD=clamav:3310</code> and deploy again. On the command line, next to compose.yaml:
+            </p>
+            <CodeBox text={"echo 'SNAPHOUND_CLAMD=clamav:3310' >> .env\ndocker compose --profile clamav up -d"} copyLabel="Copy commands" />
+          </div>
+        )
+      }
+    >
+      Adds ClamAV with daily signatures. Needs about 2 GB of memory and makes the first scan about three times as long.
+    </Guard>
+  );
+}
+
+export function ProtectionPage() {
+  const isAdmin = useIsAdmin();
+  const overview = useApi<Overview>('/overview', { poll: 20_000 });
+  const rules = useApi<RuleItem[]>('/rules');
+  const reload = async () => {
+    await Promise.all([overview.reload(), rules.reload()]);
+  };
+  const list = overview.data && guards(overview.data);
+  const on = list?.filter((g) => g.on).length ?? 0;
+
+  return (
+    <>
+      <PageHeader
+        title={!list ? 'Protection' : on === list.length ? 'Everything is on guard' : `${on} of ${list.length} guards are on`}
+        documentTitle="Protection"
+        hound
+        tone={list && on === list.length ? 'ok' : 'none'}
+        description="What Snaphound watches for you, and who it tells."
+      />
+      <Async state={overview}>
+        {(o) => {
+          const drilled = o.workloads.filter((w) => finished(w.drill));
+          const blind = drilled.filter((w) => !w.drill?.result.smallest);
+          const smallest = Math.min(...drilled.map((w) => w.drill?.result.smallest || Infinity));
+          const late = o.workloads.filter((w) => w.overdue);
+          const { alerts, summary } = o;
+          return (
+            <Async state={rules}>
+              {(r) => (
+                <div className="stack-lg">
+                  <ul className="guards">
+                    <Guard
+                      state={blind.length > 0 ? 'warn' : 'on'}
+                      title="Ransomware"
+                      action={blind[0] && <ButtonLink to={`/workloads/${blind[0].id}`}>Show</ButtonLink>}
+                    >
+                      Compares every backup with the one before and raises the alarm when many files were encrypted.
+                      {blind.length > 0
+                        ? ` The weekly practice attack went unnoticed in ${blind.length === 1 ? visibleText(blind[0]?.name ?? '') : plural(blind.length, 'machine')}.`
+                        : Number.isFinite(smallest)
+                          ? ` The weekly practice attack was noticed from ${plural(smallest, 'file')} on.`
+                          : ' A practice attack tests this every week.'}
+                    </Guard>
+                    <MalwareGuard overview={o} rules={r} onChanged={reload} />
+                    <ClamGuard overview={o} />
+                    <Guard
+                      state={summary.source_errors > 0 || late.length > 0 ? 'warn' : 'on'}
+                      title="Missing backups"
+                      action={
+                        summary.source_errors > 0 ? (
+                          <ButtonLink to="/sources">Show</ButtonLink>
+                        ) : (
+                          late.length > 0 && <ButtonLink to="/workloads">Show</ButtonLink>
+                        )
+                      }
+                    >
+                      {summary.source_errors > 0
+                        ? `${plural(summary.source_errors, 'connected backup')} did not answer.`
+                        : late.length > 0
+                          ? `${late.length === 1 ? visibleText(late[0]?.name ?? '') : plural(late.length, 'machine')} should have had a new backup by now.`
+                          : 'Learns the rhythm of each machine and tells you when a backup does not arrive.'}
+                    </Guard>
+                    <Guard
+                      state={alerts.channels === 0 ? 'off' : alerts.failing > 0 ? 'warn' : 'on'}
+                      title="Messages to you"
+                      action={
+                        isAdmin && (
+                          <ButtonLink to="/settings/notifications" variant={alerts.channels === 0 ? 'primary' : 'default'}>
+                            {alerts.channels === 0 ? 'Set up' : 'Change'}
+                          </ButtonLink>
+                        )
+                      }
+                    >
+                      {alerts.channels === 0
+                        ? alerts.partial > 0
+                          ? 'Only critical alarms are sent. Encrypted and missing backups are not.'
+                          : 'Nobody is told when something happens. Use ntfy, Gotify, Telegram, WhatsApp or e-mail.'
+                        : alerts.failing > 0
+                          ? `${alerts.failing} of ${plural(alerts.channels, 'channel')} refused the last message.`
+                          : alerts.proven === 0
+                            ? 'Set up. No message has been sent yet, so send a test message.'
+                            : `${alerts.proven} of ${plural(alerts.channels, 'channel')} accepted the last message.`}
+                    </Guard>
+                  </ul>
+                  <ul className="choices">
+                    {' '}
+                    {summary.sensitive_files > 0 && (
+                      <li>
+                        <Link to="/findings?view=sensitive" className="choice choice-quiet">
+                          <span>
+                            <strong>{plural(summary.sensitive_files, 'file')} with secrets</strong>
+                            <span className="muted">Keys, tokens, IBANs or card numbers that lie readable in your backups</span>
+                          </span>
+                          <IconChevronRight size={20} />
+                        </Link>
+                      </li>
+                    )}
+                    <li>
+                      <Link to="/rules" className="choice choice-quiet">
+                        <span>
+                          <strong>Own rules</strong>
+                          <span className="muted">For experts: write YARA rules or paste lists of known bad hashes</span>
+                        </span>
+                        <IconChevronRight size={20} />
+                      </Link>
+                    </li>
+                  </ul>
+                  <RecordLine record={o.record} />
+                </div>
+              )}
+            </Async>
+          );
+        }}
+      </Async>
+    </>
+  );
+}

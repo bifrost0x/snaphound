@@ -37,8 +37,8 @@ import {
 } from '../components/ui';
 import { formatBytes, formatDuration, formatNumber, formatShare, plural } from '../lib/format';
 import { kindLabel } from '../lib/labels';
-import { Hound } from '../components/Hound';
-import { stripesOf, timezone } from '../lib/hound';
+import { Dots } from '../components/Trail';
+import { trailOf, timezone } from '../lib/hound';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -114,9 +114,9 @@ function VerdictBanner({
     Icon = IconCheck;
     title = image ? 'No unusual change or encryption pattern' : 'No sign of malware or encryption';
     body = sn.stats.first ? (
-      <p>This is the first indexed snapshot of the workload. Changes are compared from the next one on.</p>
+      <p>This is the first indexed backup of the machine. Changes are compared from the next one on.</p>
     ) : (
-      reasons.length === 0 && <p>{image ? 'The' : 'No open signature or hash match, and the'} changes fit the history of this workload.</p>
+      reasons.length === 0 && <p>{image ? 'The' : 'No open signature or hash match, and the'} changes fit the history of this machine.</p>
     );
   } else {
     title = 'Incomplete: parts of this snapshot could not be read';
@@ -202,8 +202,8 @@ function FindingsTab({
     <div className="stack">
       {total > FINDINGS_LIMIT && (
         <Notice tone="warning">
-          This workload has {formatNumber(total)} findings; the {FINDINGS_LIMIT} most severe were checked for this snapshot.{' '}
-          <Link to={`/findings?workload=${sn.workload_id}&status=any`}>Show all findings of the workload</Link>
+          This machine has {formatNumber(total)} findings; the {FINDINGS_LIMIT} most severe were checked for this snapshot.{' '}
+          <Link to={`/findings?workload=${sn.workload_id}&status=any`}>Show all findings of the machine</Link>
         </Notice>
       )}
       {findings.length === 0 ? (
@@ -392,8 +392,8 @@ export function SnapshotPage() {
       (sn.seq !== null && f.first_seq !== null && f.first_seq <= sn.seq && (f.last_seq === null || f.last_seq >= sn.seq)),
   );
 
-  const stripes = workload.data ? stripesOf(workload.data, workload.data.nights) : [];
-  const place = stripes.findIndex((r) => r.id === sn.id);
+  const steps = workload.data ? trailOf(workload.data, workload.data.nights) : [];
+  const place = steps.findIndex((r) => r.id === sn.id);
 
   const retry = async () => {
     try {
@@ -416,18 +416,16 @@ export function SnapshotPage() {
       <PageHeader
         breadcrumb={
           <>
-            <Link to="/workloads">Workloads</Link>
+            <Link to="/workloads">Machines</Link>
             <IconChevronRight size={12} />
             <Link to={`/workloads/${w.id}`} className="name">
               {visible(w.name)}
             </Link>
           </>
         }
-        picture={
-          place >= 0 && (
-            <Hound looks={stripes.map((r) => r.look)} churn={stripes.map((r) => r.churn)} faded={place} className="hound-page" />
-          )
-        }
+        hound
+        tone={sn.state !== 'scanned' || sn.verdict === 'unknown' ? 'none' : sn.verdict === 'clean' ? 'ok' : 'bad'}
+        trail={place >= 0 && <Dots looks={steps.map((r) => r.look)} place={place} />}
         title={<DateTime value={sn.taken_at} />}
         documentTitle={`Snapshot of ${w.name}`}
         badge={<SnapshotBadge state={sn.state} verdict={sn.verdict} />}

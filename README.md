@@ -7,12 +7,11 @@ A backup that runs every night also backs up the night the ransomware ran. Snaph
 already have, snapshot by snapshot, and answers the question that matters on that day: which one is the last
 clean one?
 
-![Overview](docs/screenshots/overview.png)
+![The start page after an alarm](docs/screenshots/overview.png)
 
-Each workload is a hound that grows with its backups: one stripe per day with a backup, the newest at the head, wider
-the more changed. The green collar sits on the last clean one, charred stripes look encrypted, crimson ones hold
-malware. Go back in time with the slider to see how many files a backup holds and how many days a restore from it
-would lose.
+The backups of a machine are a trail of paw prints, one per day with a backup and the newest on the right. The hound
+stands at the last clean one, marked green, and points when something bad comes after it. Drag the ring along the trail
+to go back further; the page shows what a restore would bring and what you would lose.
 
 ## What it does
 
@@ -25,16 +24,16 @@ would lose.
   already indexed, without reading the backups again.
 - **Hunts.** Searches all indexed snapshots for a hash, a file name or a YARA rule and shows first and last
   occurrence.
-- **Names the last clean snapshot** per workload, lets you download files from it and shows the native command to restore
+- **Names the last clean snapshot** per machine, lets you download files from it and shows the native command to restore
   all of it.
 - **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. Only the kind and
   the count are stored, never the value.
-- **Notices missing and incomplete backups.** Learns how often each workload is backed up and tells you when the next one
+- **Notices missing and incomplete backups.** Learns how often each machine is backed up and tells you when the next one
   does not arrive, or when files in it cannot be read.
 - **Reads backups back.** Once a week it compares random files of the newest backup with what the scan saw.
-- **Tests itself.** Once a week it simulates an attack on the index of every clean workload and shows from how many
+- **Tests itself.** Once a week it simulates an attack on the index of every clean machine and shows from how many
   encrypted files on an alarm is raised, and where none would be.
-- **Helps on the day.** After a finding the workload page shows where it began, which newer files a restore would
+- **Helps on the day.** After a finding the page of the machine shows where it began, which newer files a restore would
   lose, and what to do in which order.
 - **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, and sends a weekly or monthly
   report. See [docs/notifications.md](docs/notifications.md).
@@ -67,8 +66,9 @@ docker compose exec snaphound snaphound setup-code
 Open <http://127.0.0.1:8484>, enter the setup code and create the administrator. The port is bound to the
 loopback address until you change `SNAPHOUND_BIND`.
 
-Before you add a source, open *Rules* and choose signatures for known malware. For ClamAV set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with
-`docker compose --profile clamav up -d`.
+*Connect a backup* lists what was found in the folder from `SNAPHOUND_BACKUPS`; the rest asks for an address and a
+password or token. To look for known malware from the first scan on, turn that on under *Protection* before. For ClamAV
+set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with `docker compose --profile clamav up -d`.
 
 Dockhand can deploy the same file straight from Git; see [Install](docs/install.md#dockhand).
 

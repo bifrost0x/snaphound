@@ -33,7 +33,7 @@ list reaches back into history without reading backups.
 touches the index, so an interrupted scan leaves no trace there. After an orderly stop it is repeated; if the process
 died, that counts as a failed attempt, so that one snapshot cannot keep the service in a restart loop.
 
-**Snapshots are scanned oldest first, per workload.** Comparison needs the previous state. Snapshots that appear
+**Snapshots are scanned oldest first, per workload.** A workload is what the interface calls a machine. Comparison needs the previous state. Snapshots that appear
 later but are older than the index are skipped.
 
 **Native tools instead of format parsers.** The adapters call the original programs with argument vectors, never

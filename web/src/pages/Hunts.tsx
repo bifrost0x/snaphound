@@ -41,29 +41,30 @@ export function Hunts() {
   const newHunt = isAdmin && (
     <ButtonLink to="/hunts/new" variant="primary">
       <IconPlus />
-      New hunt
+      New search
     </ButtonLink>
   );
   return (
     <>
       <PageHeader
-        title="Hunts"
-        description="Look for indicators across the whole backup history, for example after reading about a new campaign."
+        breadcrumb={<Link to="/search">Search</Link>}
+        title="Expert search"
+        description="For lists of hashes, name patterns and YARA rules, across every scanned backup."
         actions={hunts.data && hunts.data.length > 0 && newHunt}
       />
       <Async state={hunts}>
         {(list) =>
           list.length === 0 ? (
-            <Empty title="No hunts so far" action={newHunt}>
-              A hunt answers “was this file ever in one of my backups, and since when?”. Hashes and path patterns are answered from the
-              index within seconds; YARA rules read the backed-up content.
+            <Empty title="No expert search yet" action={newHunt}>
+              Looking for one file? The <Link to="/search">simple search</Link> is quicker. Hashes and name patterns take seconds here, a
+              YARA rule reads the backed-up files and can take hours.
             </Empty>
           ) : (
             <div className="table-wrap">
               <table className="table stackable">
                 <thead>
                   <tr>
-                    <th>Hunt</th>
+                    <th>Search</th>
                     <th>State</th>
                     <th className="right">Matches</th>
                     <th>Started by</th>
@@ -73,7 +74,7 @@ export function Hunts() {
                 <tbody>
                   {list.map((h) => (
                     <tr key={h.id}>
-                      <td data-label="Hunt">
+                      <td data-label="Search">
                         <Link to={`/hunts/${h.id}`} className="strong-link verbatim">
                           {visible(h.name)}
                         </Link>
@@ -120,21 +121,25 @@ export function HuntForm() {
   const [paths, setPaths] = useState('');
   const [yara, setYara] = useState('');
   const [scope, setScope] = useState<number[]>([]);
+  const [what, setWhat] = useState<'hashes' | 'paths' | 'yara'>(params.get('hash') ? 'hashes' : 'paths');
   const [raise, setRaise] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const first = lines(paths)[0] ?? lines(hashes)[0]?.slice(0, 16);
+  const defaultName = first ? first.slice(0, 80) : 'YARA rule';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const spec = { hashes: lines(hashes), paths: lines(paths), yara: yara.trim() ? yara : '', workload_ids: scope, raise_findings: raise };
     if (spec.hashes.length === 0 && spec.paths.length === 0 && !spec.yara) {
-      setError('Enter at least one hash, path pattern or YARA rule.');
+      setError('Enter a name, a hash or a YARA rule.');
       return;
     }
     setBusy(true);
     setError('');
     try {
-      const { id } = await api.post<{ id: number }>('/hunts', { name: name.trim(), spec });
+      const { id } = await api.post<{ id: number }>('/hunts', { name: name.trim() || defaultName, spec });
       navigate(`/hunts/${id}`);
     } catch (err) {
       setError(errorText(err));
@@ -144,86 +149,114 @@ export function HuntForm() {
 
   return (
     <>
-      <PageHeader breadcrumb={<Link to="/hunts">Hunts</Link>} title="New hunt" />
+      <PageHeader breadcrumb={<Link to="/hunts">Expert search</Link>} title="New expert search" />
       <form className="form" onSubmit={submit}>
-        <TextField
-          label="Name"
-          required
-          maxLength={80}
-          placeholder="LockBit droppers, December"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <TextArea
-          label="SHA-256 hashes"
-          optional
-          mono
-          rows={5}
-          help="One per line."
-          value={hashes}
-          onChange={(e) => setHashes(e.target.value)}
-        />
-        <TextArea
-          label="Path patterns"
-          optional
-          mono
-          rows={4}
-          help={
-            <>
-              One per line, case-sensitive. <code>*</code> matches any text including slashes, <code>?</code> one character,{' '}
-              <code>[a-z]</code> a range. Without wildcards the text is matched anywhere in the path.
-            </>
-          }
-          placeholder={'*.lockbit\n/home/*/Downloads/*.exe'}
-          value={paths}
-          onChange={(e) => setPaths(e.target.value)}
-        />
-        <TextArea
-          label="YARA rule"
-          optional
-          mono
-          rows={8}
-          disabled={engines && !engines.yara_available}
-          help={
-            engines && !engines.yara_available
-              ? 'YARA is not installed on the server, so content hunts are not possible.'
-              : 'Content hunts read the backed-up data from the repository. On large repositories this can take hours.'
-          }
-          value={yara}
-          onChange={(e) => setYara(e.target.value)}
-        />
         <fieldset className="fieldset">
-          <legend>Workloads</legend>
-          <p className="help">
-            {scope.length === 0
-              ? 'All workloads are searched. Select some to narrow the hunt.'
-              : `${plural(scope.length, 'workload')} selected.`}
-          </p>
-          <div className="check-grid">
-            {workloads.data?.map((w) => (
-              <Checkbox
-                key={w.id}
-                label={<span className="name">{visible(w.name)}</span>}
-                checked={scope.includes(w.id)}
-                onChange={(on) => setScope((prev) => (on ? [...prev, w.id] : prev.filter((x) => x !== w.id)))}
-              />
+          <legend>What do you have?</legend>
+          <div className="segmented">
+            {(
+              [
+                ['paths', 'A name or folder', paths],
+                ['hashes', 'Hashes', hashes],
+                ['yara', 'A YARA rule', yara],
+              ] as const
+            ).map(([id, label, value]) => (
+              <label key={id}>
+                <input type="radio" name="what" checked={what === id} onChange={() => setWhat(id)} />
+                <span>
+                  {label}
+                  {value.trim() && what !== id && ' (filled in)'}
+                </span>
+              </label>
             ))}
           </div>
         </fieldset>
-        <Checkbox
-          label="Raise findings for matches"
-          help="Hash and YARA matches then mark the affected snapshots as infected."
-          checked={raise}
-          onChange={setRaise}
-        />
+        {what === 'hashes' && (
+          <TextArea
+            label="SHA-256 hashes"
+            mono
+            rows={6}
+            help="One per line, as published in reports about an attack."
+            value={hashes}
+            onChange={(e) => setHashes(e.target.value)}
+          />
+        )}
+        {what === 'paths' && (
+          <TextArea
+            label="Name patterns"
+            mono
+            rows={4}
+            help={
+              <>
+                One per line, case-sensitive. <code>*</code> stands for any text, <code>?</code> for one character. Without them the text
+                may be anywhere in the path.
+              </>
+            }
+            placeholder={'*.lockbit\n/home/*/Downloads/*.exe'}
+            value={paths}
+            onChange={(e) => setPaths(e.target.value)}
+          />
+        )}
+        {what === 'yara' && (
+          <TextArea
+            label="YARA rule"
+            mono
+            rows={10}
+            disabled={engines && !engines.yara_available}
+            help={
+              engines && !engines.yara_available
+                ? 'YARA is not installed on this server, so this search is not possible.'
+                : 'Reads the backed-up files. With large backups this can take hours.'
+            }
+            value={yara}
+            onChange={(e) => setYara(e.target.value)}
+          />
+        )}
+        <details className="more">
+          <summary>
+            More options <span>name, machines, alarm</span>
+          </summary>
+          <div className="form-fields">
+            <TextField
+              label="Name"
+              optional
+              maxLength={80}
+              placeholder={defaultName}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <fieldset className="fieldset">
+              <legend>Machines</legend>
+              <p className="help">
+                {scope.length === 0 ? 'All are searched unless you select some.' : `${plural(scope.length, 'machine')} selected.`}
+              </p>
+              <div className="check-grid">
+                {workloads.data?.map((w) => (
+                  <Checkbox
+                    key={w.id}
+                    label={<span className="name">{visible(w.name)}</span>}
+                    checked={scope.includes(w.id)}
+                    onChange={(on) => setScope((prev) => (on ? [...prev, w.id] : prev.filter((x) => x !== w.id)))}
+                  />
+                ))}
+              </div>
+            </fieldset>
+            <Checkbox
+              label="Treat matches as malware"
+              help="Hash and YARA matches then mark the affected backups as infected."
+              checked={raise}
+              onChange={setRaise}
+            />
+          </div>
+        </details>
         {error && (
-          <Notice tone="error" title="The hunt was not started">
+          <Notice tone="error" title="The search was not started">
             <pre className="verbatim-block">{error}</pre>
           </Notice>
         )}
         <div className="button-row">
           <Button type="submit" variant="primary" busy={busy}>
-            Start hunt
+            Search
           </Button>
           <ButtonLink to="/hunts" variant="ghost">
             Cancel
@@ -250,7 +283,7 @@ export function HuntDetail() {
   const cancel = async () => {
     try {
       await api.post(`/hunts/${id}/cancel`);
-      toast('Hunt cancelled');
+      toast('Search cancelled');
     } catch (err) {
       toast(errorText(err), 'error');
     }
@@ -260,16 +293,16 @@ export function HuntDetail() {
   const remove = async () => {
     if (
       !(await confirm({
-        title: 'Delete this hunt?',
-        body: <p>The hunt and its result list are removed. Findings it raised stay.</p>,
-        action: 'Delete hunt',
+        title: 'Delete this search?',
+        body: <p>The search and its result list are removed. Findings it raised stay.</p>,
+        action: 'Delete search',
         danger: true,
       }))
     )
       return;
     try {
       await api.del(`/hunts/${id}`);
-      toast('Hunt deleted');
+      toast('Search deleted');
       navigate('/hunts');
     } catch (err) {
       toast(errorText(err), 'error');
@@ -279,9 +312,9 @@ export function HuntDetail() {
   return (
     <>
       <PageHeader
-        breadcrumb={<Link to="/hunts">Hunts</Link>}
-        title={h ? <span className="verbatim">{visible(h.name)}</span> : 'Hunt'}
-        documentTitle={h?.name ?? 'Hunt'}
+        breadcrumb={<Link to="/hunts">Expert search</Link>}
+        title={h ? <span className="verbatim">{visible(h.name)}</span> : 'Search'}
+        documentTitle={h?.name ?? 'Search'}
         badge={h && <HuntStateTag state={h.state} />}
         description={
           h && (
@@ -295,7 +328,7 @@ export function HuntDetail() {
           h &&
           isAdmin &&
           (isActive(h) ? (
-            <Button onClick={cancel}>Cancel hunt</Button>
+            <Button onClick={cancel}>Cancel search</Button>
           ) : (
             <Button variant="danger" onClick={remove}>
               Delete
@@ -308,7 +341,7 @@ export function HuntDetail() {
           <div className="stack-lg">
             {isActive(x) && (
               <div className="progress-block">
-                <progress max={x.total || 1} value={x.total ? x.progress : undefined} aria-label="Hunt progress" />
+                <progress max={x.total || 1} value={x.total ? x.progress : undefined} aria-label="Search progress" />
                 <span className="muted num">
                   {x.state === 'queued'
                     ? 'Waiting for its turn'
@@ -319,7 +352,7 @@ export function HuntDetail() {
               </div>
             )}
             {x.error && (
-              <Notice tone="error" title="The hunt failed">
+              <Notice tone="error" title="The search failed">
                 <pre className="verbatim-block">{x.error}</pre>
               </Notice>
             )}
@@ -331,7 +364,7 @@ export function HuntDetail() {
                     <thead>
                       <tr>
                         <th>Path</th>
-                        <th>Workload</th>
+                        <th>Machine</th>
                         <th>Matched by</th>
                         <th>First seen</th>
                         <th>Last seen</th>
@@ -348,7 +381,7 @@ export function HuntDetail() {
                               {r.sha256 && `, ${r.sha256.slice(0, 16)}…`}
                             </span>
                           </td>
-                          <td data-label="Workload">
+                          <td data-label="Machine">
                             <Link to={`/workloads/${r.workload_id}`} className="name">
                               {visible(r.workload_name)}
                             </Link>
@@ -374,8 +407,8 @@ export function HuntDetail() {
               !isActive(x) &&
               !x.error && (
                 <Empty title="No matches">
-                  None of the indicators was found in the scanned snapshots{x.spec.workload_ids?.length ? ' of the selected workloads' : ''}
-                  .
+                  None of the indicators was found in the scanned snapshots
+                  {x.spec.workload_ids?.length ? ' of the selected machines' : ''}.
                 </Empty>
               )
             )}

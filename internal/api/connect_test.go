@@ -1,0 +1,110 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDiscoveryTellsWhatIsConnected(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	for _, dir := range []string{"nas/daily-2026-11-01", "nas/daily-2026-11-02", "pc/daily-2026-11-01", "pc/daily-2026-11-02"} {
+		if err := os.MkdirAll(filepath.Join(e.root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A trailing separator names the same directory.
+	in := map[string]any{"name": "nas", "kind": "dir", "enabled": false, "interval_sec": 3600,
+		"values": map[string]string{"path": filepath.Join(e.root, "nas") + string(filepath.Separator)}}
+	if code := e.do("POST", "/api/v1/sources", in, nil); code != 201 {
+		t.Fatalf("create source: %d", code)
+	}
+	var got struct {
+		Found []struct {
+			Name      string
+			Kind      string
+			Connected bool
+		}
+	}
+	if code := e.do("GET", "/api/v1/sources/discover", nil, &got); code != 200 {
+		t.Fatalf("discover: %d", code)
+	}
+	connected := map[string]bool{}
+	for _, f := range got.Found {
+		connected[f.Name] = f.Connected
+	}
+	if len(got.Found) != 2 || !connected["nas"] || connected["pc"] {
+		t.Fatalf("found: %+v", got.Found)
+	}
+}
+
+func TestConnectingIsForAdministrators(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	var created struct{ Token string }
+	e.do("POST", "/api/v1/tokens", map[string]any{"name": "wall", "role": "viewer"}, &created)
+	viewer := &env{t: t, url: e.url, client: &http.Client{}, token: created.Token}
+	asked := false
+	pbs := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer pbs.Close()
+	server := map[string]string{"server": strings.TrimPrefix(pbs.URL, "https://")}
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/api/v1/sources/discover", nil},
+		{"POST", "/api/v1/sources/pbs/certificate", server},
+		{"POST", "/api/v1/sources/pbs/datastores", server},
+	} {
+		if code := viewer.do(c.method, c.path, c.body, nil); code != 403 {
+			t.Errorf("viewer %s: %d", c.path, code)
+		}
+	}
+	if asked {
+		t.Error("a viewer made the server connect")
+	}
+}
+
+func TestDatastoresNeedTheConfirmedCertificate(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	const token = "11111111-2222-3333-4444-555555555555"
+	var auth []string
+	pbs := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		w.Write([]byte(`{"data":[{"store":"main"}]}`))
+	}))
+	defer pbs.Close()
+	in := map[string]string{"server": strings.TrimPrefix(pbs.URL, "https://"), "token_id": "a@pbs!read", "token_secret": token}
+
+	var cert struct {
+		Fingerprint string
+		Trusted     bool
+	}
+	if code := e.do("POST", "/api/v1/sources/pbs/certificate", in, nil); code != 400 {
+		t.Fatalf("a token was accepted with the certificate request: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/sources/pbs/certificate", map[string]string{"server": in["server"]}, &cert); code != 200 || cert.Trusted {
+		t.Fatalf("certificate: %d %+v", code, cert)
+	}
+	for _, fingerprint := range []string{"", strings.Repeat("00:", 31) + "00"} {
+		in["fingerprint"] = fingerprint
+		var failed json.RawMessage
+		if code := e.do("POST", "/api/v1/sources/pbs/datastores", in, &failed); code != 400 || strings.Contains(string(failed), token) {
+			t.Fatalf("fingerprint %q: %d %s", fingerprint, code, failed)
+		}
+	}
+	if len(auth) != 0 {
+		t.Fatalf("the token went to an unconfirmed server: %q", auth)
+	}
+	in["fingerprint"] = cert.Fingerprint
+	var got struct{ Datastores []string }
+	if code := e.do("POST", "/api/v1/sources/pbs/datastores", in, &got); code != 200 || len(got.Datastores) != 1 || got.Datastores[0] != "main" {
+		t.Fatalf("datastores: %d %+v", code, got)
+	}
+}

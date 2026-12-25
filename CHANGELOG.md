@@ -14,8 +14,8 @@ All notable changes to this project are documented here. The format follows
 - Web interface with roles, audit log and API tokens; alerts through ntfy, Gotify, Telegram, WhatsApp,
   webhook and e-mail.
 - Alerts about missing backups, and a weekly or monthly report.
-- A weekly simulated attack per workload that shows what the detection would notice.
-- Step-by-step help on the page of a workload with a finding.
+- A weekly simulated attack per machine that shows what the detection would notice.
+- Step-by-step help on the page of a machine with a finding.
 - Files inside virtual machines on Proxmox Backup Server, and backups encrypted on the client. Sources added before
   this keep comparing blocks only until *Virtual machines* is changed in their settings.
 - A weekly read test that compares random files of the newest backup with the scan.
@@ -26,11 +26,18 @@ All notable changes to this project are documented here. The format follows
   attacks spread over several nights.
 - Measurements of false alarms, detection and duration, with the scripts to repeat them.
 - A note on each source whether its credentials could delete backups.
-- An overview that draws the backups of each workload as the stripes of a hound, with a collar on the last clean one.
+- Backups on the server are found by themselves and connected with a click. For Proxmox Backup Server the certificate
+  and the datastores are fetched, so that only the address and a token have to be entered.
+- A search that takes the file itself. Its hash is computed in the browser; the file is not uploaded.
+- A start page that shows the backups of each machine as a trail of paw prints. The hound stands at the last clean one
+  and points at what comes after it.
 - Installation with Docker Compose, also from Git in Dockhand, as an LXC container on Proxmox VE and as a systemd service.
 
 ### Changed
 
+- The interface has five pages: *Home*, *Machines*, *Findings*, *Search* and *Protection*. Sources are under *Machines*,
+  hunts are the expert search under *Search*, and rules and alerts are under *Protection*. All old addresses still work.
+- The colour of the start page shows the state of the backups: green for clean, orange for an alarm. The other pages have a head in the same colours. So does the project page.
 - Matches of YARA Forge rules for suspicious content with a low score, and of its rules for a few common programs such
   as socat, are listed as indicators. They no longer mark a backup as infected and send no alert.
 - Checks with YARA and ClamAV run beside the reading, with rules that are compiled once. In the measurements the first
