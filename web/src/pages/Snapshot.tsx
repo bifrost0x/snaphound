@@ -116,7 +116,7 @@ function VerdictBanner({
     body = sn.stats.first ? (
       <p>This is the first indexed backup of the machine. Changes are compared from the next one on.</p>
     ) : (
-      reasons.length === 0 && <p>{image ? 'The' : 'No open signature or hash match, and the'} changes fit the history of this workload.</p>
+      reasons.length === 0 && <p>{image ? 'The' : 'No open signature or hash match, and the'} changes fit the history of this machine.</p>
     );
   } else {
     title = 'Incomplete: parts of this snapshot could not be read';

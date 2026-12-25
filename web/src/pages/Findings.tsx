@@ -72,7 +72,8 @@ export function Findings() {
 
   // The heading covers everything that is open, whatever the filters below say.
   const counts = overview.data?.summary.open_findings;
-  const open = counts && severities.reduce((n, s) => n + (counts[s] ?? 0), 0);
+  // Before the first scan there is nothing to be calm about.
+  const open = counts && overview.data!.summary.scanned > 0 ? severities.reduce((n, s) => n + (counts[s] ?? 0), 0) : undefined;
   const serious = (counts?.critical ?? 0) + (counts?.high ?? 0);
 
   const headSeq = (id: number) => workloads.data?.find((w) => w.id === id)?.head_seq;

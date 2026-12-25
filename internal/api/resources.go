@@ -499,7 +499,7 @@ func (s *Server) setFindingStatus(w http.ResponseWriter, r *http.Request, p *pri
 	}
 	detail := in.Status
 	if in.SameRule {
-		detail += " (all findings of this rule in the workload)"
+		detail += " (all findings of this rule on the machine)"
 	}
 	s.audit(r, p, "finding.status", "finding:"+strconv.FormatInt(id, 10), detail)
 	s.writeJSON(w, http.StatusNoContent, nil)

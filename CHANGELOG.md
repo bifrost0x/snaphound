@@ -37,7 +37,7 @@ All notable changes to this project are documented here. The format follows
 
 - The interface has five pages: *Home*, *Machines*, *Findings*, *Search* and *Protection*. Sources are under *Machines*,
   hunts are the expert search under *Search*, and rules and alerts are under *Protection*. All old addresses still work.
-- The colour of the start page shows the state of the backups: green for clean, orange for an alarm. The other pages have a head in the same colours.
+- The colour of the start page shows the state of the backups: green for clean, orange for an alarm. The other pages have a head in the same colours. So does the project page.
 - Matches of YARA Forge rules for suspicious content with a low score, and of its rules for a few common programs such
   as socat, are listed as indicators. They no longer mark a backup as infected and send no alert.
 - Checks with YARA and ClamAV run beside the reading, with rules that are compiled once. In the measurements the first

@@ -79,7 +79,7 @@ type Source interface {
 
 // ErrNoContent marks a workload whose content cannot be read by this
 // adapter; only manifest-level analysis applies.
-var ErrNoContent = errors.New("content is not readable for this workload")
+var ErrNoContent = errors.New("content is not readable for this machine")
 
 // Field describes one configuration value of a source kind.
 type Field struct {
