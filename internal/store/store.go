@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -40,7 +41,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 			"_pragma=foreign_keys(1)",
 			"_pragma=journal_mode(WAL)",
 			"_pragma=synchronous(NORMAL)",
-			"_pragma=temp_store(MEMORY)",
+			// Classifying millions of files needs hundreds of megabytes for
+			// intermediate results. They hold no more than the database does,
+			// and /tmp in the container is small.
+			"_pragma=temp_store(FILE)",
+			"_pragma=" + url.QueryEscape("temp_store_directory('"+strings.ReplaceAll(filepath.Dir(path), "'", "''")+"')"),
 		}
 		if extra != "" {
 			q = append(q, extra)
@@ -169,6 +174,11 @@ func nullUnix(t sql.NullInt64) *time.Time {
 
 func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+// IsFull reports whether a write failed because the disk has no room left.
+func IsFull(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "database or disk is full")
 }
 
 func mapErr(err error) error {

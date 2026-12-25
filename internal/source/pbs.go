@@ -716,5 +716,5 @@ func (s *pbsSource) RestoreHint(snap Snapshot, p string) string {
 		return ""
 	}
 	return "proxmox-backup-client restore " + shellQuote(snap.ID) + " " + shellQuote(parts[0]) +
-		" /path/to/restore --pattern " + shellQuote("/"+parts[1]) + " --repository " + shellQuote(repo)
+		" /path/to/restore --pattern " + shellQuote(literalPattern.Replace("/"+parts[1])) + " --repository " + shellQuote(repo)
 }

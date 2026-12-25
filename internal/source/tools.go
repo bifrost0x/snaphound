@@ -144,6 +144,10 @@ var sshFields = []Field{
 		Help: "All host key lines printed by ssh-keyscan, not just one. Required for SSH repositories; unknown hosts are refused."},
 }
 
+// literalPattern escapes a path for programs that read it as a pattern. Without
+// this "bill [2026].pdf" matches nothing, and the restore reports success.
+var literalPattern = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`)
+
 // shellQuote quotes s for a POSIX shell. Strings with characters that a
 // terminal would act on or hide get the $'…' form of bash and zsh.
 func shellQuote(s string) string {

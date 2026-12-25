@@ -163,6 +163,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, context.Canceled):
 		status, msg = 499, "request cancelled"
 	default:
+		if store.IsFull(err) {
+			status, msg = http.StatusInsufficientStorage, "The disk that holds Snaphound's data is full. Nothing can be saved until there is room."
+		}
 		s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 	}
 	s.writeJSON(w, status, map[string]string{"error": msg})

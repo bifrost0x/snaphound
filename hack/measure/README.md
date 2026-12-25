@@ -12,6 +12,7 @@ the UPX program as `/lab/src/upx`.
 | Attacks | the same, with cryptography | `attacks.py <document set> <target> <seed>` |
 | Windows programs | the same | `windows.py <target> 8` |
 | Machine for the duration | the image of `test/e2e/pbs`, `--privileged --tmpfs /run` | `machine.sh` |
+| Files that disappear | the host, with Git | `histories.py <directory of bare clones>` |
 | A run | the host | `run.sh <name> [docker options] -- [--rules] <directory>...` |
 
 The systems were built with 24 dates each: Debian every 14 days from 2026-01-15 to 2026-12-03, `bookworm trixie 20`;

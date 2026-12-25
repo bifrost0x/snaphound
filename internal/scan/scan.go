@@ -198,27 +198,26 @@ func (sc *Scanner) stage(ctx context.Context, src source.Source, snap *source.Sn
 func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.Snapshot, snapshotID, workloadID int64,
 	kind string, set *engine.Set, facts store.ScanFacts) ([]store.NewFinding, error) {
 
-	wanted, err := sc.Store.StageWanted(ctx, snapshotID, workloadID, kind == source.KindFiles)
-	if err != nil {
-		return nil, err
-	}
-	if len(wanted) == 0 {
-		return nil, nil
-	}
-	var sensitive []store.NewFinding
 	// One read per distinct content is enough.
 	seen := map[string]struct{}{}
-	want := make([]source.Entry, 0, len(wanted))
-	for _, f := range wanted {
+	var want []source.Entry
+	var wanted int64
+	err := sc.Store.StageWanted(ctx, snapshotID, workloadID, kind == source.KindFiles, func(f store.StagedFile) {
+		wanted++
 		if f.ContentID != "" {
 			if _, dup := seen[f.ContentID]; dup {
-				continue
+				return
 			}
 			seen[f.ContentID] = struct{}{}
 		}
 		want = append(want, source.Entry{Path: f.Path, Size: f.Size, MTime: f.MTime, ContentID: f.ContentID, Ref: f.Ref})
+	})
+	if err != nil || wanted == 0 {
+		return nil, err
 	}
-	all := int64(len(wanted)) == facts.Files
+	seen = nil
+	var sensitive []store.NewFinding
+	all := wanted == facts.Files
 
 	useEngines := set.Active() && kind == source.KindFiles
 	parent := ctx

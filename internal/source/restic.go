@@ -279,7 +279,7 @@ func (s *resticSource) RestoreHint(snap Snapshot, p string) string {
 	}
 	cmd := "restic -r " + shellQuote(repo) + " restore " + id + " --target /path/to/restore"
 	if p != "" {
-		cmd += " --include " + shellQuote(p)
+		cmd += " --include " + shellQuote(literalPattern.Replace(p))
 	}
 	return cmd
 }
