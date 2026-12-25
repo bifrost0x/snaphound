@@ -1,4 +1,4 @@
-import type { Overview } from '../api/types';
+import type { Overview, RuleInput, RuleItem } from '../api/types';
 
 /** What watches the backups, and what to say while it does not. */
 export function guards(o: Overview): { name: string; on: boolean; off: string }[] {
@@ -11,3 +11,6 @@ export function guards(o: Overview): { name: string; on: boolean; off: string }[
     { name: 'Messages to you', on: alerts.channels > 0 && alerts.failing === 0, off: alerts.channels > 0 ? 'Refused' : 'Off' },
   ];
 }
+
+/** Turns downloaded rules on or off. The server keeps their text, which may be larger than it accepts. */
+export const feedSwitch = (r: RuleItem, enabled: boolean): RuleInput => ({ kind: r.kind, name: r.name, note: r.note, body: '', enabled });

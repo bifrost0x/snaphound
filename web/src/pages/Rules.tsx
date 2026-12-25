@@ -18,6 +18,7 @@ import {
   TextField,
 } from '../components/ui';
 import { formatBytes, plural } from '../lib/format';
+import { feedSwitch } from '../lib/guards';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -71,9 +72,12 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
 
   const toggle = (r: RuleItem, enabled: boolean) =>
     run(r.id, async () => {
-      // The list leaves out rule texts, and saving replaces the whole rule.
-      const full = await api.get<Rule>(`/rules/${r.id}`);
-      const input: RuleInput = { kind: full.kind, name: full.name, body: full.body, note: full.note, enabled };
+      let input = feedSwitch(r, enabled);
+      if (!r.feed) {
+        // The list leaves out rule texts, and saving replaces the whole rule.
+        const { kind, name, body, note } = await api.get<Rule>(`/rules/${r.id}`);
+        input = { kind, name, body, note, enabled };
+      }
       const saved = await api.put<SaveResult>(`/rules/${r.id}`, input);
       toast(
         enabled && saved.matches !== undefined

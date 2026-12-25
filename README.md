@@ -9,10 +9,9 @@ clean one?
 
 ![The start page after an alarm](docs/screenshots/overview.png)
 
-Each workload is a hound that grows with its backups: one stripe per day with a backup, the newest at the head, wider
-the more changed. The green collar sits on the last clean one, charred stripes look encrypted, crimson ones hold
-malware. Go back in time with the slider to see how many files a backup holds and how many days a restore from it
-would lose.
+The backups of a machine are a trail of paw prints, one per day with a backup and the newest on the right. The hound
+stands at the last clean one, marked green, and points when something bad comes after it. Drag the ring along the trail
+to go back further; the page shows what a restore would bring and what you would lose.
 
 ## What it does
 

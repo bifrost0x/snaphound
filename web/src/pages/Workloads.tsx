@@ -6,7 +6,7 @@ import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { DrillPanel, IncidentPanel, ReadTestPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
-import { VerdictHound } from '../components/Hound';
+import { VerdictDots } from '../components/Trail';
 import { Stage } from '../components/Stage';
 import {
   Async,
@@ -104,7 +104,7 @@ export function Workloads() {
                           </span>
                         </td>
                         <td data-label="Recent scans">
-                          <VerdictHound verdicts={w.recent} />
+                          <VerdictDots verdicts={w.recent} />
                         </td>
                         <td data-label="Open findings" className="right num">
                           {w.open_findings > 0 ? <Link to={`/findings?workload=${w.id}`}>{formatNumber(w.open_findings)}</Link> : '0'}

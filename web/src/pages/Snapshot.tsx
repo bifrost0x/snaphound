@@ -38,7 +38,8 @@ import {
 import { formatBytes, formatDuration, formatNumber, formatShare, plural } from '../lib/format';
 import { kindLabel } from '../lib/labels';
 import { Hound } from '../components/Hound';
-import { stripesOf, timezone } from '../lib/hound';
+import { Dots } from '../components/Trail';
+import { isBad, trailOf, timezone } from '../lib/hound';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -392,8 +393,8 @@ export function SnapshotPage() {
       (sn.seq !== null && f.first_seq !== null && f.first_seq <= sn.seq && (f.last_seq === null || f.last_seq >= sn.seq)),
   );
 
-  const stripes = workload.data ? stripesOf(workload.data, workload.data.nights) : [];
-  const place = stripes.findIndex((r) => r.id === sn.id);
+  const steps = workload.data ? trailOf(workload.data, workload.data.nights) : [];
+  const place = steps.findIndex((r) => r.id === sn.id);
 
   const retry = async () => {
     try {
@@ -416,7 +417,7 @@ export function SnapshotPage() {
       <PageHeader
         breadcrumb={
           <>
-            <Link to="/workloads">Workloads</Link>
+            <Link to="/workloads">Machines</Link>
             <IconChevronRight size={12} />
             <Link to={`/workloads/${w.id}`} className="name">
               {visible(w.name)}
@@ -425,7 +426,13 @@ export function SnapshotPage() {
         }
         picture={
           place >= 0 && (
-            <Hound looks={stripes.map((r) => r.look)} churn={stripes.map((r) => r.churn)} faded={place} className="hound-page" />
+            <div className="hound-page">
+              <Hound
+                pointing={isBad(steps[place]!.look)}
+                collar={sn.verdict === 'clean' ? 'ok' : isBad(steps[place]!.look) ? 'bad' : 'none'}
+              />
+              <Dots looks={steps.map((r) => r.look)} place={place} />
+            </div>
           )
         }
         title={<DateTime value={sn.taken_at} />}

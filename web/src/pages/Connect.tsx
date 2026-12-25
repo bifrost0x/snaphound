@@ -12,10 +12,9 @@ import { PathText, visible, visibleText } from '../components/text';
 import { Async, Button, ButtonLink, Empty, PageTitle } from '../components/ui';
 import { plural } from '../lib/format';
 import { connect } from '../lib/source';
-import type { Look } from '../lib/hound';
 import { useApi } from '../lib/useApi';
 
-/** A small version of the scene on the home page, with a hound still without stripes. */
+/** A small version of the scene on the home page, with a hound that has no trail yet. */
 function ConnectHeader({
   back,
   title,
@@ -38,7 +37,7 @@ function ConnectHeader({
           <h1 className="stage-title">{title}</h1>
           {text && <p className="stage-lead">{text}</p>}
         </div>
-        <Hound looks={blank} className="hound-connect" />
+        <Hound className="hound-connect" />
       </div>
     </Scene>
   );
@@ -54,7 +53,6 @@ const choices: { id: string; title: string; text: string }[] = [
 ];
 
 const titleOf = (kind: SourceKind) => choices.find((c) => c.id === kind.id)?.title ?? kind.name;
-const blank: Look[] = Array.from({ length: 6 }, () => 'waiting');
 
 function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: string; onConnected: () => Promise<void> }) {
   const { toast } = useFeedback();

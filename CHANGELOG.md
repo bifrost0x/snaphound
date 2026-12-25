@@ -29,7 +29,8 @@ All notable changes to this project are documented here. The format follows
 - Backups on the server are found by themselves and connected with a click. For Proxmox Backup Server the certificate
   and the datastores are fetched, so that only the address and a token have to be entered.
 - A search that takes the file itself. Its hash is computed in the browser; the file is not uploaded.
-- An overview that draws the backups of each workload as the stripes of a hound, with a collar on the last clean one.
+- A start page that shows the backups of each machine as a trail of paw prints. The hound stands at the last clean one
+  and points at what comes after it.
 - Installation with Docker Compose, also from Git in Dockhand, as an LXC container on Proxmox VE and as a systemd service.
 
 ### Changed

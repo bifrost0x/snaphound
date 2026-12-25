@@ -287,7 +287,7 @@ main {
   margin-bottom: 12px;
 }
 
-/* The hound: one stripe per backup */
+/* The hound and the trail of the backups */
 
 .hound {
   display: block;
@@ -298,8 +298,8 @@ main {
   fill: var(--fur);
 }
 
-.hound-blank {
-  fill: var(--faded);
+.hound-cream {
+  fill: var(--fur-cream);
 }
 
 .hound-shade {
@@ -310,18 +310,12 @@ main {
   fill: var(--ear);
 }
 
-.hound-eye {
+.hound-nose {
   fill: var(--nose);
 }
 
 .hound-glint {
   fill: #fff;
-}
-
-.hound-nose {
-  fill: var(--nose);
-  stroke: var(--nose-line);
-  stroke-width: 3;
 }
 
 .hound-line {
@@ -333,132 +327,171 @@ main {
 
 .hound-tail {
   fill: none;
-  stroke: var(--fur);
+  stroke: var(--ear);
   stroke-linecap: round;
-  stroke-width: 24;
+  stroke-width: 20;
 }
 
-.stripe {
-  --coat: var(--fur);
-  --line: var(--hair);
+.hound-tip {
+  stroke: var(--fur-cream);
 }
 
-.stripe.is-odd {
-  --coat: var(--fur-odd);
-}
-
-.stripe-best,
-.stripe-best.is-odd {
-  --coat: var(--best);
-  --line: #fff;
-}
-
-.stripe-suspicious {
-  --coat: var(--char);
-  --line: var(--ember);
-}
-
-.stripe-suspicious.is-odd {
-  --coat: var(--char-odd);
-}
-
-.stripe-infected {
-  --coat: var(--blight);
-  --line: var(--blight-line);
-}
-
-.stripe-infected.is-odd {
-  --coat: var(--blight-odd);
-}
-
-.stripe-unread,
-.stripe-unread.is-odd {
-  --coat: var(--unread);
-  --line: var(--page);
-}
-
-.stripe-waiting,
-.stripe-waiting.is-odd,
-.stripe.is-off {
-  --coat: var(--faded);
-  --line: var(--border-strong);
-}
-
-.coat {
-  fill: var(--coat);
-  transition: fill 220ms var(--ease);
-}
-
-.edge {
+.hound-collar {
   fill: none;
-  stroke: var(--line);
-  stroke-width: 1.5;
+  stroke-width: 20;
 }
 
-.stripe-waiting .edge {
-  stroke-dasharray: 5 5;
+.collar-ok {
+  stroke: var(--collar);
 }
 
-.hairs {
+.collar-bad {
+  stroke: var(--collar-bad);
+}
+
+.trail-prints {
+  position: relative;
+  height: 52px;
+}
+
+.print {
+  position: absolute;
+  top: 50%;
+  fill: var(--border-strong);
+  overflow: visible;
+  transition: opacity 200ms var(--ease);
+}
+
+.print-ground {
+  fill: var(--clean-fill);
+}
+
+.print-best,
+.print-suspicious,
+.print-infected {
+  z-index: 1;
+  fill: var(--page);
+}
+
+.print-suspicious .print-ground {
+  fill: var(--suspicious-fill);
+}
+
+.print-infected .print-ground {
+  fill: var(--infected-fill);
+}
+
+.print-unread,
+.print-waiting {
   fill: none;
-  stroke: var(--line);
-  stroke-opacity: 0.42;
-}
-
-.stripe-infected .hairs {
-  stroke-dasharray: 2 7;
-  stroke-opacity: 0.8;
+  stroke: var(--border-strong);
   stroke-width: 1.6;
 }
 
-.stripe-unread .hairs,
-.stripe-waiting .hairs {
-  stroke: none;
+.print.is-off,
+.dot.is-off {
+  opacity: 0.35;
 }
 
-.stripe.is-off .hairs {
-  stroke-dasharray: none;
-  stroke-opacity: 0.35;
-  stroke-width: 1;
+.trail input {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
 }
 
-.landmark {
-  pointer-events: none;
+.trail input::-webkit-slider-thumb {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--text);
+  border-radius: 50%;
+  appearance: none;
+  cursor: grab;
 }
 
-.landmark path {
-  fill: none;
-  stroke: var(--text);
-  stroke-width: 1.4;
+.trail input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--text);
+  border-radius: 50%;
+  background: none;
+  cursor: grab;
 }
 
-.landmark circle {
-  fill: var(--text);
-  stroke: var(--page);
-  stroke-width: 1.5;
+.trail input:focus-visible {
+  border-radius: 99px;
 }
 
-.landmark text {
-  fill: var(--text);
-  font-size: 16px;
+.trail-dates {
+  position: relative;
+  margin-top: 4px;
+  height: 42px;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.trail-dates > span {
+  position: absolute;
+  display: grid;
+}
+
+.trail-dates .is-end {
+  text-align: end;
+}
+
+.trail-dates strong {
   font-weight: 660;
 }
 
-.landmark tspan {
-  fill: var(--muted);
-  font-weight: 480;
+.trail-dates span span {
+  color: var(--muted);
 }
 
-.landmark .tone-best {
-  fill: var(--clean);
+.trail-dates .tone-best {
+  color: var(--clean);
 }
 
-.landmark .tone-suspicious {
-  fill: var(--suspicious);
+.trail-dates .tone-suspicious {
+  color: var(--suspicious);
 }
 
-.landmark .tone-infected {
-  fill: var(--infected);
+.trail-dates .tone-infected {
+  color: var(--infected);
+}
+
+.dots {
+  max-width: 100%;
+  height: auto;
+}
+
+.dot {
+  fill: var(--border-strong);
+}
+
+.dot-best {
+  fill: var(--clean-fill);
+}
+
+.dot-suspicious {
+  fill: var(--suspicious-fill);
+}
+
+.dot-infected {
+  fill: var(--infected-fill);
+}
+
+.dot-unread,
+.dot-waiting {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
 }
 
 .tone-ok {
@@ -469,26 +502,34 @@ main {
   color: var(--suspicious);
 }
 
-.hound-small {
-  flex: none;
-  width: auto;
-  height: 46px;
+.hound-page {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  width: 170px;
 }
 
-.hound-page {
-  flex: none;
-  width: 260px;
+.hound-page .hound {
+  width: 130px;
+}
+
+/* The front paws stand on the chosen print, as far as the window allows. */
+.hound-ground {
+  --hound: clamp(210px, 29vw, 400px);
+  --at: calc(20px + (100% - 40px) * var(--place, 0.5) - 0.63 * var(--hound));
+  position: relative;
+  height: calc(var(--hound) * 0.693);
+  margin-top: 20px;
+  border-bottom: 2px solid var(--text);
 }
 
 .hound-stage {
-  width: 100%;
-  margin-top: 26px;
-  border-bottom: 2px solid var(--text);
+  position: absolute;
+  bottom: 0;
+  left: clamp(0px, var(--at), 100% - var(--hound));
+  width: var(--hound);
   overflow: visible;
-}
-
-.hound-stage .stripe {
-  cursor: pointer;
+  transition: left 250ms var(--ease);
 }
 
 .stage-head {
@@ -520,37 +561,22 @@ main {
 
 .goback {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 56px;
-  padding-top: 14px;
-}
-
-.goback dl:first-child,
-.goback .text-warning {
-  grid-column: 1 / -1;
+  gap: 4px;
+  padding-top: 16px;
 }
 
 .goback label {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  font-size: var(--text-lg);
   font-weight: 660;
+  overflow-wrap: anywhere;
+}
+
+.goback label:not(:has(.name))::first-letter {
+  text-transform: uppercase;
 }
 
 .goback output {
   color: var(--clean);
-}
-
-.goback input {
-  width: 100%;
-  height: 32px;
-  margin: 4px 0;
-  cursor: pointer;
-}
-
-.goback input:focus-visible {
-  border-radius: 99px;
 }
 
 .goback dl {
@@ -558,6 +584,7 @@ main {
   grid-template-columns: repeat(3, auto);
   justify-content: start;
   gap: 8px 44px;
+  margin-top: 14px;
 }
 
 .goback dl > div {
@@ -633,9 +660,8 @@ main {
   outline-offset: 5px;
 }
 
-.tile .hound-small {
-  max-width: 100%;
-  height: 80px;
+.tile .hound {
+  width: 118px;
 }
 
 .tile-text {
@@ -984,11 +1010,11 @@ progress::-moz-progress-bar {
   .auth-hound {
     position: absolute;
     top: 50%;
-    right: 50%;
+    right: 54%;
     display: block;
-    width: 1240px;
+    width: min(38vw, 560px);
     border-bottom: 2px solid var(--text);
-    translate: 0 -54%;
+    translate: 0 -50%;
   }
 }
 
@@ -1040,15 +1066,6 @@ progress::-moz-progress-bar {
 @media (max-width: 960px) {
   .stage-head {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* The dates would be too small to read; the slider names them. */
-  .landmark {
-    display: none;
-  }
-
-  .hound-stage {
-    margin-top: 0;
   }
 
   .stats {
@@ -1118,7 +1135,6 @@ progress::-moz-progress-bar {
   }
 
   .has-picture > .hound-page {
-    width: 200px;
     margin-bottom: 12px;
   }
 }
@@ -1280,9 +1296,6 @@ progress::-moz-progress-bar {
   --clean: #0b1f16;
   --suspicious: #0b1f16;
   --infected: #0b1f16;
-  --faded: #e4eee7;
-  --nose: #0b1f16;
-  --nose-line: #0b1f16;
   color: var(--text);
 }
 
@@ -1297,8 +1310,6 @@ progress::-moz-progress-bar {
   --border-strong: #04231a;
   --accent: #04231a;
   --accent-hover: #0c4231;
-  --best: #006b49;
-  --faded: #c4f7dc;
   --clean: #04231a;
 }
 
@@ -1313,8 +1324,6 @@ progress::-moz-progress-bar {
   --border-strong: #2a0606;
   --accent: #2a0606;
   --accent-hover: #521410;
-  --best: #45eda3;
-  --faded: #ffc9b0;
   --clean: #2a0606;
   --suspicious: #2a0606;
   --infected: #2a0606;
@@ -1387,9 +1396,14 @@ progress::-moz-progress-bar {
   font-size: var(--text-lg);
 }
 
-.scene .hound-stage {
-  margin-top: 8px;
+.scene .hound-ground {
+  margin-top: 28px;
   border-bottom: 0;
+}
+
+/* The hills end below the text, which needs the plain ground. */
+.scene:has(.hound-ground) .scene-hills {
+  height: calc(clamp(210px, 29vw, 400px) * 0.62);
 }
 
 .scene + .goback {
@@ -1397,7 +1411,7 @@ progress::-moz-progress-bar {
 }
 
 .hound-tail {
-  transform-origin: 132px 190px;
+  transform-origin: 128px 192px;
 }
 
 .scene-ok .hound-tail {
@@ -1431,7 +1445,10 @@ progress::-moz-progress-bar {
 .tile.tile-bad {
   --text: #2a0606;
   --muted: #430f0b;
-  --best: #45eda3;
+  --border-strong: #7a2712;
+  --clean-fill: #7dffc4;
+  --suspicious-fill: #2a0606;
+  --infected-fill: #2a0606;
   background: #ff7048;
 }
 
@@ -1484,7 +1501,7 @@ progress::-moz-progress-bar {
 }
 
 .hound-connect {
-  width: min(38vw, 500px);
+  width: min(30vw, 350px);
 }
 
 .scene:has(.scene-small) {

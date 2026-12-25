@@ -184,7 +184,8 @@ export function SourceForm({
           Install the program where Snaphound runs, or use the container image, which includes it.
         </Notice>
       )}
-      {key && !source && (
+      {/* An address says where it is, a list of storages needs the choice again. */}
+      {key && (!source || isSelect) && (
         <fieldset className="fieldset">
           <legend>Where is it?</legend>
           <div className="segmented">

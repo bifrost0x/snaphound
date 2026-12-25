@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorText } from '../api/client';
-import type { Overview, Rule, RuleInput, RuleItem } from '../api/types';
+import type { Overview, RuleItem } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconCheck, IconChevronRight, IconUnknown, IconWarning } from '../components/icons';
 import { RecordLine, finished } from '../components/Protection';
 import { visible, visibleText } from '../components/text';
 import { Async, Button, ButtonLink, CodeBox, Notice, PageHeader, Switch } from '../components/ui';
 import { plural } from '../lib/format';
-import { guards } from '../lib/guards';
+import { feedSwitch, guards } from '../lib/guards';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 
@@ -70,9 +70,7 @@ function MalwareGuard({ overview: o, rules, onChanged }: { overview: Overview; r
   const toggle = (next: boolean) => {
     if (next && !feed) return setAsking(true);
     void run(async () => {
-      const { kind, name, body, note } = await api.get<Rule>(`/rules/${feed!.id}`);
-      const input: RuleInput = { kind, name, body, note, enabled: next };
-      await api.put(`/rules/${feed!.id}`, input);
+      await api.put(`/rules/${feed!.id}`, feedSwitch(feed!, next));
       return next ? 'Known malware is looked for again' : 'Known malware is no longer looked for';
     });
   };

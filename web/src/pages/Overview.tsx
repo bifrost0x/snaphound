@@ -4,6 +4,7 @@ import type { Activity, Overview as OverviewData, Workload } from '../api/types'
 import { EngineNotice } from '../components/EngineStatus';
 import { IconCheck, IconPlus, IconUnknown } from '../components/icons';
 import { Hound } from '../components/Hound';
+import { Dots } from '../components/Trail';
 import { Stage } from '../components/Stage';
 import { Scene } from '../components/Scene';
 import { guards } from '../lib/guards';
@@ -23,7 +24,7 @@ import {
 } from '../components/ui';
 import { formatNumber, plural } from '../lib/format';
 import { verdictLabel } from '../lib/labels';
-import { stripesOf, timezone, type Look, type Stripe } from '../lib/hound';
+import { trailOf, timezone, type Step } from '../lib/hound';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -52,7 +53,7 @@ function headline(o: OverviewData): string {
       : `${alarming} of ${workloads} machines need${alarming === 1 ? 's' : ''} attention${rest}`;
   }
   if (rest) return `${workloads - incomplete - waiting} of ${workloads} machines are clean${rest}`;
-  return workloads === 1 ? 'Your backups are clean' : `All ${workloads} machines are clean`;
+  return workloads === 1 ? 'Your backups are clean' : `${workloads === 2 ? 'Both' : `All ${workloads}`} machines are clean`;
 }
 
 export function LastClean({ workload: w }: { workload: Workload }) {
@@ -95,7 +96,6 @@ function ActivityItem({ item: a }: { item: Activity }) {
   );
 }
 
-const waiting: Look[] = Array.from({ length: 14 }, () => 'waiting');
 const SHOWN = 12;
 /** What needs a look comes first; what is not scanned yet has nothing to show. */
 function urgency(w: Workload): number {
@@ -106,11 +106,11 @@ function urgency(w: Workload): number {
   return w.verdict === 'unknown' ? 3 : 4;
 }
 
-function Tile({ workload: w, stripes, active, onClick }: { workload: Workload; stripes: Stripe[]; active: boolean; onClick: () => void }) {
+function Tile({ workload: w, steps, active, onClick }: { workload: Workload; steps: Step[]; active: boolean; onClick: () => void }) {
   const bad = w.verdict === 'infected' || w.verdict === 'suspicious';
   return (
     <button type="button" className={bad ? 'tile tile-bad' : 'tile'} aria-pressed={active} onClick={onClick}>
-      <Hound looks={stripes.map((r) => r.look)} churn={stripes.map((r) => r.churn)} />
+      <Hound pointing={bad} collar={bad ? 'bad' : w.verdict === 'clean' ? 'ok' : 'none'} />
       <span className="tile-text">
         <strong>{visible(w.name)}</strong>
         <span>{w.latest_id === null ? 'Not scanned yet' : verdictLabel[w.verdict]}</span>
@@ -124,6 +124,7 @@ function Tile({ workload: w, stripes, active, onClick }: { workload: Workload; s
           <span>no clean backup known</span>
         )}
       </span>
+      <Dots looks={steps.map((r) => r.look)} />
     </button>
   );
 }
@@ -159,7 +160,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
             <Tile
               key={w.id}
               workload={w}
-              stripes={stripesOf(w, o.nights[w.id] ?? [])}
+              steps={trailOf(w, o.nights[w.id] ?? [])}
               active={w.id === current.id}
               onClick={() => setChosen(w.id)}
             />
@@ -222,7 +223,9 @@ export function Overview() {
                     </div>
                   )}
                 </div>
-                <Hound className="hound-stage" looks={waiting} label="A hound without stripes: no backup yet" detailed />
+                <div className="hound-ground">
+                  <Hound className="hound-stage" />
+                </div>
               </Scene>
             </section>
           ) : (
@@ -269,7 +272,7 @@ export function Overview() {
                       </li>
                     ))}
                   </ul>
-                  <ButtonLink to="/protection">{on < watch.length ? 'Turn on the rest' : 'Show protection'}</ButtonLink>
+                  <ButtonLink to="/protection">{isAdmin && on < watch.length ? 'Turn on the rest' : 'Show protection'}</ButtonLink>
                 </Panel>
               </div>
             </div>

@@ -4,12 +4,9 @@ import type { Session } from '../api/types';
 import { Hound } from '../components/Hound';
 import { Wordmark } from '../components/Shell';
 import { Button, Notice, TextField } from '../components/ui';
-import type { Look } from '../lib/hound';
 import { useSessionStatus } from '../lib/session';
 
 export const MIN_PASSWORD = 10;
-
-const coat = Array.from({ length: 18 }, (_, i): Look => (i === 17 ? 'best' : 'clean'));
 
 function AuthPage({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
   useEffect(() => {
@@ -17,7 +14,7 @@ function AuthPage({ title, intro, children }: { title: string; intro: string; ch
   }, [title]);
   return (
     <main className="auth">
-      <Hound looks={coat} churn={coat.map((_, i) => ((i * 5) % 7) / 40)} detailed className="auth-hound" />
+      <Hound collar="ok" className="auth-hound" />
       <div className="auth-box">
         <Wordmark />
         <h1>{title}</h1>

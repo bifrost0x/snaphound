@@ -25,23 +25,14 @@
   --suspicious-tint: rgb(255 122 82 / 0.15);
   --infected-tint: rgb(255 90 90 / 0.17);
 
-  /* The hound: its coat, the green collar to go back to, and charred stripes. */
   --fur: #f2b483;
-  --fur-odd: #e09a63;
+  --fur-cream: #fff1df;
+  --collar: #00734d;
+  --collar-bad: #a3231d;
   --hair: #9c5326;
-  --fur-shade: #b06b3a;
+  --fur-shade: #c98550;
   --ear: #7a3b1b;
   --nose: #0b1511;
-  --nose-line: #6f8a7c;
-  --best: #34e59a;
-  --char: #6b2a2a;
-  --char-odd: #451a1c;
-  --ember: #ff5a36;
-  --blight: #8d1033;
-  --blight-odd: #660a24;
-  --blight-line: #ff86a3;
-  --faded: #3a5246;
-  --unread: #52675b;
 
   --backdrop: rgb(4 12 8 / 0.66);
   --shadow-overlay: 0 12px 36px rgb(0 0 0 / 0.4);
@@ -87,18 +78,11 @@
   --suspicious-tint: rgb(216 67 42 / 0.12);
   --infected-tint: rgb(176 18 66 / 0.12);
 
-  --fur: #ffd9b5;
-  --fur-odd: #f9bd8b;
+  --fur: #f6bd8e;
   --hair: #b9642f;
   --fur-shade: #d98f58;
   --ear: #8a4420;
   --nose: #14241d;
-  --nose-line: #14241d;
-  --best: #00a35f;
-  --char: #4a1f22;
-  --char-odd: #2e1417;
-  --faded: #c3d1c8;
-  --unread: #8a9b91;
 
   --backdrop: rgb(20 36 29 / 0.42);
   --shadow-overlay: 0 12px 36px rgb(20 36 29 / 0.2);
