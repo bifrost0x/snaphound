@@ -39,24 +39,25 @@ export function Workloads() {
   return (
     <>
       <PageHeader
-        title="Workloads"
-        description="Everything that has snapshots in a connected backup repository: hosts, archives, virtual machines, directories."
+        title="Machines"
+        description="Everything your backups cover: computers, containers, virtual machines and folders."
+        actions={<ButtonLink to="/sources">Connected backups</ButtonLink>}
       />
       <Async state={workloads}>
         {(list) => {
           if (list.length === 0) {
             return (
               <Empty
-                title="No workloads yet"
+                title="No machines yet"
                 action={
                   isAdmin && (
-                    <ButtonLink to="/sources" variant="primary">
-                      Go to sources
+                    <ButtonLink to="/sources/new" variant="primary">
+                      Connect a backup
                     </ButtonLink>
                   )
                 }
               >
-                Workloads appear after the first sync of a source.
+                They appear as soon as a connected backup has been read.
               </Empty>
             );
           }
@@ -67,7 +68,7 @@ export function Workloads() {
                 <input
                   className="input filter-input"
                   type="search"
-                  aria-label="Filter workloads"
+                  aria-label="Filter machines"
                   placeholder="Filter by name or source"
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
@@ -77,7 +78,7 @@ export function Workloads() {
                 <table className="table stackable">
                   <thead>
                     <tr>
-                      <th>Workload</th>
+                      <th>Machine</th>
                       <th>Verdict</th>
                       <th>Last clean snapshot</th>
                       <th>Recent scans</th>
@@ -88,7 +89,7 @@ export function Workloads() {
                   <tbody>
                     {shown.map((w) => (
                       <tr key={w.id}>
-                        <td data-label="Workload">
+                        <td data-label="Machine">
                           <Link to={`/workloads/${w.id}`} className="name strong-link">
                             {visible(w.name)}
                           </Link>
@@ -117,7 +118,7 @@ export function Workloads() {
                   </tbody>
                 </table>
               </div>
-              {shown.length === 0 && <p className="muted">No workload matches “{filter}”.</p>}
+              {shown.length === 0 && <p className="muted">No machine matches “{filter}”.</p>}
             </div>
           );
         }}
@@ -225,9 +226,9 @@ export function WorkloadPage() {
   return (
     <>
       <PageHeader
-        breadcrumb={<Link to="/workloads">Workloads</Link>}
-        title={w ? <span className="path-title">{visible(w.name)}</span> : 'Workload'}
-        documentTitle={w?.name ?? 'Workload'}
+        breadcrumb={<Link to="/workloads">Machines</Link>}
+        title={w ? <span className="path-title">{visible(w.name)}</span> : 'Machine'}
+        documentTitle={w?.name ?? 'Machine'}
         badge={w && <WorkloadBadge workload={w} large />}
         description={
           w && (

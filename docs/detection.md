@@ -67,10 +67,10 @@ source that could be read since. Switch it off on the workload page for machines
 
 Changed files are passed to YARA and ClamAV. Verdicts are cached by content and rule set, so identical files are
 scanned once per rule set. No rules are included; public collections have licenses of their own. Changing the rules affects
-snapshots scanned from then on. To search older ones start a hunt. While a configured engine is
+snapshots scanned from then on. To check older ones use *Search → Expert search*. While a configured engine is
 unavailable, scans wait instead of passing snapshots unchecked.
 
-The page *Rules* offers [YARA Forge Core](https://yarahq.github.io/), about 5,000 public rules. Nothing is downloaded
+*Known malware* on the page *Protection* turns on [YARA Forge Core](https://yarahq.github.io/), about 5,000 public rules. Nothing is downloaded
 until an administrator asks for it. From then on the server fetches the package from github.com once a week, and sends
 nothing but the request. A package that is damaged, too small or does not compile is refused and the old rules stay. The
 rules are protected by HTTPS only, there is no signature. Many of them have no license, so do not pass the package on.

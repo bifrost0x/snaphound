@@ -25,10 +25,10 @@ func init() {
 			{Key: "path", Label: "Snapshot root", Type: "text", Required: true,
 				Placeholder: "/repos/tank/.zfs/snapshot",
 				Help:        "Every direct subdirectory is treated as one snapshot."},
-			{Key: "subdir", Label: "Subdirectory inside each snapshot", Type: "text",
+			{Key: "subdir", Label: "Subdirectory inside each snapshot", Type: "text", More: true,
 				Placeholder: "snapshot",
 				Help:        "Snapper keeps the data in <number>/snapshot, for example."},
-			{Key: "name", Label: "Workload name", Type: "text",
+			{Key: "name", Label: "Machine name", Type: "text", More: true,
 				Help: "Defaults to the name of the snapshot root."},
 		},
 	}, openDir)

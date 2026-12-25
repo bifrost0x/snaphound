@@ -26,11 +26,17 @@ All notable changes to this project are documented here. The format follows
   attacks spread over several nights.
 - Measurements of false alarms, detection and duration, with the scripts to repeat them.
 - A note on each source whether its credentials could delete backups.
+- Backups on the server are found by themselves and connected with a click. For Proxmox Backup Server the certificate
+  and the datastores are fetched, so that only the address and a token have to be entered.
+- A search that takes the file itself. Its hash is computed in the browser; the file is not uploaded.
 - An overview that draws the backups of each workload as the stripes of a hound, with a collar on the last clean one.
 - Installation with Docker Compose, also from Git in Dockhand, as an LXC container on Proxmox VE and as a systemd service.
 
 ### Changed
 
+- The interface has five pages: *Home*, *Machines*, *Findings*, *Search* and *Protection*. Sources are under *Machines*,
+  hunts are the expert search under *Search*, and rules and alerts are under *Protection*. All old addresses still work.
+- The colour of the start page shows the state of the backups: green for clean, orange for an alarm.
 - Matches of YARA Forge rules for suspicious content with a low score, and of its rules for a few common programs such
   as socat, are listed as indicators. They no longer mark a backup as infected and send no alert.
 - Checks with YARA and ClamAV run beside the reading, with rules that are compiled once. In the measurements the first

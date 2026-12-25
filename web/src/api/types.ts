@@ -298,6 +298,33 @@ export interface FieldSpec {
   placeholder?: string;
   options?: string[];
   default?: string;
+  /** Rarely needed; shown under "More options". */
+  more?: boolean;
+  /** Places the field belongs to; empty means all. */
+  places?: string[];
+}
+
+export interface Place {
+  id: string;
+  label: string;
+  prefix?: string;
+  placeholder?: string;
+}
+
+export interface FoundSource {
+  kind: string;
+  path: string;
+  name: string;
+  snapshots?: number;
+  values: Record<string, string>;
+  connected: boolean;
+}
+
+export interface Discovery {
+  found: FoundSource[];
+  /** The search stopped at a limit. */
+  partial: boolean;
+  roots: string[] | null;
 }
 
 export interface SourceKind {
@@ -306,6 +333,8 @@ export interface SourceKind {
   description: string;
   tools: string[] | null;
   fields: FieldSpec[];
+  place_field?: string;
+  places?: Place[];
   available: boolean;
   note?: string;
 }

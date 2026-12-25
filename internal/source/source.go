@@ -95,6 +95,21 @@ type Field struct {
 	Placeholder string   `json:"placeholder,omitempty"`
 	Options     []string `json:"options,omitempty"`
 	Default     string   `json:"default,omitempty"`
+	// More marks a field that most people never need.
+	More bool `json:"more,omitempty"`
+	// Places lists where the repository has to be for the field to matter.
+	// Empty means everywhere.
+	Places []string `json:"places,omitempty"`
+}
+
+// Place is a location a repository can be in, such as a folder or S3.
+type Place struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Prefix is what the location starts with. Unused by kinds that keep
+	// the place in a field of its own.
+	Prefix      string `json:"prefix,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
 }
 
 // Kind describes an adapter.
@@ -104,8 +119,11 @@ type Kind struct {
 	Description string   `json:"description"`
 	Tools       []string `json:"tools"` // external programs the adapter needs
 	Fields      []Field  `json:"fields"`
-	Available   bool     `json:"available"`
-	Note        string   `json:"note,omitempty"`
+	// PlaceField holds the location, or the ID of the place if it is a select.
+	PlaceField string  `json:"place_field,omitempty"`
+	Places     []Place `json:"places,omitempty"`
+	Available  bool    `json:"available"`
+	Note       string  `json:"note,omitempty"`
 
 	open func(Env, map[string]string, map[string]string) (Source, error)
 }

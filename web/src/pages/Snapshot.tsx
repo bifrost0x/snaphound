@@ -114,7 +114,7 @@ function VerdictBanner({
     Icon = IconCheck;
     title = image ? 'No unusual change or encryption pattern' : 'No sign of malware or encryption';
     body = sn.stats.first ? (
-      <p>This is the first indexed snapshot of the workload. Changes are compared from the next one on.</p>
+      <p>This is the first indexed backup of the machine. Changes are compared from the next one on.</p>
     ) : (
       reasons.length === 0 && <p>{image ? 'The' : 'No open signature or hash match, and the'} changes fit the history of this workload.</p>
     );
@@ -203,7 +203,7 @@ function FindingsTab({
       {total > FINDINGS_LIMIT && (
         <Notice tone="warning">
           This workload has {formatNumber(total)} findings; the {FINDINGS_LIMIT} most severe were checked for this snapshot.{' '}
-          <Link to={`/findings?workload=${sn.workload_id}&status=any`}>Show all findings of the workload</Link>
+          <Link to={`/findings?workload=${sn.workload_id}&status=any`}>Show all findings of the machine</Link>
         </Notice>
       )}
       {findings.length === 0 ? (

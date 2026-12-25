@@ -97,7 +97,9 @@ export function Hound({
         ))}
       </g>
       <g transform={`translate(${drawing.head.x} ${drawing.head.y}) rotate(${drawing.head.tilt})`}>
-        <Head ear={drawing.head.ear} />
+        <g className="hound-head">
+          <Head ear={drawing.head.ear} />
+        </g>
       </g>
       {children?.(drawing)}
     </svg>

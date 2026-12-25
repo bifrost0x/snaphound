@@ -24,12 +24,12 @@ func init() {
 			Help:        "Local path or ssh:// location of a Borg 1.x repository."},
 		{Key: "passphrase", Label: "Passphrase", Type: "password", Secret: true,
 			Help: "Leave empty for unencrypted repositories."},
-		{Key: "keyfile", Label: "Key file", Type: "textarea", Secret: true,
+		{Key: "keyfile", Label: "Key file", Type: "textarea", More: true, Secret: true,
 			Help: "Contents of the exported key, only for repositories in keyfile mode."},
-		{Key: "group_by", Label: "Group archives by", Type: "select",
+		{Key: "group_by", Label: "Group archives by", Type: "select", More: true,
 			Options: []string{"series", "hostname", "repository"}, Default: "series",
 			Help: "series strips the trailing date from archive names; repository treats all archives as one workload."},
-		{Key: "remote_path", Label: "Remote borg executable", Type: "text", Placeholder: "borg"},
+		{Key: "remote_path", Label: "Remote borg executable", Type: "text", More: true, Places: []string{"ssh"}, Placeholder: "borg"},
 	}
 	register(Kind{
 		ID:          "borg",
@@ -37,6 +37,11 @@ func init() {
 		Description: "Borg 1.x repositories on local disk or over SSH.",
 		Tools:       []string{"borg"},
 		Fields:      append(fields, sshFields...),
+		PlaceField:  "repository",
+		Places: []Place{
+			{ID: "folder", Label: "Folder on this server", Placeholder: "/backups/borg"},
+			{ID: "ssh", Label: "Another server over SSH", Prefix: "ssh://", Placeholder: "ssh://borg@nas.lan:22/./backups/host"},
+		},
 	}, openBorg)
 }
 

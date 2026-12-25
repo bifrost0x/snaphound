@@ -18,6 +18,10 @@ export function visible(text: string): ReactNode {
   );
 }
 
+/** The same for a sentence that has to be a plain string. */
+export const visibleText = (text: string) =>
+  text.replace(new RegExp(hidden, 'g'), (c) => `U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+
 /** Text taken from a backup or rule, isolated from the page's text direction. */
 export function PathText({ children, muted }: { children: string; muted?: boolean }) {
   return <span className={muted ? 'path muted' : 'path'}>{visible(children)}</span>;

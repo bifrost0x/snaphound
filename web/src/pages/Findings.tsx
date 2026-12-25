@@ -131,8 +131,8 @@ export function Findings() {
               </SelectField>
             </>
           )}
-          <SelectField label="Workload" value={workload} onChange={(e) => update({ workload: e.target.value })}>
-            <option value="">All workloads</option>
+          <SelectField label="Machine" value={workload} onChange={(e) => update({ workload: e.target.value })}>
+            <option value="">All machines</option>
             {workloads.data?.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name}
@@ -168,7 +168,7 @@ export function Findings() {
                       <tr>
                         {sensitive ? <th>Data</th> : <th>Severity</th>}
                         <th>{sensitive ? 'File' : 'Finding'}</th>
-                        <th>Workload</th>
+                        <th>Machine</th>
                         <th>{sensitive ? 'First seen' : 'Snapshot'}</th>
                         {status !== 'open' && <th>Status</th>}
                       </tr>
@@ -201,7 +201,7 @@ export function Findings() {
                               </span>
                             )}
                           </td>
-                          <td data-label="Workload">
+                          <td data-label="Machine">
                             <Link to={`/workloads/${f.workload_id}`} className="name">
                               {visible(f.workload_name)}
                             </Link>

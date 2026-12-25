@@ -7,10 +7,12 @@ import { Findings } from './pages/Findings';
 import { HuntDetail, HuntForm, Hunts } from './pages/Hunts';
 import { Overview } from './pages/Overview';
 import { RuleEditor, Rules } from './pages/Rules';
+import { ProtectionPage } from './pages/Protection';
 import { Search } from './pages/Search';
 import { Settings } from './pages/Settings';
 import { SnapshotPage } from './pages/Snapshot';
-import { SourceEdit, SourceNew, Sources } from './pages/Sources';
+import { SourceEdit, SourceNew } from './pages/Connect';
+import { Sources } from './pages/Sources';
 import { WorkloadPage, Workloads } from './pages/Workloads';
 
 function NotFound() {
@@ -101,6 +103,7 @@ export function App() {
         <Route path="hunts/:id" element={<HuntDetail />} />
         <Route path="search" element={<Search />} />
         <Route path="sources" element={<Sources />} />
+        <Route path="protection" element={<ProtectionPage />} />
         <Route path="rules" element={<Rules />} />
         <Route path="rules/:id" element={<RuleEditor />} />
         <Route element={<AdminOnly />}>

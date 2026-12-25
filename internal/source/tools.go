@@ -133,13 +133,14 @@ func caFile(env Env, pemText string) (string, error) {
 	return p, nil
 }
 
-var caField = Field{Key: "ca_cert", Label: "CA certificate", Type: "textarea", Target: true,
-	Help: "PEM, only for servers whose certificate no public authority has signed."}
+var caField = Field{Key: "ca_cert", Label: "CA certificate", Type: "textarea", Target: true, More: true,
+	Places: []string{"rest", "s3"},
+	Help:   "PEM, only for servers whose certificate no public authority has signed."}
 
 var sshFields = []Field{
-	{Key: "ssh_key", Label: "SSH private key", Type: "textarea", Secret: true,
+	{Key: "ssh_key", Label: "SSH private key", Type: "textarea", Secret: true, Places: []string{"sftp", "ssh"},
 		Help: "Only for SSH repositories. Use a key that is restricted to read access on the remote side."},
-	{Key: "ssh_known_hosts", Label: "SSH known hosts", Type: "textarea", Target: true,
+	{Key: "ssh_known_hosts", Label: "SSH known hosts", Type: "textarea", Target: true, Places: []string{"sftp", "ssh"},
 		Help: "All host key lines printed by ssh-keyscan, not just one. Required for SSH repositories; unknown hosts are refused."},
 }
 

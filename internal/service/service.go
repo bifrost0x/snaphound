@@ -346,6 +346,16 @@ func (s *Service) Test(ctx context.Context, kind string, config, sec map[string]
 	return a.Probe(ctx)
 }
 
+// Discover looks for backups in the folders this server may read.
+func (s *Service) Discover(ctx context.Context) (found []source.Found, partial bool) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return source.Discover(ctx, s.cfg.AllowedRoots)
+}
+
+// Roots lists the folders this server may read.
+func (s *Service) Roots() []string { return s.cfg.AllowedRoots }
+
 func (s *Service) syncLoop(ctx context.Context) {
 	defer s.wg.Done()
 	t := time.NewTicker(30 * time.Second)

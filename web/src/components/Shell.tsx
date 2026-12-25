@@ -1,40 +1,39 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { errorText } from '../api/client';
 import type { Overview } from '../api/types';
-import { formatNumber, plural } from '../lib/format';
+import { formatNumber } from '../lib/format';
 import { severities } from '../lib/labels';
 import { useSession, useSessionStatus } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { useFeedback } from './Dialog';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
-  IconBell,
   IconClose,
   IconFindings,
-  IconHunt,
   IconMenu,
   IconOverview,
-  IconRules,
   IconSearch,
   IconSettings,
+  IconShield,
   IconSignOut,
-  IconSources,
   IconUser,
   IconWorkloads,
 } from './icons';
 
 type Count = (o: Overview) => number;
 
-const navigation: { to: string; label: string; icon: typeof IconOverview; also?: string; count?: Count }[] = [
-  { to: '/', label: 'Overview', icon: IconOverview },
-  { to: '/workloads', label: 'Workloads', icon: IconWorkloads, also: '/snapshots', count: (o) => o.summary.workloads },
-  { to: '/findings', label: 'Findings', icon: IconFindings, count: (o) => severities.reduce((n, s) => n + (o.summary.open_findings[s] ?? 0), 0) },
-  { to: '/hunts', label: 'Hunts', icon: IconHunt },
-  { to: '/sources', label: 'Sources', icon: IconSources, count: (o) => o.summary.sources },
-  { to: '/rules', label: 'Rules', icon: IconRules },
-  { to: '/settings/notifications', label: 'Alerts', icon: IconBell },
-  { to: '/settings/account', label: 'Settings', icon: IconSettings, also: '/settings' },
+const navigation: { to: string; label: string; icon: typeof IconOverview; also?: string[]; count?: Count }[] = [
+  { to: '/', label: 'Home', icon: IconOverview },
+  { to: '/workloads', label: 'Machines', icon: IconWorkloads, also: ['/snapshots', '/sources'] },
+  {
+    to: '/findings',
+    label: 'Findings',
+    icon: IconFindings,
+    count: (o) => severities.reduce((n, s) => n + (o.summary.open_findings[s] ?? 0), 0),
+  },
+  { to: '/search', label: 'Search', icon: IconSearch, also: ['/hunts'] },
+  { to: '/protection', label: 'Protection', icon: IconShield, also: ['/rules', '/settings/notifications'] },
 ];
 
 export function Wordmark() {
@@ -76,7 +75,7 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
                 <NavLink
                   to={to}
                   end={to === '/'}
-                  className={({ isActive }) => (isActive || (also && pathname.startsWith(also) && pathname !== '/settings/notifications') ? 'nav-link is-active' : 'nav-link')}
+                  className={({ isActive }) => (isActive || also?.some((p) => pathname.startsWith(p)) ? 'nav-link is-active' : 'nav-link')}
                 >
                   <Icon />
                   {label}
@@ -95,30 +94,14 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
             <span className="user-role">{user.role === 'admin' ? 'Administrator' : 'Viewer, read-only'}</span>
           </span>
         </Link>
+        <Link to="/settings/account" className="icon-btn" aria-label="Settings" title="Settings">
+          <IconSettings size={18} />
+        </Link>
         <button type="button" className="icon-btn" onClick={leave} disabled={busy} aria-label="Sign out" title="Sign out">
           <IconSignOut />
         </button>
       </div>
     </>
-  );
-}
-
-/** The search over all snapshots, on every page. */
-function Find({ snapshots }: { snapshots: number }) {
-  const navigate = useNavigate();
-  const [q, setQ] = useState('');
-  const label = snapshots > 0 ? `Find a file in ${plural(snapshots, 'snapshot')}` : 'Find a file';
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!q.trim()) return;
-    navigate(`/search?q=${encodeURIComponent(q.trim())}`);
-    setQ('');
-  };
-  return (
-    <form className="find" role="search" onSubmit={submit}>
-      <IconSearch size={18} />
-      <input type="search" aria-label={label} placeholder={label} value={q} onChange={(e) => setQ(e.target.value)} />
-    </form>
   );
 }
 
@@ -160,7 +143,6 @@ export function Shell() {
           <Wordmark />
         </Link>
         <Navigation overview={overview.data} />
-        <Find snapshots={overview.data?.summary.scanned ?? 0} />
       </div>
       <dialog
         ref={drawer}

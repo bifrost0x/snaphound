@@ -1,0 +1,217 @@
+import { useState, type FormEvent } from 'react';
+import { api, errorText } from '../api/client';
+import type { SourceKind } from '../api/types';
+import { MoreOptions, SaveProblem, useSourceDraft } from './SourceForm';
+import { Button, CodeBox, Notice, SelectField, TextField } from './ui';
+
+const focus = (e: HTMLElement | null) => e?.focus();
+
+type Step = 'server' | 'confirm' | 'token' | 'store';
+
+/**
+ * Connects a Proxmox Backup Server in three questions. The token is entered
+ * only after the certificate was confirmed, so it never reaches another server.
+ */
+export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<string, string> }) {
+  const state = useSourceDraft(kind, undefined, preset);
+  const { draft, setValue, save, busy } = state;
+  const { values } = draft;
+  const [step, setStep] = useState<Step>('server');
+  const [fingerprint, setFingerprint] = useState('');
+  const [stores, setStores] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [waiting, setWaiting] = useState(false);
+  const wanted = preset?.datastore;
+
+  const ask = async (fn: () => Promise<void>) => {
+    setWaiting(true);
+    setError('');
+    try {
+      await fn();
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setWaiting(false);
+  };
+
+  const lookUp = () =>
+    ask(async () => {
+      const cert = await api.post<{ fingerprint: string; trusted: boolean }>('/sources/pbs/certificate', { server: values.server });
+      setFingerprint(cert.fingerprint);
+      setValue('fingerprint', '');
+      setStep(cert.trusted ? 'token' : 'confirm');
+    });
+
+  const list = () =>
+    ask(async () => {
+      const { server, token_id, token_secret } = values;
+      const { datastores } = await api.post<{ datastores: string[] }>('/sources/pbs/datastores', {
+        server,
+        token_id,
+        token_secret,
+        fingerprint: values.fingerprint,
+      });
+      if (datastores.length === 0) {
+        throw new Error('The token works but may not read any datastore. Run the two acl commands above for the user and the token.');
+      }
+      setStores(datastores);
+      setValue('datastore', wanted && datastores.includes(wanted) ? wanted : (datastores[0] ?? ''));
+      setStep('store');
+    });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (step === 'server') void lookUp();
+    else if (step === 'token') void list();
+    else if (step === 'store') void save();
+  };
+  const store = wanted ?? 'DATASTORE';
+
+  return (
+    <form className="form" onSubmit={submit}>
+      <div className="answer-row">
+        <TextField
+          label="Address of the backup server"
+          required
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="pbs.lan or 192.168.1.20"
+          readOnly={step !== 'server'}
+          value={values.server ?? ''}
+          onChange={(e) =>
+            setValue(
+              'server',
+              e.target.value
+                .trim()
+                .replace(/^https?:\/\//, '')
+                .replace(/\/.*$/, ''),
+            )
+          }
+        />
+        {step !== 'server' && (
+          <Button
+            onClick={() => {
+              setStep('server');
+              setError('');
+            }}
+          >
+            Change
+          </Button>
+        )}
+      </div>
+
+      {step === 'confirm' && (
+        <section className="confirm" aria-labelledby="confirm-title">
+          <h2 id="confirm-title" tabIndex={-1} ref={focus}>
+            Is this your server?
+          </h2>
+          <p>
+            Open the web interface of the backup server and click <strong>Dashboard → Show Fingerprint</strong>. It has to be the same as
+            this:
+          </p>
+          <code className="fingerprint">{fingerprint}</code>
+          <div className="button-row">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setValue('fingerprint', fingerprint);
+                setStep('token');
+              }}
+            >
+              It is the same
+            </Button>
+            <Button onClick={() => setStep('server')}>It is different</Button>
+          </div>
+        </section>
+      )}
+
+      {(step === 'token' || step === 'store') && (
+        <>
+          {step === 'token' && (
+            <details className="more" open>
+              <summary>
+                No read-only token yet? <span>four commands on the backup server</span>
+              </summary>
+              <div className="stack">
+                {!wanted && (
+                  <p className="help">
+                    Replace <code>DATASTORE</code> with the name of yours.
+                  </p>
+                )}
+                <CodeBox
+                  copyLabel="Copy commands"
+                  text={[
+                    'proxmox-backup-manager user create snaphound@pbs',
+                    'proxmox-backup-manager user generate-token snaphound@pbs read',
+                    `proxmox-backup-manager acl update /datastore/${store} DatastoreReader --auth-id 'snaphound@pbs'`,
+                    `proxmox-backup-manager acl update /datastore/${store} DatastoreReader --auth-id 'snaphound@pbs!read'`,
+                  ].join('\n')}
+                />
+                <p className="help">The second command prints the secret, once. With this token nothing can be changed or deleted.</p>
+              </div>
+            </details>
+          )}
+          <TextField
+            label="Token ID"
+            required
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="snaphound@pbs!read"
+            readOnly={step === 'store'}
+            value={values.token_id ?? ''}
+            onChange={(e) => setValue('token_id', e.target.value.trim())}
+          />
+          <TextField
+            label="Token secret"
+            required
+            type="password"
+            autoComplete="new-password"
+            readOnly={step === 'store'}
+            value={values.token_secret ?? ''}
+            onChange={(e) => setValue('token_secret', e.target.value.trim())}
+          />
+        </>
+      )}
+
+      {step === 'store' && (
+        <>
+          <SelectField
+            label="Datastore"
+            required
+            autoFocus
+            value={values.datastore}
+            onChange={(e) => setValue('datastore', e.target.value)}
+          >
+            {stores.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </SelectField>
+          <MoreOptions kind={kind} state={state} />
+          <SaveProblem state={state} />
+        </>
+      )}
+
+      {error && (
+        <Notice tone="error" title={step === 'server' ? 'The server did not answer' : 'The token was not accepted'}>
+          <span className="verbatim">{error}</span>
+        </Notice>
+      )}
+      {step !== 'confirm' && (
+        <div className="button-row">
+          <Button type="submit" variant="primary" busy={waiting || busy} disabled={waiting || busy}>
+            {step === 'store' ? 'Connect' : 'Continue'}
+          </Button>
+          {step === 'store' && (
+            <Button variant="ghost" onClick={() => setStep('token')}>
+              Use another token
+            </Button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}

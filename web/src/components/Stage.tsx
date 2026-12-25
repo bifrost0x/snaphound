@@ -6,8 +6,9 @@ import { stateLabel, verdictLabel } from '../lib/labels';
 import { isBad, stripesOf, type Figure, type Stripe } from '../lib/hound';
 import { Dialog } from './Dialog';
 import { Hound } from './Hound';
+import { Scene } from './Scene';
 import { RestoreCommand } from './RestoreCommand';
-import { visible } from './text';
+import { visibleText } from './text';
 import { Button, ButtonLink, RelativeTime } from './ui';
 
 const caption: Record<Stripe['look'], string> = {
@@ -58,7 +59,7 @@ function Landmarks({ stripes, figure }: { stripes: Stripe[]; figure: Figure }) {
     const r = stripes[m.i]!;
     const { x, y } = figure.stripes[m.i]!;
     const date = r.shared ? `${formatDayShort(r.taken_at)} ${formatTime(r.taken_at)}` : formatDayShort(r.taken_at);
-    const width = Math.max(date.length * 9.5, m.text.length * 8.500) + 16;
+    const width = Math.max(date.length * 9.5, m.text.length * 8.5) + 16;
     const sides: [number, number, number][] = [
       [x - 4, x + width, 10],
       [x - width, x + 4, -10],
@@ -94,8 +95,10 @@ function describe(stripes: Stripe[]): string {
 }
 
 /** What the coat says, in a headline and one sentence. */
-function story(w: Workload, stripes: Stripe[]): { tone: 'ok' | 'bad' | 'none'; title: string; text: string } {
-  const name = visible(w.name);
+function story(w: Workload, stripes: Stripe[], named = false): { tone: 'ok' | 'bad' | 'none'; title: string; text: string } {
+  const name = visibleText(w.name);
+  // A path as a name would fill the window; the sentence below still has it.
+  const short = name.length > 28 ? 'This machine' : name;
   const scanned = stripes.filter((r) => r.look !== 'waiting');
   const newest = scanned[scanned.length - 1];
   const best = stripes.find((r) => r.look === 'best');
@@ -104,7 +107,11 @@ function story(w: Workload, stripes: Stripe[]): { tone: 'ok' | 'bad' | 'none'; t
     : 'There is no clean one among the backups scanned so far.';
 
   if (w.latest_id === null || !newest) {
-    return { tone: 'none', title: 'Not scanned yet', text: `The verdict on ${name} follows after the first scan.` };
+    return {
+      tone: 'none',
+      title: named ? `${short} is not scanned yet` : 'Not scanned yet',
+      text: `The verdict on ${name} follows after the first scan.`,
+    };
   }
   if (w.verdict === 'infected' || w.verdict === 'suspicious') {
     let start = scanned.length;
@@ -112,10 +119,24 @@ function story(w: Workload, stripes: Stripe[]): { tone: 'ok' | 'bad' | 'none'; t
     while (start < scanned.length && !isBad(scanned[start]!.look)) start++;
     // Without an earlier backup in view the beginning is not known.
     const since = start > 0 && scanned[start] ? ` since ${when(scanned[start]!)}` : '';
-    return { tone: 'bad', title: `${w.verdict === 'infected' ? 'Malware' : 'Looks encrypted'}${since}`, text: back };
+    const infected = w.verdict === 'infected';
+    const what = named
+      ? infected
+        ? short === name
+          ? `Malware in ${name}`
+          : 'Malware'
+        : `${short} looks encrypted`
+      : infected
+        ? 'Malware'
+        : 'Looks encrypted';
+    return { tone: 'bad', title: `${what}${since}`, text: back };
   }
   if (w.verdict === 'unknown') {
-    return { tone: 'none', title: 'Not fully read', text: `Parts of the newest backup could not be read or checked. ${best ? back : ''}` };
+    return {
+      tone: 'none',
+      title: named ? `${short} was not fully read` : 'Not fully read',
+      text: `Parts of the newest backup${named ? ` of ${name}` : ''} could not be read or checked. ${best ? back : ''}`,
+    };
   }
   const lastBad = scanned.findLastIndex((r) => isBad(r.look));
   if (lastBad >= 0 && scanned[lastBad + 1]) {
@@ -126,11 +147,15 @@ function story(w: Workload, stripes: Stripe[]): { tone: 'ok' | 'bad' | 'none'; t
       from === lastBad
         ? `in the backup of ${formatDay(scanned[from]!.taken_at)}`
         : `in the backups from ${formatDay(scanned[from]!.taken_at)} to ${formatDay(scanned[lastBad]!.taken_at)}`;
-    return { tone: 'ok', title: `Clean again since ${formatDay(scanned[lastBad + 1]!.taken_at)}`, text: `${what} ${when}. The newest one is clean.` };
+    return {
+      tone: 'ok',
+      title: `${named ? `${short} is clean` : 'Clean'} again since ${formatDay(scanned[lastBad + 1]!.taken_at)}`,
+      text: `${what} ${when}. The newest one is clean.`,
+    };
   }
   return {
     tone: 'ok',
-    title: `Clean through ${formatDay(w.latest_at ?? newest.taken_at)}`,
+    title: named ? `${short} is clean` : `Clean through ${formatDay(w.latest_at ?? newest.taken_at)}`,
     text: scanned.every((r) => r.look === 'clean' || r.look === 'best')
       ? `Nothing was found in the ${scanned.length === 1 ? 'only backup' : `last ${plural(scanned.length, 'backup')}`} of ${name}.`
       : `Nothing was found in the newest backup of ${name}.`,
@@ -146,6 +171,7 @@ export function Stage({
   nights,
   heading: Heading = 'h2',
   named,
+  overall,
   children,
 }: {
   workload: Workload;
@@ -153,6 +179,8 @@ export function Stage({
   heading?: 'h1' | 'h2';
   /** Shows which workload this is, where the page does not say so already. */
   named?: boolean;
+  /** Said instead while this workload raises no alarm, for an answer that covers all of them. */
+  overall?: { title: string; clean: boolean };
   children?: ReactNode;
 }) {
   const stripes = useMemo(() => stripesOf(w, nights), [w, nights]);
@@ -166,48 +194,51 @@ export function Stage({
   const found = chosen === null ? -1 : stripes.findIndex((r) => r.id === chosen);
   const at = found >= 0 ? found : start;
   const stripe = stripes[at];
-  const { tone, title, text } = story(w, stripes);
+  const { tone, title, text } = story(w, stripes, named);
+  const calm = overall && tone !== 'bad';
   const select = (i: number) => setChosen(stripes[i]?.id ?? null);
   const clean = stripe && (stripe.look === 'clean' || stripe.look === 'best');
   const unit = w.kind === 'image' ? 'block' : 'file';
 
   return (
     <section className="stage">
-      <div className="stage-head">
-        <div className="stage-text">
-          {named && (
-            <p className={`stage-name tone-${tone}`}>
-              <Link to={`/workloads/${w.id}`}>{visible(w.name)}</Link>
-              <span>{w.latest_id === null ? 'Waiting' : verdictLabel[w.verdict]}</span>
-            </p>
-          )}
-          <Heading className="stage-title">{title}</Heading>
-          <p className="stage-lead">{text}</p>
-        </div>
-        {stripe && w.latest_id !== null && (
-          <div className="button-row">
-            {best >= 0 && (
-              <Button variant="primary" disabled={!clean || stripe.gone} onClick={() => setRestoring(stripe)}>
-                Restore {when(stripe)}
-              </Button>
-            )}
-            <ButtonLink to={`/snapshots/${stripe.id}`}>Open this backup</ButtonLink>
-            {w.open_findings > 0 && <ButtonLink to={`/findings?workload=${w.id}`}>{plural(w.open_findings, 'finding')}</ButtonLink>}
+      <Scene tone={!named ? undefined : calm ? (overall.clean ? 'ok' : 'none') : tone} busy={stripes.some((r) => r.state === 'scanning')}>
+        <div className="stage-head">
+          <div className="stage-text">
+            <Heading className="stage-title">{calm ? overall.title : title}</Heading>
+            <p className="stage-lead">{text}</p>
           </div>
-        )}
-      </div>
-      <Hound
-        className="hound-stage"
-        detailed
-        looks={stripes.map((r) => r.look)}
-        churn={stripes.map((r) => r.churn)}
-        faded={found >= 0 ? at : undefined}
-        label={describe(stripes)}
-        titles={stripes.map((r) => `${when(r)}: ${caption[r.look]}`)}
-        onSelect={select}
-      >
-        {(figure) => <Landmarks stripes={stripes} figure={figure} />}
-      </Hound>
+          {stripe && w.latest_id !== null && (
+            <div className="button-row">
+              {best >= 0 && (
+                <Button variant="primary" disabled={!clean || stripe.gone} onClick={() => setRestoring(stripe)}>
+                  Restore {when(stripe)}
+                </Button>
+              )}
+              {named ? (
+                <ButtonLink to={`/workloads/${w.id}`}>All backups of it</ButtonLink>
+              ) : (
+                <ButtonLink to={`/snapshots/${stripe.id}`}>Open this backup</ButtonLink>
+              )}
+              {w.open_findings > 0 && (
+                <ButtonLink to={`/findings?workload=${w.id}`}>{named ? 'What happened' : plural(w.open_findings, 'finding')}</ButtonLink>
+              )}
+            </div>
+          )}
+        </div>
+        <Hound
+          className="hound-stage"
+          detailed
+          looks={stripes.map((r) => r.look)}
+          churn={stripes.map((r) => r.churn)}
+          faded={found >= 0 ? at : undefined}
+          label={describe(stripes)}
+          titles={stripes.map((r) => `${when(r)}: ${caption[r.look]}`)}
+          onSelect={select}
+        >
+          {(figure) => <Landmarks stripes={stripes} figure={figure} />}
+        </Hound>
+      </Scene>
       {stripe && w.latest_id !== null && (
         <div className="goback">
           {stripes.length > 1 && (
@@ -238,7 +269,7 @@ export function Stage({
               <dd>{formatNumber(stripe.files)}</dd>
             </div>
             <div>
-              <dt>of changes missing</dt>
+              <dt>of changes you would lose</dt>
               <dd>{plural(daysSince(stripe.taken_at), 'day')}</dd>
             </div>
           </dl>

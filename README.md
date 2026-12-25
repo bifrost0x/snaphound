@@ -7,7 +7,7 @@ A backup that runs every night also backs up the night the ransomware ran. Snaph
 already have, snapshot by snapshot, and answers the question that matters on that day: which one is the last
 clean one?
 
-![Overview](docs/screenshots/overview.png)
+![The start page after an alarm](docs/screenshots/overview.png)
 
 Each workload is a hound that grows with its backups: one stripe per day with a backup, the newest at the head, wider
 the more changed. The green collar sits on the last clean one, charred stripes look encrypted, crimson ones hold
@@ -67,8 +67,9 @@ docker compose exec snaphound snaphound setup-code
 Open <http://127.0.0.1:8484>, enter the setup code and create the administrator. The port is bound to the
 loopback address until you change `SNAPHOUND_BIND`.
 
-Before you add a source, open *Rules* and choose signatures for known malware. For ClamAV set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with
-`docker compose --profile clamav up -d`.
+*Connect a backup* lists what was found in the folder from `SNAPHOUND_BACKUPS`; the rest asks for an address and a
+password or token. To look for known malware from the first scan on, turn that on under *Protection* before. For ClamAV
+set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with `docker compose --profile clamav up -d`.
 
 Dockhand can deploy the same file straight from Git; see [Install](docs/install.md#dockhand).
 
