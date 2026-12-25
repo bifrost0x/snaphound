@@ -60,7 +60,7 @@ const ALARM = 50;
  * The list starts with the newest.
  */
 export function carriedFrom(list: Snapshot[], i: number): Snapshot | null | undefined {
-  const own = (sn: Snapshot) => sn.verdict === 'suspicious' && sn.score >= ALARM;
+  const own = (sn: Snapshot) => (sn.verdict === 'suspicious' || sn.verdict === 'infected') && sn.score >= ALARM;
   const sn = list[i];
   if (!sn || sn.verdict !== 'suspicious' || own(sn)) return undefined;
   return list.slice(i + 1).find(own) ?? null;
