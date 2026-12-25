@@ -174,7 +174,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
 
 export function Overview() {
   const overview = useApi<OverviewData>(`/overview?tz=${timezone()}`, { poll: 12_000 });
-  const rules = useApi<RuleItem[]>('/rules');
+  const rules = useApi<RuleItem[]>('/rules', { poll: 20_000 });
   const isAdmin = useIsAdmin();
 
   if (!overview.data) {

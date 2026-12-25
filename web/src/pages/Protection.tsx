@@ -176,7 +176,7 @@ function ClamGuard({ overview: { engines } }: { overview: Overview }) {
 export function ProtectionPage() {
   const isAdmin = useIsAdmin();
   const overview = useApi<Overview>('/overview', { poll: 20_000 });
-  const rules = useApi<RuleItem[]>('/rules');
+  const rules = useApi<RuleItem[]>('/rules', { poll: 20_000 });
   const reload = async () => {
     await Promise.all([overview.reload(), rules.reload()]);
   };
