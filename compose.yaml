@@ -38,7 +38,7 @@ services:
       - /tmp:size=64m,noexec,nosuid,nodev
 
   clamav:
-    image: clamav/clamav:1.4
+    image: clamav/clamav:1.5
     profiles: [clamav]
     restart: unless-stopped
     # It starts as root, prepares its directories and becomes the user clamav.
