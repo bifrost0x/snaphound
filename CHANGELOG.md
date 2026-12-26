@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   want a key. It is fetched once a day and all backups are checked against it.
 - A machine can be reported as compromised from a given time on, on its page or by a program through
   `POST /api/v1/reported`. No backup taken after that counts as clean, and the answer names the last clean one.
+- Syslog as a channel for messages, over UDP, TCP or TLS, for a SIEM or a log server. Each event is one message of
+  RFC 5424 with the event as JSON.
 - A list of known files. A harmless file that a YARA rule or ClamAV keeps matching is put on it once, by its SHA-256,
   from the finding or under *Own rules*. Its findings stay listed as false positives in every machine and in later
   backups. The path never excuses a file, and a hash on one of your hash lists is not excused.

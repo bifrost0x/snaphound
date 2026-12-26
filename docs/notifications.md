@@ -72,3 +72,19 @@ API key and the recipient.
 
 A webhook receives the event as JSON; [configuration.md](configuration.md#api) describes the signature. E-mail needs
 an SMTP server with STARTTLS or TLS if it asks for a password.
+
+## Syslog
+
+For a SIEM or a log server. Add a channel of the kind *Syslog* with the server, the port and the protocol: `udp`
+(port 514 unless you say otherwise), `tcp` (514) or `tls` (6514, the certificate of the server has to be valid). Each
+event is one message of RFC 5424 from the program `snaphound` in the facility `local0`, with the kind of the event as
+message ID and the event as JSON in the text, the same JSON a webhook receives:
+
+```
+<130>1 2026-01-31T22:00:00.000Z backup01 snaphound - verdict - {"type":"verdict","severity":"critical","title":"Malware found in a backup of web01", …}
+```
+
+The severities critical, high, medium, low and info arrive as critical, error, warning, notice and informational. Set
+the lowest severity of the channel to what the SIEM should see. UDP and TCP are not encrypted, and UDP does not tell
+whether a message arrived, so a failed delivery shows only with TCP or TLS. Over UDP an event that would not fit into
+one datagram goes without its list of reasons.

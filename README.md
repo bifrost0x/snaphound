@@ -51,7 +51,7 @@ to go back further; the page shows what a restore would bring and what you would
 
 **Are you told in time?**
 
-- **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, and sends a weekly or monthly
+- **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook, syslog or e-mail, and sends a weekly or monthly
   report. See [docs/notifications.md](docs/notifications.md).
 - **Warns before the last clean backup goes.** Learns how long your backup program keeps backups.
 - **Reports its own failure.** Sends a regular signal to a monitor of your choice and stops when it does not do its work.
