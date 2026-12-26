@@ -14,10 +14,16 @@ another machine, or at a service outside.
 ## Docker Compose
 
 ```sh
-cp .env.example .env
-docker compose up -d --build
+mkdir snaphound && cd snaphound
+curl -fsSLO https://raw.githubusercontent.com/bifrost0x/snaphound/main/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/bifrost0x/snaphound/main/.env.example
+docker compose up -d
 docker compose exec snaphound snaphound setup-code
 ```
+
+This pulls `ghcr.io/bifrost0x/snaphound:latest`, the newest release. Set `SNAPHOUND_IMAGE` in `.env` to a version such
+as `ghcr.io/bifrost0x/snaphound:0.1.0` to stay on it. To update, run `docker compose pull && docker compose up -d`. In
+a checkout of the repository `docker compose up -d --build` builds the image from the source instead.
 
 `SNAPHOUND_BACKUPS` is mounted read-only at `/backups`. When you add a source, use the path inside the
 container, for example `/backups/restic-nas`.
@@ -43,7 +49,7 @@ After changing the user of an existing installation hand the data volume over on
 
 ```sh
 docker compose down
-docker run --rm -v snaphound_data:/data debian:trixie-slim chown -R 1000:1000 /data
+docker run --rm -v snaphound_data:/data alpine:3.24 chown -R 1000:1000 /data
 docker compose up -d
 ```
 
@@ -60,14 +66,14 @@ ClamAV downloads its signatures on the first start, which takes a few minutes. S
 
 ## Dockhand
 
-Dockhand builds the image from this repository; nothing has to be published. Tested with Dockhand 1.0.62.
+Dockhand deploys the compose file straight from this repository. Building from the source was tested with Dockhand
+1.0.62.
 
-1. While the repository is private: *Settings → Git → Credentials → Add credential*, type *Password/Token*. Leave the
-   user name empty and enter a GitHub token that can only read the contents of this repository.
-2. *Stacks → From Git → Add new*: the URL `https://github.com/bifrost0x/snaphound.git`, the branch and the credential.
-3. Stack name `snaphound`, compose file `compose.yaml`. Leave the context directory empty.
-4. Switch on *Build images on deploy*. Without it, later versions are fetched but not built.
-5. Add the variables and create the stack.
+1. *Stacks → From Git → Add new*: the URL `https://github.com/bifrost0x/snaphound.git` and the branch.
+2. Stack name `snaphound`, compose file `compose.yaml`. Leave the context directory empty.
+3. Leave *Build images on deploy* off to run the released image. Switch it on to build the image from the branch;
+   without it, later commits are fetched but not built.
+4. Add the variables and create the stack.
 
 | Variable | Value |
 | --- | --- |
