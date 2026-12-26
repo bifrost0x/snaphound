@@ -2,12 +2,13 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorText } from '../api/client';
 import type { Drill, Record90, WorkloadDetail } from '../api/types';
+import type { CopyNote } from '../lib/copies';
 import { formatBytes, formatNumber, formatRhythm, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
-import { useFeedback } from './Dialog';
+import { Dialog, useFeedback } from './Dialog';
 import { IconCheck, IconUnknown, IconWarning } from './icons';
 import { visible } from './text';
-import { Button, DateTime, Panel, RelativeTime, Switch } from './ui';
+import { Button, DateTime, Notice, Panel, RelativeTime, Switch, TextField } from './ui';
 
 type State = 'ok' | 'warn' | 'wait';
 
@@ -244,15 +245,156 @@ export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDe
 }
 
 /** Leads through the hours after a finding. */
+/** The other places the same machine is backed up to, and whether they are as good. */
+export function CopiesPanel({ copies }: { copies: CopyNote[] }) {
+  if (copies.length === 0) return null;
+  return (
+    <Panel title={copies.length === 1 ? 'Second copy' : 'Other copies'}>
+      <div className="stack">
+      <ul className="checks">
+        {copies.map(({ workload: c, ok, lines }) => (
+          <Check key={c.id} state={ok ? 'ok' : 'warn'} title={c.source_name}>
+            {lines.join(' ')} <Link to={`/workloads/${c.id}`}>Open it</Link>
+          </Check>
+        ))}
+      </ul>
+      <p className="help">Machines with the same name in another connected backup count as copies.</p>
+      </div>
+    </Panel>
+  );
+}
+
+/** The local time of now, in the form an input for date and time takes. */
+function localNow(): string {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/**
+ * What is known from outside: an administrator or another program says that
+ * the machine was in other hands from some time on.
+ */
+export function ReportedPanel({ workload: w, onChanged }: { workload: WorkloadDetail; onChanged: () => Promise<void> }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [since, setSince] = useState('');
+  const [note, setNote] = useState('');
+
+  const send = async (call: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await call();
+      toast(done);
+      setOpen(false);
+      await onChanged();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
+  };
+  const report = () =>
+    send(() => api.put(`/workloads/${w.id}/reported`, { since: new Date(since).toISOString(), note: note.trim() }), 'Reported');
+  const withdraw = () => send(() => api.del(`/workloads/${w.id}/reported`), 'The report is withdrawn');
+
+  if (w.reported) {
+    return (
+      <Notice
+        tone="warning"
+        title="Reported as compromised"
+        action={
+          isAdmin && (
+            <Button small busy={busy} onClick={withdraw}>
+              Withdraw
+            </Button>
+          )
+        }
+      >
+        <p>
+          Since <DateTime value={w.reported.since} />, says <span className="name">{visible(w.reported.by)}</span>
+          {w.reported.note && <>: {visible(w.reported.note)}</>}. No backup taken from then on counts as clean, whatever the scan found.
+        </p>
+      </Notice>
+    );
+  }
+  if (!isAdmin) return null;
+  return (
+    <>
+      <p className="muted">
+        Do you know from elsewhere that this machine was compromised?{' '}
+        <Button
+          small
+          onClick={() => {
+            setSince(localNow());
+            setOpen(true);
+          }}
+        >
+          Report it
+        </Button>
+      </p>
+      {open && (
+        <Dialog title={`Report ${w.name} as compromised`} onClose={() => setOpen(false)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void report();
+            }}
+          >
+            <p className="help">
+              No backup taken from this time on counts as clean, and the last clean one is the newest before it. The backups are scanned
+              as ever. You can withdraw the report.
+            </p>
+            <TextField
+              label="Compromised since"
+              type="datetime-local"
+              required
+              max={localNow()}
+              value={since}
+              onChange={(e) => setSince(e.target.value)}
+            />
+            <TextField
+              label="Note"
+              optional
+              maxLength={500}
+              placeholder="Who found it, a case number"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <div className="button-row end">
+              <Button onClick={() => setOpen(false)}>Cancel</Button>
+              <Button variant="primary" type="submit" busy={busy} disabled={!since}>
+                Report
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDetail; onRestore: () => void }) {
   const [all, setAll] = useState(false);
   const i = w.incident;
   if (!i) return null;
   const shown = all ? i.newer_paths : i.newer_paths.slice(0, 5);
   const what = w.verdict === 'infected' ? 'malware' : 'signs of encryption';
+  // The scan found nothing; the trouble is known from outside only.
+  const told = w.told;
   return (
     <section className="incident">
       <h2>What to do now</h2>
+      {told ? (
+        <p>
+          The backup of{' '}
+          <Link to={`/snapshots/${i.first_id}`}>
+            <DateTime value={i.first_at} />
+          </Link>{' '}
+          is the first taken after the machine was reported as compromised. The scan found nothing in it.
+        </p>
+      ) : (
       <p>
         The backup of{' '}
         <Link to={`/snapshots/${i.first_id}`}>
@@ -266,7 +408,9 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
         )}
         .
       </p>
+      )}
       <ol>
+        {!told && (
         <li>
           {w.deletion ? (
             <>
@@ -288,7 +432,8 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
             </>
           )}
         </li>
-        {!w.deletion && (
+        )}
+        {!w.deletion && !told && (
           <li>
             <strong>Take the machine off the network</strong> if you find {what} you cannot explain. Restoring onto it while the attacker
             still has access does not help.
@@ -346,6 +491,12 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
           </li>
         )}
       </ol>
+      <p>
+        <a className="btn btn-default btn-sm" href={`/api/v1/workloads/${w.id}/incident-report`} download>
+          Download this as a report
+        </a>{' '}
+        <span className="muted">A text file with the start, the findings, the last clean backup and the restore command.</span>
+      </p>
     </section>
   );
 }

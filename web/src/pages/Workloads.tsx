@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { DrillPanel, IncidentPanel, ReadTestPanel, SchedulePanel } from '../components/Protection';
+import { CopiesPanel, DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
 import type { Tone } from '../components/Scene';
@@ -31,6 +31,7 @@ import { useApi } from '../lib/useApi';
 import { LastClean } from './Overview';
 import { visible } from '../components/text';
 import { carriedFrom, timezone } from '../lib/hound';
+import { copiesOf } from '../lib/copies';
 
 /** The state of all machines together, as the home page shows it. */
 function toneOf(list: Workload[] | null | undefined): Tone {
@@ -142,11 +143,14 @@ const PAGE = 100;
 function SnapshotRow({
   snapshot: sn,
   carried,
+  reportedSince,
   isAdmin,
   onRetry,
 }: {
   snapshot: Snapshot;
   carried: Snapshot | null | undefined;
+  /** Since when the machine is reported as compromised. */
+  reportedSince?: string;
   isAdmin: boolean;
   onRetry: (sn: Snapshot) => Promise<void>;
 }) {
@@ -173,7 +177,13 @@ function SnapshotRow({
       <td data-label="Verdict">
         <SnapshotBadge state={sn.state} verdict={sn.verdict} />
         {carried !== undefined && (
-          <span className="sub">carried over from {carried ? formatDayShort(carried.taken_at) : 'an earlier one'}</span>
+          <span className="sub">
+            {carried
+              ? `carried over from ${formatDayShort(carried.taken_at)}`
+              : reportedSince && sn.taken_at >= reportedSince
+                ? 'reported as compromised'
+                : 'carried over from an earlier one'}
+          </span>
         )}
       </td>
       {scanned ? (
@@ -226,6 +236,7 @@ export function WorkloadPage() {
   const workload = useApi<WorkloadDetail>(`/workloads/${id}?tz=${timezone()}`, { poll: 12_000 });
   const base = `/workloads/${id}/snapshots?limit=${PAGE}`;
   const snapshots = useApi<Snapshot[]>(offset ? `${base}&offset=${offset}` : base, { poll: 12_000 });
+  const all = useApi<Workload[]>('/workloads', { poll: 60_000 });
 
   const retry = async (sn: Snapshot) => {
     try {
@@ -270,13 +281,16 @@ export function WorkloadPage() {
                   </p>
                 </Notice>
               )}
+              {wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
               <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
               {wl.kind === 'image' && <ImageScopeNote />}
               <div className="panel-pair">
                 <DrillPanel workload={wl} onChanged={workload.reload} />
                 <SchedulePanel workload={wl} onChanged={workload.reload} />
                 <ReadTestPanel workload={wl} onChanged={workload.reload} />
+                <CopiesPanel copies={copiesOf(wl, all.data ?? [])} />
               </div>
+              {!wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
             </div>
           )}
         </Async>
@@ -311,7 +325,7 @@ export function WorkloadPage() {
                         </thead>
                         <tbody>
                           {list.map((sn, i) => (
-                            <SnapshotRow key={sn.id} snapshot={sn} carried={carriedFrom(list, i)} isAdmin={isAdmin} onRetry={retry} />
+                            <SnapshotRow key={sn.id} snapshot={sn} carried={carriedFrom(list, i)} reportedSince={w?.reported?.since} isAdmin={isAdmin} onRetry={retry} />
                           ))}
                         </tbody>
                       </table>

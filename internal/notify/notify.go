@@ -128,6 +128,14 @@ var Kinds = []KindSpec{
 		{Key: "secret", Label: "Signing secret", Type: "password", Secret: true,
 			Help: "When set, each request carries an X-Snaphound-Signature header: the hex HMAC-SHA256 of the body."},
 	}},
+	{ID: "syslog", Name: "Syslog", Setup: []string{
+		"For a SIEM or a log server. Each event is one message of RFC 5424 with the event as JSON in its text.",
+		"UDP and TCP are not encrypted and UDP does not tell whether a message arrived. Use TLS across networks you do not trust.",
+	}, Fields: []FieldSpec{
+		{Key: "host", Label: "Server", Type: "text", Target: true, Required: true, Placeholder: "siem.example.com"},
+		{Key: "port", Label: "Port", Type: "text", Target: true, Placeholder: "514, with TLS 6514"},
+		{Key: "protocol", Label: "Protocol", Type: "text", Target: true, Placeholder: "udp", Help: "udp, tcp or tls"},
+	}},
 	{ID: "smtp", Name: "E-mail (SMTP)", Setup: []string{}, Fields: []FieldSpec{
 		{Key: "host", Label: "Server", Type: "text", Target: true, Required: true, Placeholder: "mail.example.com"},
 		{Key: "port", Label: "Port", Type: "text", Target: true, Placeholder: "587"},
@@ -204,6 +212,10 @@ func Validate(kind string, cfg map[string]string) error {
 		if _, err := phone(cfg["to"]); err != nil {
 			return err
 		}
+	case "syslog":
+		if _, _, err := syslogTarget(cfg); err != nil {
+			return err
+		}
 	case "smtp":
 		if _, err := mail.ParseAddress(cfg["from"]); err != nil {
 			return errors.New("From is not a valid address")
@@ -259,6 +271,8 @@ func send(ctx context.Context, kind string, cfg map[string]string, ev Event) err
 		return sendNtfy(ctx, cfg, ev)
 	case "webhook":
 		return sendWebhook(ctx, cfg, ev)
+	case "syslog":
+		return sendSyslog(ctx, cfg, ev)
 	case "smtp":
 		return sendSMTP(ctx, cfg, ev)
 	}

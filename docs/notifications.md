@@ -14,6 +14,8 @@ the service took the message; only your phone can tell whether it arrived.
 | Snapshot could not be scanned completely | high |
 | Snapshot is incomplete because files in it could not be read | high |
 | Read test found files that are damaged or cannot be read | high |
+| The backup server's own check found damaged data in a backup | high |
+| The storage of a source is nearly full or will be within two weeks | high |
 | Regular report, on Monday or the first of the month at 08:00 server time | sent whatever the severity |
 
 A message that is refused is tried again with growing pauses. The overview shows when a channel does not get through.
@@ -70,3 +72,19 @@ API key and the recipient.
 
 A webhook receives the event as JSON; [configuration.md](configuration.md#api) describes the signature. E-mail needs
 an SMTP server with STARTTLS or TLS if it asks for a password.
+
+## Syslog
+
+For a SIEM or a log server. Add a channel of the kind *Syslog* with the server, the port and the protocol: `udp`
+(port 514 unless you say otherwise), `tcp` (514) or `tls` (6514, the certificate of the server has to be valid). Each
+event is one message of RFC 5424 from the program `snaphound` in the facility `local0`, with the kind of the event as
+message ID and the event as JSON in the text, the same JSON a webhook receives:
+
+```
+<130>1 2026-01-31T22:00:00.000Z backup01 snaphound - verdict - {"type":"verdict","severity":"critical","title":"Malware found in a backup of web01", …}
+```
+
+The severities critical, high, medium, low and info arrive as critical, error, warning, notice and informational. Set
+the lowest severity of the channel to what the SIEM should see. UDP and TCP are not encrypted, and UDP does not tell
+whether a message arrived, so a failed delivery shows only with TCP or TLS. Over UDP an event that would not fit into
+one datagram goes without its list of reasons.

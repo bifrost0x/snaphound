@@ -29,6 +29,13 @@ export interface SetupState {
   container?: string;
 }
 
+/** A machine that a person or another program called compromised. */
+export interface Reported {
+  since: string;
+  note: string;
+  by: string;
+}
+
 export interface Workload {
   id: number;
   source_id: number;
@@ -52,6 +59,8 @@ export interface Workload {
   last_clean_until: string | null;
   /** The verdict is about files that disappeared, not about encryption. */
   deletion: boolean;
+  /** The verdict rests on a report from outside alone. */
+  told: boolean;
   open_findings: number;
   recent: Verdict[];
   /** Whether missing backups are reported. */
@@ -65,6 +74,8 @@ export interface Workload {
   judged: boolean;
   drill: Drill | null;
   read_test: ReadTest | null;
+  /** Set while somebody outside calls the machine compromised. */
+  reported: Reported | null;
 }
 
 /** The last time random files of the newest backup were read again. */
@@ -92,6 +103,8 @@ export interface Night {
   gone: boolean;
   /** Files disappeared; nothing was encrypted. */
   deletion: boolean;
+  /** The verdict rests on a report from outside alone. */
+  told: boolean;
 }
 
 export interface DrillCase {
@@ -185,6 +198,8 @@ export interface Snapshot {
   gone: boolean;
   discovered_at: string;
   scanned_at: string | null;
+  /** The backup server's own check: passed, failed, never run, or no such check. */
+  verify: 'ok' | 'failed' | 'none' | '';
 }
 
 export interface SnapshotDetail {
@@ -378,6 +393,10 @@ export interface Source {
   last_error: string;
   /** Whether the credentials could delete backups; empty while unknown. */
   can_delete: '' | 'yes' | 'no';
+  /** How full the storage is; null where that cannot be told. */
+  usage: { used: number; total: number; full_in_days: number | null; low: boolean } | null;
+  /** Backups by the result of the backup server's own check; null where there is none. */
+  checks: { ok?: number; failed?: number; none?: number } | null;
 }
 
 export interface SourceInput {
@@ -416,6 +435,9 @@ export interface RuleItem {
   feed: string;
   checked_at: string | null;
   feed_error: string;
+  /** Where a hash list is loaded from; empty for one that was typed in. */
+  feed_url: string;
+  feed_key_set: boolean;
 }
 
 export interface Rule extends Omit<RuleItem, 'bytes'> {
@@ -428,6 +450,9 @@ export interface RuleInput {
   body: string;
   enabled: boolean;
   note: string;
+  feed_url?: string;
+  /** A request header for the address; leave out to keep the stored one. */
+  feed_key?: string;
 }
 
 export interface HuntSpec {

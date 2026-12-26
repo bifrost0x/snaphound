@@ -40,6 +40,10 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
 	m.HandleFunc("PUT "+v+"/workloads/{id}", s.guard(admin, s.updateWorkload))
 	m.HandleFunc("POST "+v+"/workloads/{id}/drill", s.guard(admin, s.requestDrill))
+	m.HandleFunc("GET "+v+"/workloads/{id}/incident-report", s.guard(anyRole, s.incidentReport))
+	m.HandleFunc("PUT "+v+"/workloads/{id}/reported", s.guard(admin, s.report))
+	m.HandleFunc("DELETE "+v+"/workloads/{id}/reported", s.guard(admin, s.withdrawReport))
+	m.HandleFunc("POST "+v+"/reported", s.guard(admin, s.reportByName))
 	m.HandleFunc("POST "+v+"/workloads/{id}/read-test", s.guard(admin, s.requestReadTest))
 	m.HandleFunc("GET "+v+"/workloads/{id}/snapshots", s.guard(anyRole, s.listSnapshots))
 	m.HandleFunc("GET "+v+"/snapshots/{id}", s.guard(anyRole, s.getSnapshot))
@@ -326,6 +330,119 @@ func (s *Server) updateWorkload(w http.ResponseWriter, r *http.Request, p *princ
 	return nil
 }
 
+// reportInput is what somebody outside knows about a compromised machine.
+type reportInput struct {
+	// Machine is the name of the machine, where the address does not say it.
+	Machine string    `json:"machine"`
+	Since   time.Time `json:"since"`
+	Note    string    `json:"note"`
+}
+
+func (in *reportInput) check() error {
+	in.Note = strings.TrimSpace(in.Note)
+	if in.Since.IsZero() {
+		return bad("since is required: the time from which the machine was compromised, like 2026-01-31T22:00:00Z")
+	}
+	if in.Since.After(time.Now().Add(time.Hour)) {
+		return bad("since lies in the future")
+	}
+	if len(in.Note) > 500 {
+		return bad("the note is longer than 500 characters")
+	}
+	return nil
+}
+
+// reportResult tells the caller where to go back to.
+type reportResult struct {
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	SourceName  string     `json:"source_name"`
+	LastCleanID *int64     `json:"last_clean_id"`
+	LastCleanAt *time.Time `json:"last_clean_at"`
+}
+
+func (s *Server) setReported(r *http.Request, p *principal, id int64, in *reportInput) (reportResult, error) {
+	var rep *store.Reported
+	detail := "withdrawn"
+	if in != nil {
+		rep = &store.Reported{Since: in.Since, Note: in.Note, By: p.Name}
+		detail = "since " + in.Since.UTC().Format(time.RFC3339)
+	}
+	// Half a report would leave backups clean that are not.
+	ctx := context.WithoutCancel(r.Context())
+	if err := s.Store.SetReported(ctx, id, rep); err != nil {
+		return reportResult{}, err
+	}
+	s.audit(r, p, "workload.reported", "workload:"+strconv.FormatInt(id, 10), detail)
+	wl, err := s.Store.WorkloadSummary(ctx, id)
+	return reportResult{wl.ID, wl.Name, wl.SourceName, wl.LastCleanID, wl.LastCleanAt}, err
+}
+
+func (s *Server) report(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in reportInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := in.check(); err != nil {
+		return err
+	}
+	out, err := s.setReported(r, p, id, &in)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) withdrawReport(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if _, err := s.setReported(r, p, id, nil); err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+// reportByName is for programs that know a machine by its name only. The
+// same machine can be backed up to more than one place.
+func (s *Server) reportByName(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in reportInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := in.check(); err != nil {
+		return err
+	}
+	in.Machine = strings.TrimSpace(in.Machine)
+	if in.Machine == "" {
+		return bad("machine is required: the name of the machine as Snaphound shows it")
+	}
+	ids, err := s.Store.WorkloadsNamed(r.Context(), in.Machine)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return &httpError{http.StatusNotFound, "no machine has this name"}
+	}
+	out := make([]reportResult, 0, len(ids))
+	for _, id := range ids {
+		res, err := s.setReported(r, p, id, &in)
+		if err != nil {
+			return err
+		}
+		out = append(out, res)
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
 func (s *Server) requestDrill(w http.ResponseWriter, r *http.Request, p *principal) error {
 	id, err := pathID(r)
 	if err != nil {
@@ -573,6 +690,11 @@ type sourceView struct {
 	// SecretSet names the secret fields that hold a value. The values
 	// themselves never leave the server.
 	SecretSet []string `json:"secret_set"`
+	// Usage is how full the storage is, nil where that cannot be told.
+	Usage *store.Usage `json:"usage"`
+	// Checks counts the backups by what the backup server's own check found:
+	// "ok", "failed" and "none". Nil where there is no such check.
+	Checks map[string]int `json:"checks"`
 }
 
 func (s *Server) viewSource(src store.Source) sourceView {
@@ -591,9 +713,22 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, _ *principa
 	if err != nil {
 		return err
 	}
+	usage, err := s.Store.SourceUsage(r.Context())
+	if err != nil {
+		return err
+	}
+	checks, err := s.Store.CheckCounts(r.Context())
+	if err != nil {
+		return err
+	}
 	out := make([]sourceView, 0, len(list))
 	for _, src := range list {
-		out = append(out, s.viewSource(src))
+		v := s.viewSource(src)
+		if u, ok := usage[src.ID]; ok {
+			v.Usage = &u
+		}
+		v.Checks = checks[src.ID]
+		out = append(out, v)
 	}
 	s.writeJSON(w, http.StatusOK, out)
 	return nil
@@ -939,12 +1074,17 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 		Body    string `json:"body"`
 		Enabled bool   `json:"enabled"`
 		Note    string `json:"note"`
+		// FeedURL is where a hash list is loaded from. FeedKey is a request
+		// header for it; nil keeps the stored one.
+		FeedURL string  `json:"feed_url"`
+		FeedKey *string `json:"feed_key"`
 	}
 	if err := decode(w, r, ruleBodyLimit, &in); err != nil {
 		return err
 	}
 	ctx := r.Context()
-	rule := store.Rule{Kind: in.Kind, Name: strings.TrimSpace(in.Name), Body: in.Body, Enabled: in.Enabled, Note: in.Note}
+	rule := store.Rule{Kind: in.Kind, Name: strings.TrimSpace(in.Name), Body: in.Body, Enabled: in.Enabled, Note: in.Note,
+		FeedURL: strings.TrimSpace(in.FeedURL)}
 	if r.Method == http.MethodPut {
 		id, err := pathID(r)
 		if err != nil {
@@ -974,11 +1114,25 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 	if len(rule.Note) > 500 {
 		return bad("the note is too long")
 	}
-	if strings.TrimSpace(rule.Body) == "" {
+	loaded := rule.Kind == store.RuleHashes && rule.FeedURL != ""
+	if rule.FeedURL != "" && !loaded {
+		return bad("only a hash list can be loaded from an address")
+	}
+	if strings.TrimSpace(rule.Body) == "" && !loaded {
 		return bad("the rule text is empty")
 	}
 	switch rule.Kind {
 	case store.RuleHashes:
+		if loaded {
+			header := ""
+			if in.FeedKey != nil {
+				header = strings.TrimSpace(*in.FeedKey)
+			}
+			if err := service.CheckHashFeed(rule.FeedURL, header); err != nil {
+				return bad("%s", err.Error())
+			}
+			break
+		}
 		if _, err := store.ParseHashList(rule.Body); err != nil {
 			return bad("%s", err.Error())
 		}
@@ -1016,9 +1170,31 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 	}
 	s.audit(r, p, action, "rule:"+rule.Name, rule.Kind)
 	out := map[string]any{"id": id}
+	if loaded && in.FeedKey != nil {
+		var sealed []byte
+		if header := strings.TrimSpace(*in.FeedKey); header != "" {
+			if sealed, err = s.Svc.SealFeedKey(id, header); err != nil {
+				return err
+			}
+		}
+		if err := s.Store.SetFeedKey(ctx, id, sealed); err != nil {
+			return err
+		}
+	}
 	if rule.Kind == store.RuleYara {
 		if err := s.Svc.ReloadRules(context.WithoutCancel(ctx)); err != nil {
 			return err
+		}
+	} else if loaded {
+		// The list is stored with its address. What the download says is
+		// kept with it, and the next try comes by itself.
+		if rule.Enabled {
+			added, err := s.Svc.UpdateHashFeed(context.WithoutCancel(ctx), id)
+			if err != nil {
+				out["feed_error"] = err.Error()
+			} else {
+				out["matches"] = added
+			}
 		}
 	} else if rule.Enabled {
 		// The rule is stored. A client that gives up now must not leave the

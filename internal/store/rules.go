@@ -36,6 +36,10 @@ type Rule struct {
 	Feed      string     `json:"feed"`
 	CheckedAt *time.Time `json:"checked_at"`
 	FeedError string     `json:"feed_error"`
+	// FeedURL is where a hash list is loaded from, "" for one that was
+	// typed in. FeedKeySet tells that a request header is stored for it.
+	FeedURL    string `json:"feed_url"`
+	FeedKeySet bool   `json:"feed_key_set"`
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
@@ -56,26 +60,37 @@ func ParseHashList(body string) ([]IOC, error) {
 	line := 0
 	for sc.Scan() {
 		line++
-		text := strings.TrimSpace(sc.Text())
-		if text == "" || strings.HasPrefix(text, "#") {
-			continue
-		}
-		fields := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == ';' })
-		if len(fields) == 0 || !sha256Hex.MatchString(strings.Trim(fields[0], `"`)) {
+		ioc, ok, err := parseHashLine(sc.Text())
+		if err != nil {
 			return nil, fmt.Errorf("line %d is not a SHA-256 hash", line)
 		}
-		h := strings.ToLower(strings.Trim(fields[0], `"`))
-		if seen[h] {
+		if !ok || seen[ioc.SHA256] {
 			continue
 		}
-		seen[h] = true
-		label := strings.Trim(strings.TrimSpace(strings.Join(fields[1:], " ")), `"`)
-		if len(label) > 200 {
-			label = label[:200]
-		}
-		out = append(out, IOC{SHA256: h, Label: label})
+		seen[ioc.SHA256] = true
+		out = append(out, ioc)
 	}
 	return out, sc.Err()
+}
+
+var errNoHash = errors.New("not a SHA-256 hash")
+
+// parseHashLine reads one line of a hash list. ok is false for a line that
+// holds nothing.
+func parseHashLine(line string) (ioc IOC, ok bool, err error) {
+	text := strings.TrimSpace(line)
+	if text == "" || strings.HasPrefix(text, "#") {
+		return IOC{}, false, nil
+	}
+	fields := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == ';' })
+	if len(fields) == 0 || !sha256Hex.MatchString(strings.Trim(fields[0], `"`)) {
+		return IOC{}, false, errNoHash
+	}
+	label := strings.Trim(strings.TrimSpace(strings.Join(fields[1:], " ")), `"`)
+	if len(label) > 200 {
+		label = label[:200]
+	}
+	return IOC{SHA256: strings.ToLower(strings.Trim(fields[0], `"`)), Label: label}, true, nil
 }
 
 // packed marks the text of a rule that packBody has encoded.
@@ -161,7 +176,7 @@ func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 	var checked sql.NullInt64
 	var body string
 	err := row.Scan(&r.ID, &r.Kind, &r.Name, &body, &r.Enabled, &r.Note, &created, &updated, &r.Entries,
-		&r.Feed, &checked, &r.FeedError)
+		&r.Feed, &checked, &r.FeedError, &r.FeedURL, &r.FeedKeySet)
 	r.CheckedAt = nullUnix(checked)
 	r.CreatedAt, r.UpdatedAt = unix(created), unix(updated)
 	if err != nil {
@@ -172,7 +187,7 @@ func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 }
 
 const ruleSelect = `SELECT r.id, r.kind, r.name, r.body, r.enabled, r.note, r.created_at, r.updated_at,
-	(SELECT count(*) FROM ioc_hashes i WHERE i.rule_id = r.id), r.feed, nullif(r.checked_at, 0), r.feed_error FROM rules r`
+	(SELECT count(*) FROM ioc_hashes i WHERE i.rule_id = r.id), r.feed, nullif(r.checked_at, 0), r.feed_error, r.feed_url, r.feed_key IS NOT NULL FROM rules r`
 
 func (s *Store) Rules(ctx context.Context) ([]Rule, error) {
 	rows, err := s.r.QueryContext(ctx, ruleSelect+` ORDER BY r.kind, r.name`)
@@ -227,7 +242,12 @@ func (s *Store) EnabledYara(ctx context.Context) (own, feeds []string, err error
 // table is rebuilt in the same transaction.
 func (s *Store) SaveRule(ctx context.Context, r Rule) (int64, error) {
 	var iocs []IOC
-	if r.Kind == RuleHashes {
+	// The hashes of a list with an address come from there, not from the text.
+	loaded := r.Kind == RuleHashes && r.FeedURL != ""
+	if loaded {
+		r.Body = ""
+	}
+	if r.Kind == RuleHashes && !loaded {
 		var err error
 		if iocs, err = ParseHashList(r.Body); err != nil {
 			return 0, err
@@ -238,24 +258,30 @@ func (s *Store) SaveRule(ctx context.Context, r Rule) (int64, error) {
 		n := now()
 		if id == 0 {
 			res, err := tx.ExecContext(ctx,
-				`INSERT INTO rules (kind, name, body, enabled, note, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?)`, r.Kind, r.Name, packBody(r.Kind, r.Body), b2i(r.Enabled), r.Note, n, n)
+				`INSERT INTO rules (kind, name, body, enabled, note, created_at, updated_at, feed_url)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r.Kind, r.Name, packBody(r.Kind, r.Body), b2i(r.Enabled), r.Note, n, n, r.FeedURL)
 			if err != nil {
 				return err
 			}
 			id, _ = res.LastInsertId()
 		} else {
 			res, err := tx.ExecContext(ctx,
-				`UPDATE rules SET name = ?, body = ?, enabled = ?, note = ?, updated_at = ?
-				 WHERE id = ? AND kind = ?`, r.Name, packBody(r.Kind, r.Body), b2i(r.Enabled), r.Note, n, id, r.Kind)
+				// Another address has other hashes, so the list is due at once.
+				`UPDATE rules SET name = ?, body = ?, enabled = ?, note = ?, updated_at = ?,
+				   checked_at = CASE WHEN feed_url = ?7 THEN checked_at ELSE 0 END,
+				   feed_error = CASE WHEN feed_url = ?7 THEN feed_error ELSE '' END,
+				   feed_key = CASE WHEN ?7 = '' THEN NULL ELSE feed_key END, feed_url = ?7
+				 WHERE id = ?6 AND kind = ?8`, r.Name, packBody(r.Kind, r.Body), b2i(r.Enabled), r.Note, n, id, r.FeedURL, r.Kind)
 			if err != nil {
 				return err
 			}
 			if c, _ := res.RowsAffected(); c == 0 {
 				return ErrNotFound
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM ioc_hashes WHERE rule_id = ?`, id); err != nil {
-				return err
+			if !loaded {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM ioc_hashes WHERE rule_id = ?`, id); err != nil {
+					return err
+				}
 			}
 		}
 		if len(iocs) > 0 {

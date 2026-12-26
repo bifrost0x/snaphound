@@ -73,6 +73,59 @@ Files flagged as infected or encrypted are left out. Each file is compared with 
 different is listed in `SNAPHOUND-INCOMPLETE.txt` in the archive. Owners, permissions and links are not kept; use the
 command of the backup program for those. Every download is in the audit log.
 
+## The backup server's own check
+
+Proxmox Backup Server can verify its backups: it reads every chunk and compares checksums. Snaphound reads the result
+with each sync. A backup whose check failed is *Incomplete* instead of *Clean*, whatever Snaphound itself found, and
+raises one alert. If a later check passes, the verdict follows. The source on *Machines → Connected backups* says how
+many backups were checked, and tells you when none were, which means that no verify job is set up on the server.
+Snaphound never starts a check itself. restic, Kopia and Borg keep no such result that could be read without writing
+to the repository; for them the [read test](#read-test) is what there is.
+
+## Storage that runs full
+
+A backup that finds no room fails or is cut short. With each sync Snaphound reads how full the storage of a source is:
+the datastore of a Proxmox Backup Server, or the file system of a local repository or snapshot directory. One reading a
+day is kept. From the readings of the last two weeks it estimates when the storage is full, once they span three days.
+An alert goes out when less than a tenth is free or the storage will be full within two weeks, and again only after it
+had room in between. For repositories at a cloud provider or behind SFTP nothing is read.
+
+## A machine reported from outside
+
+Some attacks are found elsewhere first: by an EDR, in a log, by a user. Snaphound cannot see that in the files, so
+tell it. On the page of the machine choose *Report it* and give the time from which the machine was compromised, or
+let a program do it:
+
+```sh
+curl -fsS -H "Authorization: Bearer $SNAPHOUND_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"machine": "web01", "since": "2026-01-31T22:00:00Z", "note": "EDR case 4711"}' \
+  https://snaphound.example/api/v1/reported
+```
+
+No backup taken from that time on counts as clean, whatever the scan found, and the last clean backup is the newest one
+before it. The answer names that backup for every machine with this name; the name is the one Snaphound shows, and a
+machine that is backed up to two places is reported in both. Backups are scanned as before and real findings keep
+their alerts. The report sends no alert of its own. An administrator withdraws it on the page of the machine, and the
+verdicts are what the scans said again. The token needs the administrator role.
+
+## The second copy
+
+A machine that is backed up to two places, such as a local repository and one off site, appears once per connected
+backup. If both carry the same name, the page of each shows the other under *Second copy*: whether it is as current,
+whether its newest backup has the same verdict, and, while the backups here are bad, whether the copy still holds a
+newer clean one. Upper and lower case of the name do not matter. A copy counts as behind when its newest backup is
+older by more than the usual time between backups, at least a day. Missing backups of a copy are reported like those
+of any machine.
+
+## The incident report
+
+While the newest backup of a machine is bad, its page offers *Download this as a report*: a text file with the state,
+when the trouble began, the report from outside if there is one, the last clean backup with the command that restores
+it, the files a restore would not bring back, the findings with their hashes, the last 60 backups and the copies in
+other connected backups. It is meant for a ticket, an insurer or whoever restores. The same file comes from
+`GET /api/v1/workloads/{id}/incident-report` for any machine. It holds file names from the backups; characters that
+could change its layout are replaced by `?`.
+
 ## Missing backups
 
 After four backups at different times Snaphound knows the usual interval. The next backup is overdue after twice that
@@ -100,6 +153,15 @@ mark every backup of a server. Attackers use these programs too, so have a look 
 tools made for attacks, such as Mimikatz, and your own rules count in full.
 
 Rules are stored in encoded form, so that a backup of Snaphound's own database does not match them.
+
+A hash list under *Own rules* is typed in or loaded from an address. Give it an `https://` address and the server
+fetches the list when you save and once a day from then on, and checks the files of all backups against it, including
+the ones scanned long ago. The list is plain text with one SHA-256 per line; text after the hash is its label and lines
+starting with `#` are ignored. For an address that wants a key, enter the request header it asks for, such as
+`Auth-Key: …`. It is stored encrypted, never shown again and sent to the server of that address only; a redirect to
+another server is refused. The request says nothing about your backups. A list that is empty, has a line that is no
+hash or is larger than 256 MiB is refused and the hashes loaded before stay; the page says why, and the next try
+follows six hours later.
 
 ## Incomplete snapshots
 

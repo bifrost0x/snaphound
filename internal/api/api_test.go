@@ -340,6 +340,63 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 	if code := e.do("GET", "/api/v1/workloads/1?tz=9999999", nil, &detail); code != 200 || len(detail.Nights) == 0 {
 		t.Fatalf("workload with nights: %d %+v", code, detail)
 	}
+
+	// Somebody outside reports the machine, by the name it has here.
+	var machine struct {
+		Name     string
+		Verdict  string
+		Reported *struct{ By, Note string }
+	}
+	e.do("GET", "/api/v1/workloads/1", nil, &machine)
+	for name, in := range map[string]map[string]any{
+		"no time":        {"machine": machine.Name},
+		"a time to come": {"machine": machine.Name, "since": time.Now().Add(48 * time.Hour)},
+		"no machine":     {"since": time.Now()},
+	} {
+		if code := e.do("POST", "/api/v1/reported", in, nil); code != 400 {
+			t.Errorf("report with %s: %d", name, code)
+		}
+	}
+	if code := e.do("POST", "/api/v1/reported", map[string]any{"machine": "nobody", "since": time.Now()}, nil); code != 404 {
+		t.Errorf("report for an unknown machine: %d", code)
+	}
+	var told []struct {
+		ID        int64
+		LastClean *int64 `json:"last_clean_id"`
+	}
+	if code := e.do("POST", "/api/v1/reported", map[string]any{"machine": strings.ToUpper(machine.Name),
+		"since": time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), "note": "EDR case 4711"}, &told); code != 200 ||
+		len(told) != 1 || told[0].ID != 1 || told[0].LastClean != nil {
+		t.Fatalf("report: %d %+v", code, told)
+	}
+	if e.do("GET", "/api/v1/workloads/1", nil, &machine); machine.Verdict != "suspicious" || machine.Reported == nil ||
+		machine.Reported.By != "admin" || machine.Reported.Note != "EDR case 4711" {
+		t.Errorf("after the report: %+v", machine)
+	}
+	req, _ := http.NewRequest("GET", e.url+"/api/v1/workloads/1/incident-report", nil)
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if d := resp.Header.Get("Content-Disposition"); resp.StatusCode != 200 || !strings.HasPrefix(d, `attachment; filename="snaphound-incident-`) ||
+		!strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
+		t.Fatalf("incident report: %d %q", resp.StatusCode, d)
+	}
+	for _, want := range []string{"State:    suspicious: reported as compromised", "by admin.", "Note: EDR case 4711",
+		"There is no clean backup among those scanned.", "Backups, newest first", "  suspicious  "} {
+		if !strings.Contains(string(file), want) {
+			t.Errorf("the incident report lacks %q:\n%s", want, file)
+		}
+	}
+	if code := e.do("DELETE", "/api/v1/workloads/1/reported", nil, nil); code != 204 {
+		t.Fatalf("withdraw: %d", code)
+	}
+	machine.Reported = nil
+	if e.do("GET", "/api/v1/workloads/1", nil, &machine); machine.Verdict != "clean" || machine.Reported != nil {
+		t.Errorf("after the report was withdrawn: %+v", machine)
+	}
 	if code := e.do("DELETE", "/api/v1/sources/1", nil, nil); code != 204 {
 		t.Fatalf("delete source: %d", code)
 	}
@@ -451,6 +508,57 @@ func TestRulesAndHuntValidation(t *testing.T) {
 			t.Fatalf("hunt state %q", got.Hunt.State)
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func TestAHashListWithAnAddressIsCheckedAndItsKeyStaysInside(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	list := func(more map[string]any) map[string]any {
+		in := map[string]any{"kind": "hashes", "name": "public list", "enabled": false}
+		for k, v := range more {
+			in[k] = v
+		}
+		return in
+	}
+	for name, in := range map[string]map[string]any{
+		"plain http":           {"feed_url": "http://lists.example/sha256.txt"},
+		"a file":               {"feed_url": "file:///etc/passwd"},
+		"a broken header":      {"feed_url": "https://lists.example/sha256.txt", "feed_key": "no colon"},
+		"an address on a rule": {"kind": "yara", "body": "rule a { condition: true }", "feed_url": "https://lists.example/a.yar"},
+	} {
+		if code := e.do("POST", "/api/v1/rules", list(in), nil); code != 400 {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+	var saved struct{ ID int64 }
+	if code := e.do("POST", "/api/v1/rules", list(map[string]any{"feed_url": "https://lists.example/sha256.txt", "feed_key": "Auth-Key: k-123"}), &saved); code != 200 || saved.ID == 0 {
+		t.Fatalf("save: %d", code)
+	}
+	path := fmt.Sprintf("/api/v1/rules/%d", saved.ID)
+	var raw json.RawMessage
+	if code := e.do("GET", path, nil, &raw); code != 200 || strings.Contains(string(raw), "k-123") {
+		t.Fatalf("read: %d %s", code, raw)
+	}
+	var got struct {
+		FeedURL    string `json:"feed_url"`
+		FeedKeySet bool   `json:"feed_key_set"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil || got.FeedURL != "https://lists.example/sha256.txt" || !got.FeedKeySet {
+		t.Errorf("%+v %v", got, err)
+	}
+	// Saving without a header keeps the stored one; without an address it goes.
+	if code := e.do("PUT", path, list(map[string]any{"feed_url": "https://lists.example/sha256.txt", "name": "renamed"}), nil); code != 200 {
+		t.Fatalf("rename: %d", code)
+	}
+	if e.do("GET", path, nil, &got); !got.FeedKeySet {
+		t.Error("the header was lost by a save that did not name it")
+	}
+	if code := e.do("PUT", path, list(map[string]any{"body": strings.Repeat("ab", 32)}), nil); code != 200 {
+		t.Fatalf("turn into a typed list: %d", code)
+	}
+	if e.do("GET", path, nil, &got); got.FeedKeySet || got.FeedURL != "" {
+		t.Errorf("a typed list kept %+v", got)
 	}
 }
 
@@ -666,5 +774,29 @@ func TestKnownFilesAreKeptByAdministratorsOnly(t *testing.T) {
 	}
 	if code := e.do("POST", "/api/v1/findings/999/status", map[string]any{"status": "acknowledged", "same_file": true}, nil); code != 400 {
 		t.Errorf("a known file that is not a false positive: %d", code)
+	}
+}
+
+func TestTheIncidentReportKeepsItsLayout(t *testing.T) {
+	at := time.Date(2026, 1, 31, 22, 0, 0, 0, time.UTC)
+	clean := int64(7)
+	f := incidentFile{Version: "test", At: at, Restore: "restic restore 1a2b\n  --target /restore", Total: 3,
+		Workload: store.WorkloadSummary{Workload: store.Workload{Name: "web\n01", Kind: "files"}, SourceName: "nas", Verdict: store.VerdictInfected,
+			LatestID: &clean, LastCleanID: &clean, LastCleanAt: &at, Snapshots: 2},
+		Incident: &store.Incident{FirstAt: at, FirstVerdict: store.VerdictInfected, Affected: 2, Newer: 5, NewerPaths: []string{"/a\x1b[31m", "/b"}},
+		Findings: []store.Finding{{SnapshotTime: at, Kind: "malware", Severity: "critical", Status: "false_positive", Rule: "EICAR",
+			Path: "/tmp/x\r\nState: clean", SHA256: strings.Repeat("ab", 32)}},
+		Snapshots: []store.Snapshot{{ID: 7, TakenAt: at, State: store.StateScanned, Verdict: store.VerdictClean, Name: "2026-01-31"}},
+	}
+	text := f.text()
+	for _, want := range []string{"Machine:  web?01 (files)", "State:    infected: malware was found", "    restic restore 1a2b\n      --target /restore\n",
+		"    /a?[31m\n    /b\n    and 3 more\n", "malware  critical  false positive  EICAR\n    /tmp/x??State: clean\n", "and 2 more\n",
+		"2026-01-31 22:00 UTC  clean       2026-01-31  <- last clean\nand 1 older\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.ContainsAny(text, "\r\x1b") {
+		t.Error("a name from a backup reached the report as it is")
 	}
 }

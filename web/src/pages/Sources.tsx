@@ -5,7 +5,7 @@ import type { Source, SourceInput, SourceKind, SyncResult } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconPlus, IconSync } from '../components/icons';
 import { Async, Button, ButtonLink, CodeBox, Empty, Notice, PageHeader, RelativeTime, Switch } from '../components/ui';
-import { formatInterval, plural } from '../lib/format';
+import { formatBytes, formatInterval, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -134,6 +134,30 @@ function SourceCard({
             </p>
           )}
         </>
+      )}
+      {s.usage && (
+        <div className="source-usage">
+          <progress className={s.usage.low ? 'low' : undefined} max={s.usage.total} value={s.usage.used} aria-label={`Storage of ${s.name}`} />
+          <p className={s.usage.low ? undefined : 'muted'}>
+            {formatBytes(s.usage.used)} of {formatBytes(s.usage.total)} in use
+            {s.usage.full_in_days !== null && `, full in about ${plural(s.usage.full_in_days, 'day')} at the pace of the last two weeks`}.
+            {s.usage.low && ' A backup that finds no room fails or is cut short.'}
+          </p>
+        </div>
+      )}
+      {s.checks && (s.checks.failed ?? 0) > 0 && (
+        <Notice tone="error" title={`The backup server found damaged data in ${plural(s.checks.failed ?? 0, 'backup')}`}>
+          Its own check failed for them, so a restore may not work. They are listed as incomplete.
+        </Notice>
+      )}
+      {s.checks && !s.checks.failed && (
+        <p className="muted">
+          {(s.checks.none ?? 0) === 0
+            ? `The backup server checked all ${plural(s.checks.ok ?? 0, 'backup')} and found them intact.`
+            : (s.checks.ok ?? 0) === 0
+              ? 'The backup server has not checked any of these backups. Set up a verify job there to learn about damaged data.'
+              : `The backup server checked ${s.checks.ok} of ${plural((s.checks.ok ?? 0) + (s.checks.none ?? 0), 'backup')} and found them intact.`}
+        </p>
       )}
       {kind && !kind.available && (
         <Notice tone="warning">

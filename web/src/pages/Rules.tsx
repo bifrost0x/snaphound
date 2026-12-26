@@ -1,21 +1,9 @@
-import { useState, type FormEvent } from "react";
-import {
-  Link,
-  useNavigate,
-  useParams,
-  useSearchParams,
-} from "react-router-dom";
-import { api, errorText } from "../api/client";
-import type {
-  KnownFile,
-  Rule,
-  RuleInput,
-  RuleItem,
-  RuleKind,
-  SystemInfo,
-} from "../api/types";
-import { useFeedback } from "../components/Dialog";
-import { IconPlus } from "../components/icons";
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, errorText } from '../api/client';
+import type { KnownFile, Rule, RuleInput, RuleItem, RuleKind, SystemInfo } from '../api/types';
+import { useFeedback } from '../components/Dialog';
+import { IconPlus } from '../components/icons';
 import {
   Async,
   Button,
@@ -28,50 +16,42 @@ import {
   Switch,
   TextArea,
   TextField,
-} from "../components/ui";
-import { formatBytes, plural } from "../lib/format";
-import { feedSwitch } from "../lib/guards";
-import { useIsAdmin } from "../lib/session";
-import { useApi } from "../lib/useApi";
-import { visible } from "../components/text";
+} from '../components/ui';
+import { formatBytes, plural } from '../lib/format';
+import { feedSwitch } from '../lib/guards';
+import { useIsAdmin } from '../lib/session';
+import { useApi } from '../lib/useApi';
+import { visible } from '../components/text';
 
 interface SaveResult {
   id: number;
   matches?: number;
+  /** Why a list could not be loaded from its address. It is saved all the same. */
+  feed_error?: string;
 }
 
 const kindText = {
   yara: {
-    title: "YARA rules",
-    explain:
-      "New rules apply to content scanned from now on. To check older backups, use the expert search.",
-    add: "Add YARA rules",
-    empty: "No YARA rules yet.",
+    title: 'YARA rules',
+    explain: 'New rules apply to content scanned from now on. To check older backups, use the expert search.',
+    add: 'Add YARA rules',
+    empty: 'No YARA rules yet.',
   },
   hashes: {
-    title: "Hash lists",
-    explain:
-      "SHA-256 lists are checked against the whole index as soon as you save them, including older snapshots.",
-    add: "Add hash list",
-    empty: "No hash lists yet.",
+    title: 'Hash lists',
+    explain: 'SHA-256 lists are checked against the whole index as soon as you save them, including older snapshots.',
+    add: 'Add hash list',
+    empty: 'No hash lists yet.',
   },
 } satisfies Record<RuleKind, Record<string, string>>;
 
 function matchText(matches: number): string {
   return matches === 0
-    ? "No new matches in the index"
-    : `${plural(matches, "indexed file version")} matched and raised ${matches === 1 ? "a finding" : "findings"}`;
+    ? 'No new matches in the index'
+    : `${plural(matches, 'indexed file version')} matched and raised ${matches === 1 ? 'a finding' : 'findings'}`;
 }
 
-function RuleTable({
-  rules,
-  isAdmin,
-  onChanged,
-}: {
-  rules: RuleItem[];
-  isAdmin: boolean;
-  onChanged: () => Promise<void>;
-}) {
+function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: boolean; onChanged: () => Promise<void> }) {
   const { confirm, toast } = useFeedback();
   const [busy, setBusy] = useState<number | null>(null);
 
@@ -81,14 +61,14 @@ function RuleTable({
       await fn();
       await onChanged();
     } catch (err) {
-      toast(errorText(err), "error");
+      toast(errorText(err), 'error');
     }
     setBusy(null);
   };
 
   const update = (r: RuleItem) =>
     run(r.id, async () => {
-      const { note } = await api.post<{ note: string }>("/rules/feed");
+      const { note } = await api.post<{ note: string }>('/rules/feed');
       toast(`Up to date: ${note}`);
     });
 
@@ -97,40 +77,36 @@ function RuleTable({
       let input = feedSwitch(r, enabled);
       if (!r.feed) {
         // The list leaves out rule texts, and saving replaces the whole rule.
-        const { kind, name, body, note } = await api.get<Rule>(
-          `/rules/${r.id}`,
-        );
-        input = { kind, name, body, note, enabled };
+        const { kind, name, body, note, feed_url } = await api.get<Rule>(`/rules/${r.id}`);
+        input = { kind, name, body, note, enabled, feed_url };
       }
       const saved = await api.put<SaveResult>(`/rules/${r.id}`, input);
       toast(
-        enabled && saved.matches !== undefined
+        saved.feed_error
+          ? `Enabled, but the list could not be loaded: ${saved.feed_error}`
+          : enabled && saved.matches !== undefined
           ? `Hash list enabled. ${matchText(saved.matches)}.`
           : enabled
-            ? "Rule enabled"
-            : "Rule disabled",
+            ? 'Rule enabled'
+            : 'Rule disabled',
       );
     });
 
   const remove = async (r: RuleItem) => {
     const ok = await confirm({
-      title:
-        r.kind === "yara"
-          ? "Delete these YARA rules?"
-          : "Delete this hash list?",
+      title: r.kind === 'yara' ? 'Delete these YARA rules?' : 'Delete this hash list?',
       body: (
         <p>
-          <strong className="name">{visible(r.name)}</strong> will no longer be
-          used for scans. Findings it already raised stay.
+          <strong className="name">{visible(r.name)}</strong> will no longer be used for scans. Findings it already raised stay.
         </p>
       ),
-      action: "Delete",
+      action: 'Delete',
       danger: true,
     });
     if (ok) {
       await run(r.id, async () => {
         await api.del(`/rules/${r.id}`);
-        toast("Deleted");
+        toast('Deleted');
       });
     }
   };
@@ -140,9 +116,7 @@ function RuleTable({
       <thead>
         <tr>
           <th>Name</th>
-          <th className="right">
-            {rules[0]?.kind === "hashes" ? "Hashes" : "Size"}
-          </th>
+          <th className="right">{rules[0]?.kind === 'hashes' ? 'Hashes' : 'Size'}</th>
           <th>Updated</th>
           <th>In use</th>
           {isAdmin && (
@@ -164,55 +138,31 @@ function RuleTable({
                 </Link>
               )}
               {r.note && <span className="sub path">{visible(r.note)}</span>}
-              {r.feed_error && (
-                <span className="sub text-warning">
-                  The last update failed: {visible(r.feed_error)}
-                </span>
-              )}
+              {r.feed_error && <span className="sub text-warning">The last update failed: {visible(r.feed_error)}</span>}
             </td>
-            <td
-              data-label={r.kind === "hashes" ? "Hashes" : "Size"}
-              className="right num"
-            >
-              {r.kind === "hashes"
-                ? r.entries.toLocaleString("en-US")
-                : formatBytes(r.bytes)}
+            <td data-label={r.kind === 'hashes' ? 'Hashes' : 'Size'} className="right num">
+              {r.kind === 'hashes' ? r.entries.toLocaleString('en-US') : formatBytes(r.bytes)}
             </td>
             <td data-label="Updated">
               <RelativeTime value={r.updated_at} />
             </td>
             <td data-label="In use">
               {isAdmin ? (
-                <Switch
-                  label={`Use ${r.name}`}
-                  checked={r.enabled}
-                  disabled={busy !== null}
-                  onChange={(on) => toggle(r, on)}
-                />
+                <Switch label={`Use ${r.name}`} checked={r.enabled} disabled={busy !== null} onChange={(on) => toggle(r, on)} />
               ) : r.enabled ? (
-                "Yes"
+                'Yes'
               ) : (
-                "No"
+                'No'
               )}
             </td>
             {isAdmin && (
               <td className="right actions">
                 {r.feed && (
-                  <Button
-                    small
-                    disabled={busy !== null}
-                    onClick={() => update(r)}
-                  >
+                  <Button small disabled={busy !== null} onClick={() => update(r)}>
                     Update
                   </Button>
                 )}
-                <Button
-                  small
-                  variant="danger"
-                  disabled={busy !== null}
-                  aria-label={`Delete ${r.name}`}
-                  onClick={() => remove(r)}
-                >
+                <Button small variant="danger" disabled={busy !== null} aria-label={`Delete ${r.name}`} onClick={() => remove(r)}>
                   Delete
                 </Button>
               </td>
@@ -226,8 +176,8 @@ function RuleTable({
 
 export function Rules() {
   const isAdmin = useIsAdmin();
-  const rules = useApi<RuleItem[]>("/rules");
-  const system = useApi<SystemInfo>("/system");
+  const rules = useApi<RuleItem[]>('/rules');
+  const system = useApi<SystemInfo>('/system');
   return (
     <>
       <PageHeader
@@ -238,7 +188,7 @@ export function Rules() {
       <Async state={rules}>
         {(list) => (
           <div className="stack-lg">
-            {(["yara", "hashes"] as const).map((kind) => {
+            {(['yara', 'hashes'] as const).map((kind) => {
               const own = list.filter((r) => r.kind === kind);
               const text = kindText[kind];
               return (
@@ -257,23 +207,12 @@ export function Rules() {
                 >
                   <div className="panel-intro">
                     <p className="muted">{text.explain}</p>
-                    {kind === "yara" &&
-                      system.data &&
-                      !system.data.engines.yara_available && (
-                        <Notice>
-                          YARA is not installed on the server. Rules are stored
-                          but have no effect until it is.
-                        </Notice>
-                      )}
+                    {kind === 'yara' && system.data && !system.data.engines.yara_available && (
+                      <Notice>YARA is not installed on the server. Rules are stored but have no effect until it is.</Notice>
+                    )}
                     {own.length === 0 && <p>{text.empty}</p>}
                   </div>
-                  {own.length > 0 && (
-                    <RuleTable
-                      rules={own}
-                      isAdmin={isAdmin}
-                      onChanged={rules.reload}
-                    />
-                  )}
+                  {own.length > 0 && <RuleTable rules={own} isAdmin={isAdmin} onChanged={rules.reload} />}
                 </Panel>
               );
             })}
@@ -285,26 +224,25 @@ export function Rules() {
   );
 }
 
-const knownText = (list: KnownFile[]) =>
-  list.map((k) => (k.label ? `${k.sha256}  ${k.label}` : k.sha256)).join("\n");
+const knownText = (list: KnownFile[]) => list.map((k) => (k.label ? `${k.sha256}  ${k.label}` : k.sha256)).join('\n');
 
 /** Hashes of harmless files that a signature keeps matching. */
 function KnownFiles({ isAdmin }: { isAdmin: boolean }) {
-  const known = useApi<KnownFile[]>("/known-files");
+  const known = useApi<KnownFile[]>('/known-files');
   const { toast } = useFeedback();
   const [body, setBody] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setError("");
+    setError('');
     try {
-      await api.put("/known-files", { body: body ?? "" });
+      await api.put('/known-files', { body: body ?? '' });
       await known.reload();
       setBody(null);
-      toast("Saved");
+      toast('Saved');
     } catch (err) {
       setError(errorText(err));
     }
@@ -317,11 +255,9 @@ function KnownFiles({ isAdmin }: { isAdmin: boolean }) {
         {(list) => (
           <form className="panel-intro form form-wide" onSubmit={save}>
             <p className="muted">
-              A harmless file that a signature keeps matching, such as an
-              installer that ships with a package. Its findings stay listed as
-              false positives and no longer count, in every machine and under
-              every name. Only the content decides, never the path. A hash that
-              is also on one of your hash lists is not excused.
+              A harmless file that a signature keeps matching, such as an installer that ships with a package. Its findings stay listed
+              as false positives and no longer count, in every machine and under every name. Only the content decides, never the path. A
+              hash that is also on one of your hash lists is not excused.
             </p>
             <TextArea
               label="Hashes"
@@ -336,11 +272,9 @@ function KnownFiles({ isAdmin }: { isAdmin: boolean }) {
             />
             {list.length > 0 && body === null && (
               <p className="muted">
-                {plural(list.length, "hash", "hashes")}, the newest added by{" "}
-                <span className="name">
-                  {visible(list[list.length - 1]?.added_by ?? "")}
-                </span>{" "}
-                <RelativeTime value={list[list.length - 1]?.added_at ?? ""} />.
+                {plural(list.length, 'hash', 'hashes')}, the newest added by{' '}
+                <span className="name">{visible(list[list.length - 1]?.added_by ?? '')}</span>{' '}
+                <RelativeTime value={list[list.length - 1]?.added_at ?? ''} />.
               </p>
             )}
             {error && (
@@ -368,41 +302,37 @@ function KnownFiles({ isAdmin }: { isAdmin: boolean }) {
 const placeholder = {
   yara: 'rule example\n{\n  strings:\n    $a = "text to find"\n  condition:\n    $a\n}',
   hashes:
-    "# one SHA-256 per line, an optional label after it\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty file",
+    '# one SHA-256 per line, an optional label after it\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty file',
 };
 
 function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
   const navigate = useNavigate();
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
-  const [name, setName] = useState(rule?.name ?? "");
-  const [note, setNote] = useState(rule?.note ?? "");
-  const [body, setBody] = useState(rule?.body ?? "");
+  const [name, setName] = useState(rule?.name ?? '');
+  const [note, setNote] = useState(rule?.note ?? '');
+  const [body, setBody] = useState(rule?.body ?? '');
   const [enabled, setEnabled] = useState(rule?.enabled ?? true);
-  const [error, setError] = useState("");
+  const [feedUrl, setFeedUrl] = useState(rule?.feed_url ?? '');
+  const [feedKey, setFeedKey] = useState<string | null>(null);
+  const loaded = kind === 'hashes' && feedUrl.trim() !== '';
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setError("");
-    const input: RuleInput = {
-      kind,
-      name: name.trim(),
-      body,
-      enabled,
-      note: note.trim(),
-    };
+    setError('');
+    const input: RuleInput = { kind, name: name.trim(), body: loaded ? '' : body, enabled, note: note.trim() };
+    if (loaded) {
+      input.feed_url = feedUrl.trim();
+      if (feedKey !== null) input.feed_key = feedKey;
+    }
     try {
-      const saved = rule
-        ? await api.put<SaveResult>(`/rules/${rule.id}`, input)
-        : await api.post<SaveResult>("/rules", input);
-      toast(
-        saved.matches === undefined
-          ? "Saved"
-          : `Saved. ${matchText(saved.matches)}.`,
-      );
-      navigate("/rules");
+      const saved = rule ? await api.put<SaveResult>(`/rules/${rule.id}`, input) : await api.post<SaveResult>('/rules', input);
+      if (saved.feed_error) toast(`Saved, but the list could not be loaded: ${saved.feed_error}`, 'error');
+      else toast(saved.matches === undefined ? 'Saved' : `Saved. ${matchText(saved.matches)}.`);
+      navigate('/rules');
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -413,29 +343,52 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
     <form className="form form-wide" onSubmit={submit}>
       <p className="muted">{kindText[kind].explain}</p>
       <div className="field-row">
-        <TextField
-          label="Name"
-          required
-          maxLength={80}
-          readOnly={!isAdmin}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <TextField
-          label="Note"
-          optional
-          maxLength={500}
-          readOnly={!isAdmin}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
+        <TextField label="Name" required maxLength={80} readOnly={!isAdmin} value={name} onChange={(e) => setName(e.target.value)} />
+        <TextField label="Note" optional maxLength={500} readOnly={!isAdmin} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
+      {kind === 'hashes' && (
+        <div className="field-row">
+          <TextField
+            label="Load from an address"
+            optional
+            type="url"
+            maxLength={2000}
+            placeholder="https://"
+            help="Loaded once a day. The list there has the format below. Leave empty to type the hashes in."
+            readOnly={!isAdmin}
+            value={feedUrl}
+            onChange={(e) => setFeedUrl(e.target.value)}
+          />
+          {loaded && (
+            <TextField
+              label="Request header"
+              optional
+              type="password"
+              autoComplete="off"
+              maxLength={1000}
+              placeholder={rule?.feed_key_set ? 'Stored. Type to replace it' : 'Auth-Key: …'}
+              help="For an address that wants a key, as “Name: value”. Stored encrypted and sent to this address only."
+              readOnly={!isAdmin}
+              value={feedKey ?? ''}
+              onChange={(e) => setFeedKey(e.target.value)}
+            />
+          )}
+        </div>
+      )}
+      {loaded ? (
+        <p className="muted">
+          {rule?.feed_url === feedUrl.trim() && rule.entries > 0
+            ? `${plural(rule.entries, 'hash', 'hashes')} loaded from there.`
+            : 'The hashes are loaded when you save.'}{' '}
+          One SHA-256 per line; text after the hash is its label, lines starting with # are ignored.
+        </p>
+      ) : (
       <TextArea
-        label={kind === "yara" ? "Rule text" : "Hashes"}
+        label={kind === 'yara' ? 'Rule text' : 'Hashes'}
         help={
-          kind === "yara"
-            ? "One or more YARA rules. Include directives are not allowed."
-            : "One SHA-256 per line. Text after the hash is kept as its label; lines starting with # are ignored."
+          kind === 'yara'
+            ? 'One or more YARA rules. Include directives are not allowed.'
+            : 'One SHA-256 per line. Text after the hash is kept as its label; lines starting with # are ignored.'
         }
         mono
         required
@@ -446,6 +399,7 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
+      )}
       {error && (
         <Notice tone="error" title="Not saved">
           <pre className="verbatim-block">{error}</pre>
@@ -453,11 +407,7 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
       )}
       {isAdmin ? (
         <>
-          <Checkbox
-            label="Use for scans"
-            checked={enabled}
-            onChange={setEnabled}
-          />
+          <Checkbox label="Use for scans" checked={enabled} onChange={setEnabled} />
           <div className="button-row">
             <Button type="submit" variant="primary" busy={busy}>
               Save
@@ -479,30 +429,15 @@ export function RuleEditor() {
   const [params] = useSearchParams();
   const isNew = id === undefined;
   const rule = useApi<Rule>(isNew ? null : `/rules/${id}`);
-  const kind: RuleKind =
-    rule.data?.kind ?? (params.get("kind") === "hashes" ? "hashes" : "yara");
+  const kind: RuleKind = rule.data?.kind ?? (params.get('kind') === 'hashes' ? 'hashes' : 'yara');
   return (
     <>
       <PageHeader
         breadcrumb={<Link to="/rules">Own rules</Link>}
-        title={
-          isNew ? (
-            kindText[kind].add
-          ) : rule.data ? (
-            <span className="path-title">{visible(rule.data.name)}</span>
-          ) : (
-            "Rule"
-          )
-        }
-        documentTitle={isNew ? kindText[kind].add : (rule.data?.name ?? "Rule")}
+        title={isNew ? kindText[kind].add : rule.data ? <span className="path-title">{visible(rule.data.name)}</span> : 'Rule'}
+        documentTitle={isNew ? kindText[kind].add : (rule.data?.name ?? 'Rule')}
       />
-      {isNew ? (
-        <EditorForm key={kind} kind={kind} />
-      ) : (
-        <Async state={rule}>
-          {(r) => <EditorForm kind={r.kind} rule={r} />}
-        </Async>
-      )}
+      {isNew ? <EditorForm key={kind} kind={kind} /> : <Async state={rule}>{(r) => <EditorForm kind={r.kind} rule={r} />}</Async>}
     </>
   );
 }

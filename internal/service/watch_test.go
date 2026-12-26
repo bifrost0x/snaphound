@@ -1,0 +1,108 @@
+package service
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/bifrost0x/snaphound/internal/store"
+)
+
+func TestABackupTheServerFoundDamagedIsNotCleanAndAlertsOnce(t *testing.T) {
+	svc, h, snaps := setup(t)
+	ctx := context.Background()
+	daily(t, snaps, 0)
+	run(t, svc)
+	list, err := svc.Store.WorkloadSummaries(ctx, 0)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	w := list[0]
+	had, err := svc.Store.Snapshots(ctx, w.ID, store.Page{})
+	if err != nil || len(had) != 8 {
+		t.Fatalf("%d snapshots: %v", len(had), err)
+	}
+	// The source reports the same backups, one of them with a failed check.
+	sync := func(damaged string) {
+		t.Helper()
+		var found []store.DiscoveredSnapshot
+		for _, sn := range had {
+			state := "ok"
+			if sn.NativeID == damaged {
+				state = "failed"
+			}
+			found = append(found, store.DiscoveredSnapshot{WorkloadKey: w.Key, WorkloadName: w.Name, WorkloadKind: w.Kind,
+				NativeID: sn.NativeID, Label: sn.Label, TakenAt: sn.TakenAt, Size: sn.Size, Verify: state})
+		}
+		if _, err := svc.Store.SyncSnapshots(ctx, w.SourceID, 100, found); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verdict := func() string {
+		t.Helper()
+		sn, err := svc.Store.Snapshot(ctx, had[3].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sn.Verdict + "/" + sn.Verify
+	}
+	if v := verdict(); v != "clean/" {
+		t.Fatalf("before: %s", v)
+	}
+	sync(had[3].NativeID)
+	if v := verdict(); v != "unknown/failed" {
+		t.Errorf("a damaged backup is %s", v)
+	}
+	for range 3 {
+		if err := svc.announceFailedChecks(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := pump(svc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := strings.Count(h.got(), "is damaged"); n != 1 {
+		t.Errorf("%d alerts: %s", n, h.got())
+	}
+	sync("")
+	if v := verdict(); v != "clean/ok" {
+		t.Errorf("after the server found it intact again: %s", v)
+	}
+}
+
+func TestStorageThatRunsFullAlertsOncePerOccasion(t *testing.T) {
+	svc, h, _ := setup(t)
+	ctx := context.Background()
+	sources, err := svc.Store.Sources(ctx)
+	if err != nil || len(sources) != 1 {
+		t.Fatal(err)
+	}
+	id := sources[0].ID
+	read := func(used int64, want int) {
+		t.Helper()
+		if err := svc.Store.SetSourceUsage(ctx, id, used, 100<<30); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := svc.announceStorage(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := pump(svc); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := strings.Count(h.got(), "is running full"); n != want {
+			t.Errorf("at %d GiB: %d alerts, want %d: %s", used>>30, n, want, h.got())
+		}
+	}
+	read(50<<30, 0)
+	read(95<<30, 1)
+	read(96<<30, 1)
+	read(60<<30, 1)
+	read(97<<30, 2)
+	days := 9
+	if got := storageText(store.Usage{Used: 97 << 30, Total: 100 << 30, FullInDays: &days}); got !=
+		"97 % of 100.0 GiB are in use. At the pace of the last two weeks it is full in about 9 days." {
+		t.Errorf("message: %s", got)
+	}
+}

@@ -249,6 +249,22 @@ type pbsSnapshot struct {
 	Comment string    `json:"comment"`
 	Size    int64     `json:"size"`
 	Files   []pbsFile `json:"files"`
+	// Verification is missing until a verify job has seen the snapshot.
+	Verification *struct {
+		State string `json:"state"`
+	} `json:"verification"`
+}
+
+func (p pbsSnapshot) verify() string {
+	switch {
+	case p.Verification == nil:
+		return VerifyNone
+	case p.Verification.State == "ok":
+		return VerifyOK
+	case p.Verification.State == "failed":
+		return VerifyFailed
+	}
+	return ""
 }
 
 func (s *pbsSource) namespaces(ctx context.Context) ([]string, error) {
@@ -327,6 +343,7 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 				Label:        firstLine(p.Comment),
 				Time:         t,
 				Size:         p.Size,
+				Verify:       p.verify(),
 			}
 			snaps = append(snaps, snap)
 			if s.vmFiles && p.Type == "vm" && kind == KindImage {

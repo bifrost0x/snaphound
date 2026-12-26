@@ -38,6 +38,9 @@ to go back further; the page shows what a restore would bring and what you would
 - **Notices deleted files.** An empty or half-empty backup raises an alarm instead of counting as clean.
 - **Notices unreadable files.** A backup with files that cannot be read is incomplete, never clean. Once a week it
   compares random files of the newest backup with what the scan saw.
+- **Reads the backup server's own check.** A backup that Proxmox Backup Server verified and found damaged is not
+  called clean, and you are told when no verification runs at all.
+- **Warns before the storage is full.** Estimates from daily readings when a datastore or disk runs out of room.
 
 **Which one is the last good one, and how do you get back to it?**
 
@@ -48,7 +51,7 @@ to go back further; the page shows what a restore would bring and what you would
 
 **Are you told in time?**
 
-- **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, and sends a weekly or monthly
+- **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook, syslog or e-mail, and sends a weekly or monthly
   report. See [docs/notifications.md](docs/notifications.md).
 - **Warns before the last clean backup goes.** Learns how long your backup program keeps backups.
 - **Reports its own failure.** Sends a regular signal to a monitor of your choice and stops when it does not do its work.

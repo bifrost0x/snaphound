@@ -190,10 +190,13 @@ type Snapshot struct {
 	Gone         bool            `json:"gone"`
 	DiscoveredAt time.Time       `json:"discovered_at"`
 	ScannedAt    *time.Time      `json:"scanned_at"`
+	// Verify is what the backup server's own check found: "ok", "failed",
+	// "none" if it never ran, "" where there is no such check.
+	Verify string `json:"verify"`
 }
 
 const snapshotCols = `id, workload_id, native_id, label, taken_at, size, seq, state, verdict, score,
-	stats, attempts, error, gone, discovered_at, scanned_at`
+	stats, attempts, error, gone, discovered_at, scanned_at, verify`
 
 func scanSnapshot(row interface{ Scan(...any) error }) (Snapshot, error) {
 	var sn Snapshot
@@ -201,7 +204,7 @@ func scanSnapshot(row interface{ Scan(...any) error }) (Snapshot, error) {
 	var seq, scanned sql.NullInt64
 	var stats string
 	err := row.Scan(&sn.ID, &sn.WorkloadID, &sn.NativeID, &sn.Label, &taken, &sn.Size, &seq, &sn.State,
-		&sn.Verdict, &sn.Score, &stats, &sn.Attempts, &sn.Error, &sn.Gone, &disc, &scanned)
+		&sn.Verdict, &sn.Score, &stats, &sn.Attempts, &sn.Error, &sn.Gone, &disc, &scanned, &sn.Verify)
 	if err != nil {
 		return sn, mapErr(err)
 	}
@@ -227,6 +230,7 @@ type DiscoveredSnapshot struct {
 	Label        string
 	TakenAt      time.Time
 	Size         int64
+	Verify       string
 }
 
 // errVanished marks a snapshot that disappeared while it waited for its scan.
@@ -270,6 +274,8 @@ func (s *Store) SyncSnapshots(ctx context.Context, sourceID int64, backfill int,
 			headTime int64
 			// The newest scanned snapshot.
 			headLabel, headNative string
+			// verified tells that the server's check of a snapshot changed.
+			verified bool
 		}
 		workloads := map[string]*wl{}
 		seen := map[int64]map[string]struct{}{}
@@ -334,19 +340,26 @@ func (s *Store) SyncSnapshots(ctx context.Context, sourceID int64, backfill int,
 				case !w.isNew && taken <= w.headTime:
 					state, errText, byDate = StateSkipped, errOlder, true
 				}
-				var known bool
-				if err := tx.QueryRowContext(ctx,
-					`SELECT EXISTS (SELECT 1 FROM snapshots WHERE workload_id = ? AND native_id = ?)`,
-					w.id, d.NativeID).Scan(&known); err != nil {
+				known, was := true, ""
+				err := tx.QueryRowContext(ctx,
+					`SELECT verify FROM snapshots WHERE workload_id = ? AND native_id = ?`, w.id, d.NativeID).Scan(&was)
+				if errors.Is(err, sql.ErrNoRows) {
+					known, err = false, nil
+				}
+				if err != nil {
 					return err
 				}
-				_, err := tx.ExecContext(ctx,
-					`INSERT INTO snapshots (workload_id, native_id, label, taken_at, size, state, error, discovered_at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-					 ON CONFLICT (workload_id, native_id) DO UPDATE SET gone = 0, label = excluded.label,
+				// A failed check takes the verdict along, in both directions.
+				if (was == verifyFailed) != (d.Verify == verifyFailed) {
+					w.verified = true
+				}
+				_, err = tx.ExecContext(ctx,
+					`INSERT INTO snapshots (workload_id, native_id, label, taken_at, size, state, error, discovered_at, verify)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+					 ON CONFLICT (workload_id, native_id) DO UPDATE SET gone = 0, label = excluded.label, verify = excluded.verify,
 					   state = CASE WHEN error IN (?, ?) THEN excluded.state ELSE state END,
 					   error = CASE WHEN error IN (?, ?) THEN excluded.error ELSE error END`,
-					w.id, d.NativeID, d.Label, taken, d.Size, state, errText, n,
+					w.id, d.NativeID, d.Label, taken, d.Size, state, errText, n, d.Verify,
 					errVanished, errFuture, errVanished, errFuture)
 				if err != nil {
 					return err
@@ -364,6 +377,14 @@ func (s *Store) SyncSnapshots(ctx context.Context, sourceID int64, backfill int,
 						w.id, d.NativeID); err != nil {
 						return err
 					}
+				}
+			}
+		}
+
+		for _, w := range workloads {
+			if w.verified {
+				if err := recomputeVerdicts(ctx, tx, w.id); err != nil {
+					return err
 				}
 			}
 		}

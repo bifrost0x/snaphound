@@ -31,7 +31,9 @@ type WorkloadSummary struct {
 	LastCleanUntil *time.Time `json:"last_clean_until"`
 	// Deletion is set when the verdict is about files that disappeared, and
 	// not about encryption.
-	Deletion     bool `json:"deletion"`
+	Deletion bool `json:"deletion"`
+	// Told is set when the verdict rests on a report from outside alone.
+	Told         bool `json:"told"`
 	OpenFindings int  `json:"open_findings"`
 	// Recent holds the verdicts of the newest scanned snapshots, oldest
 	// first, for the timeline strip.
@@ -39,6 +41,8 @@ type WorkloadSummary struct {
 	Freshness
 	Drill    *Drill `json:"drill"`
 	ReadTest *Drill `json:"read_test"`
+	// Reported is set while somebody outside calls the machine compromised.
+	Reported *Reported `json:"reported"`
 }
 
 // Unscanned is a snapshot that has no verdict.
@@ -66,9 +70,10 @@ SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, so.name, so.kind,
      SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL
        AND sn.seq > w.head_seq - 30 ORDER BY sn.seq)), ''),
   u.id, u.taken_at, u.state, u.error,
-  NOT EXISTS (SELECT 1 FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id
-    WHERE f.workload_id = w.id AND f.kind = 'anomaly' AND f.rule <> 'mass-deletion' AND f.status <> 'false_positive'
-      AND sn.seq > coalesce((SELECT max(c.seq) FROM snapshots c WHERE c.workload_id = w.id AND c.verdict = 'clean'), 0))
+  (SELECT CASE WHEN count(*) = 0 THEN 2 WHEN sum(f.rule <> 'mass-deletion') = 0 THEN 1 ELSE 0 END
+   FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id
+   WHERE f.workload_id = w.id AND f.kind = 'anomaly' AND f.status <> 'false_positive'
+     AND sn.seq > coalesce((SELECT max(c.seq) FROM snapshots c WHERE c.workload_id = w.id AND c.verdict = 'clean'), 0))
 FROM workloads w JOIN sources so ON so.id = w.source_id
 LEFT JOIN snapshots h ON h.workload_id = w.id AND h.seq = w.head_seq
 LEFT JOIN snapshots u ON u.id = (
@@ -83,13 +88,15 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	var recent string
 	var openID, openAt sql.NullInt64
 	var openState, openError sql.NullString
+	var cause int
 	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.SourceName, &w.SourceKind,
 		&w.Snapshots, &w.Pending, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
-		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &w.Deletion)
+		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &cause)
 	if err != nil {
 		return w, mapErr(err)
 	}
-	w.Deletion = w.Deletion && w.Verdict == VerdictSuspicious
+	w.Deletion = cause == causeDeletion && w.Verdict == VerdictSuspicious
+	w.Told = cause == causeTold && w.Verdict == VerdictSuspicious
 	if openID.Valid {
 		w.Unscanned = &Unscanned{ID: openID.Int64, TakenAt: unix(openAt.Int64), State: openState.String, Error: openError.String}
 	}
@@ -158,7 +165,12 @@ func (s *Store) annotate(ctx context.Context, list []WorkloadSummary) error {
 	if err != nil {
 		return err
 	}
+	reported, err := s.reported(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range list {
+		list[i].Reported = reported[list[i].ID]
 		if t, ok := reads[list[i].ID]; ok {
 			list[i].ReadTest = &t
 		}
