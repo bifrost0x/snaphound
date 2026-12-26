@@ -69,7 +69,7 @@ SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, w.holds_malware, so
      ORDER BY sn.seq DESC LIMIT 1),
   (SELECT sn.taken_at FROM snapshots sn WHERE sn.workload_id = w.id AND sn.verdict = 'clean' AND sn.seq IS NOT NULL AND sn.gone = 0
      ORDER BY sn.seq DESC LIMIT 1),
-  (SELECT count(*) FROM findings f WHERE f.workload_id = w.id AND f.status = 'open' AND f.kind <> 'sensitive'),
+  (SELECT count(*) FROM findings f WHERE f.workload_id = w.id AND f.status = 'open' AND f.kind <> 'sensitive' AND NOT ` + weakMatch + `),
   coalesce((SELECT group_concat(verdict) FROM (
      SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL
        AND sn.seq > w.head_seq - 30 ORDER BY sn.seq)), ''),
@@ -255,7 +255,7 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 	}
 
 	rows, err = s.r.QueryContext(ctx,
-		`SELECT severity, count(*) FROM findings WHERE status = 'open' AND kind <> 'sensitive' GROUP BY severity`)
+		`SELECT severity, count(*) FROM findings f WHERE status = 'open' AND kind <> 'sensitive' AND NOT `+weakMatch+` GROUP BY severity`)
 	if err != nil {
 		return o, err
 	}

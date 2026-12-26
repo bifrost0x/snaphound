@@ -33,6 +33,8 @@ export function Findings() {
   const sensitive = params.get('view') === 'sensitive';
   // Findings that were ruled out, by a person or by a check, have a list of their own.
   const ruled = !sensitive && (params.get('view') === 'ruled' || params.get('status') === 'false_positive');
+  // Matches of rules that only call something unusual. They change no verdict.
+  const weak = !sensitive && !ruled && params.get('view') === 'weak';
   const status = ruled ? 'false_positive' : (params.get('status') ?? 'open');
   const kind = params.get('kind') ?? '';
   const severity = params.get('severity') ?? '';
@@ -50,6 +52,7 @@ export function Findings() {
       kind: sensitive ? 'sensitive' : kind,
       status: status === 'any' ? '' : status,
       severity: sensitive ? '' : severity,
+      weak: weak ? '1' : sensitive || ruled ? '' : '0',
       workload,
       q,
       offset,
@@ -99,9 +102,10 @@ export function Findings() {
       />
       <TabNav
         label="Finding types"
-        current={sensitive ? 'sensitive' : ruled ? 'ruled' : 'alerts'}
+        current={sensitive ? 'sensitive' : ruled ? 'ruled' : weak ? 'weak' : 'alerts'}
         items={[
           { key: 'alerts', label: 'Alerts', to: `/findings${scope && `?${scope.slice(1)}`}` },
+          { key: 'weak', label: 'Weak matches', to: `/findings?view=weak${scope}` },
           { key: 'ruled', label: 'Ruled out', to: `/findings?view=ruled${scope}` },
           { key: 'sensitive', label: 'Sensitive data', to: `/findings?view=sensitive${scope}` },
         ]}
@@ -110,6 +114,13 @@ export function Findings() {
         <p className="page-intro">
           Files whose content looks like passwords, keys or personal data. They change no verdict; they show what somebody would get who
           stole a backup. Only the number of matches is stored, never the text itself.
+        </p>
+      )}
+      {weak && (
+        <p className="page-intro">
+          Matches of rules that only call a file unusual, or that recognise a tool administrators use as well, such as socat or nmap.
+          They change no verdict, raise no alert and are not counted as open findings. Worth a look when something else is wrong with the
+          machine.
         </p>
       )}
       {ruled && (
@@ -139,7 +150,7 @@ export function Findings() {
               <option value="any">Any status</option>
             </SelectField>
           )}
-          {!sensitive && (
+          {!sensitive && !weak && (
             <>
               <SelectField label="Kind" value={kind} onChange={(e) => update({ kind: e.target.value })}>
                 <option value="">All kinds</option>
@@ -177,7 +188,9 @@ export function Findings() {
                 <Empty
                   title="No findings match these filters"
                   action={
-                    <Button onClick={() => setParams(sensitive ? { view: 'sensitive' } : ruled ? { view: 'ruled' } : {}, { replace: true })}>
+                    <Button
+                      onClick={() => setParams(sensitive ? { view: 'sensitive' } : ruled ? { view: 'ruled' } : weak ? { view: 'weak' } : {}, { replace: true })}
+                    >
                       Clear filters
                     </Button>
                   }
@@ -186,6 +199,8 @@ export function Findings() {
                 <Empty title="No sensitive data found">
                   Private keys, access tokens, IBANs and payment card numbers in scanned files would be listed here.
                 </Empty>
+              ) : weak ? (
+                <Empty title="No weak matches">Hits of rules that only call a file unusual would be listed here.</Empty>
               ) : ruled ? (
                 <Empty title="Nothing was ruled out">Findings that turn out to be harmless are listed here, with the reason.</Empty>
               ) : (

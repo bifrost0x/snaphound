@@ -70,6 +70,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Matches of weak rules, such as the ones for `socat` or `nmap`, have a list of their own under *Findings → Weak
+  matches*. They are no longer counted as open findings, also not in the metric `snaphound_open_findings`. They never
+  changed a verdict or raised an alert.
 - The image `latest` now follows the main branch: it is published after every merge once the tests passed. Releases
   publish their version numbers only. Pin `SNAPHOUND_IMAGE` to a version to stay on a release.
 - README, site and sign-in page start with what goes wrong most often: a backup that is missing, half empty or

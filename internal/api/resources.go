@@ -664,6 +664,12 @@ func (s *Server) listFindings(w http.ResponseWriter, r *http.Request, _ *princip
 		Kind: q.Get("kind"), Status: q.Get("status"), Severity: q.Get("severity"), Query: q.Get("q"),
 		ExcludeSensitive: q.Get("kind") == "" && q.Get("sensitive") != "1",
 	}
+	switch q.Get("weak") {
+	case "1":
+		f.Weak = "only"
+	case "0":
+		f.Weak = "none"
+	}
 	list, total, err := s.Store.Findings(r.Context(), f, page(r))
 	if err != nil {
 		return err

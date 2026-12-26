@@ -188,7 +188,14 @@ type FindingFilter struct {
 	// ExcludeSensitive hides sensitive-data findings, which are an
 	// inventory rather than alerts.
 	ExcludeSensitive bool
+	// Weak narrows to the matches of weak rules ("only") or leaves them out
+	// ("none"). They are hints that change no verdict and raise no alert.
+	Weak string
 }
+
+// weakMatch selects the matches of weak YARA rules: rules that only call
+// something unusual, or that recognise a tool administrators use as well.
+const weakMatch = `(f.kind = 'indicator' AND f.engine = 'yara')`
 
 func (f FindingFilter) where() (string, []any) {
 	var conds []string
@@ -211,6 +218,12 @@ func (f FindingFilter) where() (string, []any) {
 	}
 	if f.ExcludeSensitive {
 		add("f.kind <> 'sensitive'")
+	}
+	switch f.Weak {
+	case "only":
+		add(weakMatch)
+	case "none":
+		add("NOT " + weakMatch)
 	}
 	if f.Query != "" {
 		q := "%" + escapeLike(f.Query) + "%"

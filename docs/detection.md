@@ -292,6 +292,10 @@ lists a second time and says what it found, in the list and in the finding:
   an engine that does not answer and a rule that is only switched off rule nothing out; deleting one of your own rules
   does.
 
+*Findings → Weak matches* holds the hits of weak rules: rules that only call a file unusual, and rules for tools that
+administrators use as well. They change no verdict, raise no alert and are not counted as open findings, on Home, in
+the menu or in `snaphound_open_findings`. They are kept and searchable, because next to a real finding they can matter.
+
 *Findings → Ruled out* lists what does not count, with the reason: marked by somebody, on the list of known files, on a
 machine that holds malware on purpose, or read again without a match. Nothing is deleted, and every one of them can be
 opened again.
