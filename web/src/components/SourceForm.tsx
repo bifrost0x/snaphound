@@ -57,7 +57,11 @@ export function useSourceDraft(kind: SourceKind, source?: Source, preset: Record
     try {
       if (!skipTest) {
         const test = await api.post<TestResult>('/sources/test', source ? { ...input, id: source.id } : input);
-        if (!test.ok) throw new Error(test.error);
+        if (!test.ok) {
+          setProblem({ text: test.error || 'The test failed without a message.', from });
+          setBusy(false);
+          return;
+        }
       }
       from = 'save';
       if (source) await api.put(`/sources/${source.id}`, input);

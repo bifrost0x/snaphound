@@ -314,9 +314,17 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 			HighFrac: res.HighFraction, Type: res.Type.Name, Flags: flags,
 		})
 		if len(res.Sensitive) > 0 && len(sensitive) < maxSensitive {
+			top := topCategory(res.Sensitive)
+			detail := map[string]any{}
+			for category, n := range res.Sensitive {
+				detail[category] = n
+			}
+			if excerpt := res.Excerpts[top]; excerpt != "" {
+				detail["excerpt"] = excerpt
+			}
 			sensitive = append(sensitive, store.NewFinding{
-				Kind: store.KindSensitive, Severity: "info", Engine: "patterns", Rule: topCategory(res.Sensitive),
-				Path: e.Path, SHA256: res.SHA256, Detail: res.Sensitive,
+				Kind: store.KindSensitive, Severity: "info", Engine: "patterns", Rule: top,
+				Path: e.Path, SHA256: res.SHA256, Detail: detail,
 			})
 		}
 		if tmp != nil {

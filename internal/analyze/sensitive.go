@@ -7,8 +7,9 @@ import (
 	"strings"
 )
 
-// Sensitive data categories. Only counts are ever reported; matched text is
-// never retained.
+// Sensitive data categories. Counts are reported, and for the first hit of a
+// category a short excerpt that shows where it stands. The value itself is
+// never retained: Excerpt masks it and everything near it that could be one.
 const (
 	SensPrivateKey = "private_key"
 	SensAWSKey     = "aws_access_key"
@@ -57,15 +58,17 @@ func FindSensitive(text []byte) map[string]int {
 	count(SensSlack, reSlack, "xox")
 
 	ibans, cards := 0, 0
-	eachMatch(text, reIBAN, maxIBAN, startsIBAN, func(m []byte) {
+	eachMatch(text, reIBAN, maxIBAN, startsIBAN, func(_ int, m []byte) bool {
 		if validIBAN(string(m)) {
 			ibans++
 		}
+		return true
 	})
-	eachMatch(text, reCard, maxCard, startsCard, func(m []byte) {
+	eachMatch(text, reCard, maxCard, startsCard, func(_ int, m []byte) bool {
 		if validCard(m) {
 			cards++
 		}
+		return true
 	})
 	add(SensIBAN, ibans)
 	add(SensCard, cards)
@@ -76,19 +79,137 @@ func FindSensitive(text []byte) map[string]int {
 	return out
 }
 
-// eachMatch calls fn for every match of an anchored expression that begins at
-// a word boundary. Matches do not overlap and are at most limit-1 bytes long.
-// starts rules out most positions cheaply.
-func eachMatch(text []byte, re *regexp.Regexp, limit int, starts func([]byte) bool, fn func([]byte)) {
+// eachMatch calls fn with the position of every match of an anchored
+// expression that begins at a word boundary, until fn returns false. Matches
+// do not overlap and are at most limit-1 bytes long. starts rules out most
+// positions cheaply.
+func eachMatch(text []byte, re *regexp.Regexp, limit int, starts func([]byte) bool, fn func(at int, m []byte) bool) {
 	for i := 0; i < len(text); i++ {
 		if i > 0 && isWord(text[i-1]) || !starts(text[i:]) {
 			continue
 		}
 		if m := re.Find(text[i:min(i+limit, len(text))]); m != nil {
-			fn(m)
+			if !fn(i, m) {
+				return
+			}
 			i += len(m) - 1
 		}
 	}
+}
+
+// excerptAround is how much of the line is kept on each side of a hit.
+const excerptAround = 48
+
+// Excerpt shows where the first hit of a category stands in text, so that a
+// reader can tell a card number in a letter from a constant in a script. Of
+// the hit only the ends are left that say nothing: the last four digits of a
+// card, country and last four characters of an IBAN, the first four
+// characters of a token. Around it all digits are masked and every long run of
+// characters a secret could be made of is cut, because the neighbours of a
+// number in a list are numbers of the same kind.
+func Excerpt(text []byte, category string) string {
+	from, to := -1, -1
+	first := func(valid func([]byte) bool) func(int, []byte) bool {
+		return func(at int, m []byte) bool {
+			if !valid(m) {
+				return true
+			}
+			from, to = at, at+len(m)
+			return false
+		}
+	}
+	keep := func(m []byte) string { return string(m[:min(4, len(m))]) + "…" }
+	switch category {
+	case SensIBAN:
+		eachMatch(text, reIBAN, maxIBAN, startsIBAN, first(func(m []byte) bool { return validIBAN(string(m)) }))
+		keep = func(m []byte) string { return maskMiddle(m, 4, 4) }
+	case SensCard:
+		eachMatch(text, reCard, maxCard, startsCard, first(validCard))
+		keep = func(m []byte) string { return maskMiddle(m, 0, 4) }
+	default:
+		re := map[string]*regexp.Regexp{SensPrivateKey: rePrivateKey, SensAWSKey: reAWSKey, SensGitHub: reGitHub, SensSlack: reSlack}[category]
+		if re == nil {
+			return ""
+		}
+		if loc := re.FindIndex(text); loc != nil {
+			from, to = loc[0], loc[1]
+		}
+		if category == SensPrivateKey {
+			keep = func(m []byte) string { return string(m) } // the line that announces a key is not one
+		}
+	}
+	if from < 0 {
+		return ""
+	}
+	before, after := text[max(0, from-excerptAround):from], text[to:min(len(text), to+excerptAround)]
+	if i := bytes.LastIndexAny(before, "\r\n"); i >= 0 {
+		before = before[i+1:]
+	}
+	if i := bytes.IndexAny(after, "\r\n"); i >= 0 {
+		after = after[:i]
+	}
+	return strings.TrimSpace(maskNear(before) + keep(text[from:to]) + maskNear(after))
+}
+
+// maskMiddle keeps the first head and the last tail letters and digits of a
+// value and its separators.
+func maskMiddle(m []byte, head, tail int) string {
+	total := 0
+	for _, c := range m {
+		if isWord(c) {
+			total++
+		}
+	}
+	var b strings.Builder
+	seen := 0
+	for _, c := range m {
+		switch {
+		case !isWord(c):
+			b.WriteByte(c)
+		case seen < head || seen >= total-tail:
+			b.WriteByte(c)
+			seen++
+		default:
+			b.WriteRune('•')
+			seen++
+		}
+	}
+	return b.String()
+}
+
+// maskNear makes the surroundings of a hit harmless: no digit stays, a run of
+// more than 16 characters from the alphabet of keys and tokens is cut after
+// four, and what is not printable text is dropped.
+func maskNear(b []byte) string {
+	text := []rune(strings.ToValidUTF8(string(b), ""))
+	token := func(r rune) bool { return r < 128 && (isWord(byte(r)) || strings.ContainsRune("+/=-", r)) }
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		end := i
+		for end < len(text) && token(text[end]) {
+			end++
+		}
+		shown := max(end, i+1) // one character that belongs to no run
+		if end-i > 16 {
+			shown = i + 4
+		}
+		for _, r := range text[i:shown] {
+			switch {
+			case r >= '0' && r <= '9':
+				out.WriteRune('•')
+			case r == '\t':
+				out.WriteByte(' ')
+			case r < 32 || r == 127:
+			default:
+				out.WriteRune(r)
+			}
+		}
+		if end-i > 16 {
+			out.WriteRune('…')
+		}
+		i = max(end, i+1)
+	}
+	return out.String()
 }
 
 func isWord(c byte) bool {

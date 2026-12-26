@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api, errorText } from '../api/client';
-import type { Session } from '../api/types';
+import type { Session, SetupState } from '../api/types';
 import { Hound } from '../components/Hound';
 import { Wordmark } from '../components/Shell';
-import { Button, Notice, TextField } from '../components/ui';
+import { Button, CodeBox, Notice, TextField } from '../components/ui';
 import { useSessionStatus } from '../lib/session';
+import { useApi } from '../lib/useApi';
 
 export const MIN_PASSWORD = 10;
 
@@ -75,6 +76,56 @@ export function Login() {
   );
 }
 
+const containerName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+/** The command that prints the setup code, as it runs from any directory on the server. */
+function SetupCommand() {
+  const where = useApi<SetupState>('/setup');
+  const [name, setName] = useState('');
+  const { in_container: contained, container: id } = where.data ?? {};
+  const target = id || (containerName.test(name) ? name : '');
+  return (
+    <section className="setup-command" aria-labelledby="setup-command-title">
+      <h2 id="setup-command-title">First, get the setup code</h2>
+      {contained === false ? (
+        <>
+          <p>Run this on the server Snaphound is installed on:</p>
+          <CodeBox text="sudo snaphound setup-code" copyLabel="Copy command" />
+        </>
+      ) : (
+        <>
+          {!id && (
+            <TextField
+              label="Name of the container"
+              help={
+                <>
+                  <code>docker ps</code> on the Docker host lists it.
+                </>
+              }
+              mono
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={name}
+              onChange={(e) => setName(e.target.value.trim())}
+            />
+          )}
+          {target && (
+            <>
+              <p>Run this on the Docker host, from any directory:</p>
+              <CodeBox text={`docker exec ${target} snaphound setup-code`} copyLabel="Copy command" />
+            </>
+          )}
+          <p className="help">
+            Without a terminal on the host: open the shell of the container in Dockhand or Portainer and run{' '}
+            <code>snaphound setup-code</code>.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Setup() {
   const { signedIn, refresh } = useSessionStatus();
   const [code, setCode] = useState('');
@@ -109,14 +160,10 @@ export function Setup() {
     >
       <form className="stack" onSubmit={submit}>
         {error && <Notice tone="error">{error}</Notice>}
+        <SetupCommand />
         <TextField
           label="Setup code"
-          help={
-            <>
-              Shown by the command <code>snaphound setup-code</code> on the server. With Docker Compose:{' '}
-              <code>docker compose exec snaphound snaphound setup-code</code>.
-            </>
-          }
+          help="A new code is made every time Snaphound starts."
           mono
           autoComplete="off"
           autoCapitalize="characters"

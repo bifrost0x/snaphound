@@ -87,6 +87,7 @@ export function Stage({
   overall,
   breadcrumb,
   note,
+  busy,
 }: {
   workload: Workload;
   nights: Night[];
@@ -95,6 +96,8 @@ export function Stage({
   /** The way back, on the page of the workload itself. */
   breadcrumb?: ReactNode;
   note?: ReactNode;
+  /** Something is being read, whichever machine it belongs to. */
+  busy?: boolean;
 }) {
   const steps = useMemo(() => trailOf(w, nights), [w, nights]);
   const best = steps.findIndex((r) => r.look === 'best');
@@ -115,7 +118,7 @@ export function Stage({
 
   return (
     <section className="stage">
-      <Scene tone={calm ? (overall.clean ? 'ok' : 'none') : tone} busy={steps.some((r) => r.state === 'scanning')}>
+      <Scene tone={calm ? (overall.clean ? 'ok' : 'none') : tone} busy={busy || steps.some((r) => r.state === 'scanning')}>
         <div className="stage-head">
           <div className="stage-text">
             {breadcrumb && (

@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -63,8 +64,37 @@ func (s *Server) setupState(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"needed": n == 0, "version": s.opt.Version})
+	state := map[string]any{"needed": n == 0, "version": s.opt.Version}
+	if n == 0 {
+		// Enough to show the command that prints the setup code. Nothing of
+		// it is told once the administrator exists.
+		host, _ := os.Hostname()
+		state["in_container"] = inContainer()
+		state["container"] = containerID(inContainer(), host)
+	}
+	s.writeJSON(w, http.StatusOK, state)
 	return nil
+}
+
+func inContainer() bool {
+	for _, mark := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(mark); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+var shortID = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+// containerID is the host name where it is the short ID Docker and Podman
+// give a container by default. Any other host name says nothing about how
+// the container is called on its host, so it is not passed on.
+func containerID(contained bool, hostname string) string {
+	if contained && shortID.MatchString(hostname) {
+		return hostname
+	}
+	return ""
 }
 
 // setup creates the first administrator. It works exactly once.
@@ -87,7 +117,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) error {
 		return &httpError{http.StatusTooManyRequests, "too many failed attempts; try again later"}
 	}
 	if !auth.SetupCodeMatches(s.opt.SetupCode, in.Code) {
-		return &httpError{http.StatusForbidden, "wrong setup code"}
+		return &httpError{http.StatusForbidden, "wrong setup code; every start of Snaphound makes a new one"}
 	}
 	s.logins.refund(key)
 	if !usernameRe.MatchString(in.Username) {

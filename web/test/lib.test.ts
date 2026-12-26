@@ -4,6 +4,7 @@ import type { Overview, RuleItem, Snapshot, Workload } from '../src/api/types.ts
 import { guards } from '../src/lib/guards.ts';
 import { headline } from '../src/lib/headline.ts';
 import { carriedFrom, looksOf, trailOf } from '../src/lib/hound.ts';
+import { tokenCommands } from '../src/lib/pbs.ts';
 
 const machine = (w: Partial<Workload> = {}) => ({ latest_id: 1, overdue: false, drill: null, ...w }) as Workload;
 
@@ -87,4 +88,21 @@ test('a backup without an alarm of its own names the one it comes from', () => {
   assert.equal(carriedFrom(list.slice(0, 2), 0), null);
   // Malware in the encrypted backup hides neither its alarm nor its date.
   assert.equal(carriedFrom([sn(9, 'suspicious', 0), sn(8, 'infected', 90), sn(3, 'suspicious', 90)], 0)?.id, 8);
+});
+
+test('commands for a backup server are offered only for names that cannot break them', () => {
+  for (const name of ['', 'ab', 'DATASTORE name', "x'; reboot", 'a$(id)', '-rf', 'a'.repeat(33), 'tank\nreboot']) {
+    assert.equal(tokenCommands(name), '', name);
+  }
+  for (const id of ['snaphound@pbs', "a@pbs!b'c", 'a@pbs!b c', 'a b@pbs!c', '$(id)@pbs!x']) {
+    assert.equal(tokenCommands('main', id), '', id);
+  }
+  const made = tokenCommands('tank_1.old-2');
+  assert.match(made, /^bash <<'SNAPHOUND'\n/);
+  assert.match(made, /\nSNAPHOUND$/);
+  assert.ok(made.includes("store='tank_1.old-2'") && made.includes('generate-token'));
+  // An interactive bash reads "!" outside single quotes as a reference to its history.
+  assert.equal(made.replace(/'[^']*'/g, '').includes('!'), false);
+  const granted = tokenCommands('main', 'backup@pam!nightly');
+  assert.ok(granted.includes("token='backup@pam!nightly'") && !granted.includes('generate-token') && !granted.includes('user create'));
 });

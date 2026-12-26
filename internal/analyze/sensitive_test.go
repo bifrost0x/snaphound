@@ -69,3 +69,40 @@ func BenchmarkSensitivePlain(b *testing.B) {
 		plainSensitive(text)
 	}
 }
+
+func TestExcerptShowsThePlaceAndNotTheValue(t *testing.T) {
+	secret := "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY"
+	body := strings.Repeat("Qk", 20) // stands for the lines of a key, which the check for secrets would take for one
+	for _, c := range []struct {
+		category, text, want string
+		gone                 []string
+	}{
+		{SensCard, "name;card\nJane Roe;4111 1111 1111 1111;5500005555555559;exp 12/29\nnext line",
+			"Jane Roe;•••• •••• •••• 1111;••••••••••••••••;exp ••/••", []string{"4111 1111", "5500005555555559"}},
+		{SensCard, "var a=[1,2,3],e=4111111111111111,t=function(n){return n*2}",
+			"var a=[•,•,•],e=••••••••••••1111,t=function(n){return n*•}", []string{"411111111111"}},
+		{SensIBAN, "Please pay to DE89 3704 0044 0532 0130 00 by Friday, ref 20261226",
+			"Please pay to DE89 •••• •••• •••• ••30 00 by Friday, ref ••••••••", []string{"3704 0044"}},
+		{SensAWSKey, "id,secret\nAKIAIOSFODNN7EXAMPLE," + secret + "\n", "AKIA…,wJal…", []string{"IOSFODNN7", secret[4:]}},
+		{SensGitHub, "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789 # ci", "token: ghp_… # ci", []string{"abcdefgh"}},
+		{SensPrivateKey, `{"key":"-----BEGIN PRIVATE KEY-----\\n` + body + `"}`,
+			`{"key":"-----BEGIN PRIVATE KEY-----\\nQkQ…"}`, []string{body[:8]}},
+		{SensCard, "nothing here", "", nil},
+		{"unknown", "4111 1111 1111 1111", "", nil},
+	} {
+		got := Excerpt([]byte(c.text), c.category)
+		if got != c.want {
+			t.Errorf("%s in %q:\n got %q\nwant %q", c.category, c.text, got, c.want)
+		}
+		for _, part := range c.gone {
+			if strings.Contains(got, part) {
+				t.Errorf("%s: the excerpt %q still holds %q", c.category, got, part)
+			}
+		}
+	}
+	// Neither side is longer than what is kept of a line.
+	long := strings.Repeat("word ", 100)
+	if got := Excerpt([]byte(long+"4111 1111 1111 1111 "+long), SensCard); len([]rune(got)) > 2*excerptAround+19 {
+		t.Errorf("the excerpt has %d characters", len([]rune(got)))
+	}
+}

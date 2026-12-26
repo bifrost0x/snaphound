@@ -602,3 +602,36 @@ func TestFeedIsSwitchedWithoutItsText(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupStateNamesTheContainerOnlyWhilePending(t *testing.T) {
+	for _, c := range []struct {
+		contained bool
+		host      string
+		want      string
+	}{
+		{true, "3f9a1c0b7d2e", "3f9a1c0b7d2e"},
+		{false, "3f9a1c0b7d2e", ""},
+		{true, "backup-host", ""},
+		{true, "3F9A1C0B7D2E", ""},
+		{true, "3f9a1c0b7d2e; id", ""},
+		{true, "", ""},
+	} {
+		if got := containerID(c.contained, c.host); got != c.want {
+			t.Errorf("containerID(%v, %q) = %q, want %q", c.contained, c.host, got, c.want)
+		}
+	}
+
+	e := newEnv(t)
+	var before, after map[string]any
+	e.do("GET", "/api/v1/setup", nil, &before)
+	if _, ok := before["in_container"]; !ok {
+		t.Fatalf("pending setup does not say where the service runs: %v", before)
+	}
+	e.setup()
+	e.do("GET", "/api/v1/setup", nil, &after)
+	for _, key := range []string{"in_container", "container"} {
+		if _, ok := after[key]; ok {
+			t.Errorf("%s is still told after the setup: %v", key, after)
+		}
+	}
+}

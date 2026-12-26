@@ -28,7 +28,7 @@ hostpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "
 cleanup() {
   docker rm -f "$pbs" "$remote" >/dev/null 2>&1 || true
   if [ -n "${LOG:-}" ]; then docker logs "$name" > "$LOG" 2>&1 || true; fi
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$name" "$name-named" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   [ -n "${KEEP:-}" ] || docker volume rm "$fixtures" >/dev/null 2>&1 || true
 }
@@ -73,8 +73,56 @@ start() {
   export SNAPHOUND_E2E_SETUP_CODE
 }
 
+# The service has to come up however its volatile directory is mounted: as in
+# compose.yaml, as a tmpfs without options (which then belongs to root), and
+# for another user.
+plain_start() {
+  local what=$1 user=$2 run=$3
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" --restart on-failure:3 \
+    --read-only --cap-drop ALL --security-opt no-new-privileges --init --user "$user:$user" \
+    --tmpfs "$run" --tmpfs "/var/lib/snaphound:mode=0700,uid=$user,gid=$user" --tmpfs /tmp \
+    "${mounts[@]}" "$image" serve >/dev/null
+  local code=
+  for _ in $(seq 1 50); do
+    if code=$(docker exec "$name" snaphound setup-code 2>/dev/null); then break; fi
+    sleep 0.2
+  done
+  local mode restarts
+  mode=$(docker exec "$name" stat -c '%a %u' /run/snaphound/work 2>/dev/null || true)
+  restarts=$(docker inspect -f '{{.RestartCount}}' "$name")
+  if [ -z "$code" ] || [ "$restarts" != 0 ] || [ "$mode" != "700 $user" ] || ! docker exec "$name" snaphound healthcheck; then
+    echo "FAIL: start with $what: code '${code:+set}', restarts $restarts, work directory '$mode'" >&2
+    docker logs --tail 20 "$name" >&2 || true
+    exit 1
+  fi
+}
+plain_start "the tmpfs of compose.yaml" 10001 /run/snaphound:size=512m,mode=0700,noexec,nosuid,nodev,uid=10001,gid=10001
+plain_start "a tmpfs without options" 10001 /run/snaphound
+plain_start "another user" 12345 /run/snaphound:size=512m,mode=0700,noexec,nosuid,nodev,uid=12345,gid=12345
+
 status=0
 start
+# The page shows a command for the setup code that is built from this answer.
+# It has to print the code from any directory, and nothing may be told for a
+# container with a host name of its own.
+shown=$(curl -fsS "http://127.0.0.1:$port/api/v1/setup" | sed -n 's/.*"container":"\([0-9a-f]*\)".*/\1/p')
+if [ -z "$shown" ] || [ "$(cd / && docker exec "$shown" snaphound setup-code)" != "$SNAPHOUND_E2E_SETUP_CODE" ]; then
+  echo "FAIL: 'docker exec ${shown:-?} snaphound setup-code' does not print the setup code" >&2
+  exit 1
+fi
+docker run -d --name "$name-named" --hostname backup-host --tmpfs /run/snaphound:mode=0700,uid=10001,gid=10001 \
+  --tmpfs /var/lib/snaphound:mode=0700,uid=10001,gid=10001 "${mounts[@]}" "$image" serve >/dev/null
+named=
+for _ in $(seq 1 50); do
+  if named=$(docker exec "$name-named" wget -qO- http://127.0.0.1:8484/api/v1/setup 2>/dev/null); then break; fi
+  sleep 0.2
+done
+docker rm -f "$name-named" >/dev/null
+case "$named" in
+  *'"container":""'*'"in_container":true'*) ;;
+  *) echo "FAIL: setup state with a host name of its own: $named" >&2; exit 1 ;;
+esac
 SNAPHOUND_E2E_URL="http://127.0.0.1:$port" go test -tags e2e -count=1 -timeout 30m -run TestEndToEnd ./test/e2e/ "$@" || status=$?
 
 if [ -n "${BROWSER:-}" ] && [ "$status" -eq 0 ]; then
@@ -110,6 +158,14 @@ if [ -n "${PBS:-}" ] && [ "$status" -eq 0 ]; then
     SNAPHOUND_E2E_PBS_TOKEN_ID='snaphound@pbs!scan' SNAPHOUND_E2E_PBS_TOKEN="$token" \
     SNAPHOUND_E2E_PBS_FINGERPRINT="$fingerprint" SNAPHOUND_E2E_PBS_KEY="$key" \
     go test -tags e2e -count=1 -timeout 30m -run TestProxmoxBackupServer ./test/e2e/ "$@" || status=$?
+  if [ -n "${BROWSER:-}" ] && [ "$status" -eq 0 ]; then
+    # A second datastore, and a token that may read nothing yet.
+    bare=$(docker exec "$pbs" sh -c 'mkdir /second && proxmox-backup-manager datastore create second /second >/dev/null 2>&1 &&
+      proxmox-backup-manager user create bare@pbs && proxmox-backup-manager user generate-token bare@pbs t' |
+      sed -n 's/.*"value": *"\([^"]*\)".*/\1/p')
+    SNAPHOUND_E2E_URL="http://127.0.0.1:$port" SNAPHOUND_E2E_PBS="$pbs:8007" SNAPHOUND_E2E_PBS_CONTAINER="$pbs" \
+      SNAPHOUND_E2E_PBS_BARE="bare@pbs!t $bare" node web/test/pbs.mjs || status=$?
+  fi
 fi
 
 after=$(digest)

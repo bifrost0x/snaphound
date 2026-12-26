@@ -6,6 +6,7 @@ import { formatNumber } from '../lib/format';
 import { severities } from '../lib/labels';
 import { useSession, useSessionStatus } from '../lib/session';
 import { useApi } from '../lib/useApi';
+import { workOf } from '../lib/work';
 import { useFeedback } from './Dialog';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
@@ -53,6 +54,7 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
   const { signOut } = useSessionStatus();
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
+  const work = overview ? workOf(overview) : null;
 
   const leave = async () => {
     setBusy(true);
@@ -87,6 +89,12 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
         </ul>
       </nav>
       <div className="user-menu">
+        {work && (
+          <Link to="/" className="nav-work" title="Snaphound is reading backups">
+            <span className="working-pulse" aria-hidden="true" />
+            Reading {formatNumber(work.done)} of {formatNumber(work.total)}
+          </Link>
+        )}
         <Link to="/settings/account" className="user-id" title="Account settings">
           <IconUser />
           <span>
@@ -107,7 +115,7 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
 
 export function Shell() {
   const { pathname } = useLocation();
-  const overview = useApi<Overview>('/overview', { poll: 60_000 });
+  const overview = useApi<Overview>('/overview', { poll: 30_000 });
   const drawer = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const previous = useRef(pathname);
