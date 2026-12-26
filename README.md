@@ -44,8 +44,8 @@ to go back further; the page shows what a restore would bring and what you would
   occurrence.
 - **Names the last clean snapshot** per machine, lets you download files from it and shows the native command to restore
   all of it.
-- **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. Only the kind and
-  the count are stored, never the value.
+- **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. The kind, the
+  count and a short excerpt of the place are stored, with the value and all digits around it masked.
 - **Notices missing and incomplete backups.** Learns how often each machine is backed up and tells you when the next one
   does not arrive, or when files in it cannot be read.
 - **Reads backups back.** Once a week it compares random files of the newest backup with what the scan saw.

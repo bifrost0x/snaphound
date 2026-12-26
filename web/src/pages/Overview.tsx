@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, RuleItem, Workload } from '../api/types';
 import { EngineNotice } from '../components/EngineStatus';
 import { FirstSteps } from '../components/FirstSteps';
+import { Working } from '../components/Working';
 import { IconCheck, IconPlus, IconUnknown, IconWarning } from '../components/icons';
 import { Hound } from '../components/Hound';
 import { Dots } from '../components/Trail';
@@ -88,7 +89,7 @@ function Tile({ workload: w, steps, active, onClick }: { workload: Workload; ste
       <Hound pointing={bad} collar={bad ? 'bad' : w.verdict === 'clean' ? 'ok' : 'none'} />
       <span className="tile-text">
         <strong>{visible(w.name)}</strong>
-        <span>{w.latest_id === null ? 'Not scanned yet' : verdictLabel[w.verdict]}</span>
+        <span>{w.latest_id !== null ? verdictLabel[w.verdict] : steps.some((r) => r.state === 'scanning') ? 'Being read now' : 'Waiting to be read'}</span>
         {w.overdue ? (
           <span className="tone-bad">backup overdue</span>
         ) : w.last_clean_at ? (
@@ -117,14 +118,14 @@ function Machines({ overview: o }: { overview: OverviewData }) {
         workload={current}
         nights={o.nights[current.id] ?? []}
         overall={chosen === null ? { title: headline(o), clean: calm } : undefined}
+        busy={o.summary.scanning > 0}
       />
+      <Working overview={o} />
       <section className="machines" aria-labelledby="machines-title">
         <div className="machines-head">
           <h2 id="machines-title">{urgency(list[0]!) < 2 || chosen !== null ? headline(o) : 'Your machines'}</h2>
           <p className="muted">
             {formatNumber(o.summary.scanned)} snapshots scanned, last <RelativeTime value={o.summary.last_scan_at} fallback="never" />
-            {o.summary.scanning > 0 && `, ${formatNumber(o.summary.scanning)} running now`}
-            {o.summary.pending > 0 && `, ${formatNumber(o.summary.pending)} waiting`}
             {o.summary.failed > 0 && `, ${formatNumber(o.summary.failed)} failed`}
           </p>
         </div>

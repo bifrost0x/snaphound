@@ -72,7 +72,13 @@ function Body({ step, current, overview: o }: { step: FirstStep; current: boolea
  * the instance gets there. It goes away once all are done or when hidden.
  */
 export function FirstSteps({ overview }: { overview: Overview }) {
-  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN) === 'hidden');
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(HIDDEN) === 'hidden';
+    } catch {
+      return false; // storage can be blocked by browser policy
+    }
+  });
   const steps = firstSteps(overview);
   const done = steps.filter((s) => s.done).length;
   if (hidden || done === steps.length) return null;
@@ -87,7 +93,11 @@ export function FirstSteps({ overview }: { overview: Overview }) {
             small
             variant="ghost"
             onClick={() => {
-              localStorage.setItem(HIDDEN, 'hidden');
+              try {
+                localStorage.setItem(HIDDEN, 'hidden');
+              } catch {
+                // Hidden until the page is loaded again.
+              }
               setHidden(true);
             }}
           >

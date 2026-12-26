@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   for messages.
 - The setup page shows the command that prints the setup code, with the ID of the container, so that it runs from any
   directory on the Docker host.
+- Home and the header of every page say when backups are being read, how far that is and which one it is now.
+- Findings of sensitive data show the place in the file, with the value and all digits around it masked, so that a
+  false alarm can be told from a real one. Older findings get it when their file is read again.
 - Proxmox Backup Server: machines show the name of the guest next to the ID, taken from the notes of the backups.
 - Proxmox Backup Server: the commands for a read-only token take the name of the datastore, check that it exists, can be
   run again and print the token ID and secret.
