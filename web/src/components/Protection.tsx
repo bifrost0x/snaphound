@@ -30,11 +30,11 @@ export function RecordLine({ record: r }: { record: Record90 }) {
   const real = r.alarms - r.false_alarms;
   return (
     <p className="record">
-      In the last {r.days} days: <strong>{plural(r.checked, 'snapshot')}</strong> checked, {plural(r.files, 'file')} compared and{' '}
+      In the last {r.days} days: <strong>{plural(r.checked, 'backup')}</strong> checked, {plural(r.files, 'file')} compared and{' '}
       {formatNumber(r.read)} read.{' '}
       {r.alarms === 0
         ? 'No alarm.'
-        : `${plural(r.alarms, 'snapshot')} raised an alarm${r.false_alarms > 0 ? `, ${formatNumber(r.false_alarms)} of them false, ${formatNumber(real)} not` : ''}.`}
+        : `${plural(r.alarms, 'backup')} raised an alarm${r.false_alarms > 0 ? `, ${formatNumber(r.false_alarms)} of them false, ${formatNumber(real)} not` : ''}.`}
     </p>
   );
 }
@@ -43,7 +43,7 @@ function DrillResult({ drill, image }: { drill: Drill; image: boolean }) {
   const { cases, files = 0, smallest = 0 } = drill.result;
   const unit = image ? 'block' : 'file';
   if (drill.error) return <p className="text-warning">{drill.error}.</p>;
-  if (!cases?.length) return <p className="muted">The newest snapshot is empty.</p>;
+  if (!cases?.length) return <p className="muted">The newest backup is empty.</p>;
   const every = files === 1 ? `The only ${unit}` : `All ${plural(files, unit)}`;
   const label = {
     in_place: `${every} encrypted`,
@@ -100,7 +100,7 @@ export function DrillPanel({ workload: w, onChanged }: { workload: WorkloadDetai
     >
       <div className="stack">
         <p className="help">
-          Snaphound pretends that the {w.kind === 'image' ? 'blocks' : 'files'} of the newest snapshot were encrypted and lets the real
+          Snaphound pretends that the {w.kind === 'image' ? 'blocks' : 'files'} of the newest backup were encrypted and lets the real
           detection judge the result. The backup itself is not touched.
         </p>
         {w.drill ? (
@@ -112,7 +112,7 @@ export function DrillPanel({ workload: w, onChanged }: { workload: WorkloadDetai
           </>
         ) : (
           <p className="muted">
-            {w.verdict === 'clean' ? 'The test is waiting or running.' : 'The test needs a clean newest snapshot to start from.'}
+            {w.verdict === 'clean' ? 'The test is waiting or running.' : 'The test needs a clean newest backup to start from.'}
           </p>
         )}
       </div>
@@ -155,11 +155,11 @@ export function ReadTestPanel({ workload: w, onChanged }: { workload: WorkloadDe
           the programs in it.
         </p>
         {!t ? (
-          <p className="muted">{w.latest_id ? 'The test is waiting or running.' : 'The test needs a scanned snapshot.'}</p>
+          <p className="muted">{w.latest_id ? 'The test is waiting or running.' : 'The test needs a scanned backup.'}</p>
         ) : t.error ? (
           <p className="text-warning">The test could not be finished: {visible(t.error)}</p>
         ) : files === 0 ? (
-          <p className="muted">The newest snapshot has no files that were read during its scan.</p>
+          <p className="muted">The newest backup has no files that were read during its scan.</p>
         ) : (
           <ul className="checks">
             <Check
@@ -279,12 +279,12 @@ export function HoldsMalwarePanel({ workload: w, onChanged }: { workload: Worklo
   };
   return (
     <Panel
-      title="Malware on purpose"
-      actions={isAdmin && <Switch label="This machine holds malware on purpose" checked={w.holds_malware} disabled={busy} onChange={set} />}
+      title="Honeypot or malware lab"
+      actions={isAdmin && <Switch label="This machine is a honeypot or malware lab" checked={w.holds_malware} disabled={busy} onChange={set} />}
     >
       <p className="help">
         {w.holds_malware
-          ? 'On. What YARA, ClamAV and the hash lists find here is listed under Findings as ruled out and changes no verdict. Unusual changes and canary files count as before.'
+          ? 'On. What YARA, ClamAV and the hash lists find here is listed under Findings as ruled out and no longer makes a backup infected. Unusual changes and canary files count as before.'
           : 'For a honeypot or a collection of samples. With this on, what YARA, ClamAV and the hash lists find here no longer counts; unusual changes and canary files still do.'}
       </p>
     </Panel>
@@ -557,7 +557,7 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
           {w.deletion ? (
             <>
               <strong>Find out why.</strong> Was a drive not mounted during the backup, or did somebody delete the files? If it was
-              intended, say so in <Link to={`/findings?workload=${w.id}`}>the finding</Link>. The verdict then turns clean again.
+              intended, say so in <Link to={`/findings?workload=${w.id}`}>the finding</Link>. The backup then counts as clean again.
               <ul className="incident-files">
                 {i.missing_paths.slice(0, 5).map((p) => (
                   <li key={p} className="path">
@@ -570,7 +570,7 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
           ) : (
             <>
               <strong>Check the finding.</strong> <Link to={`/findings?workload=${w.id}`}>Look at the files</Link> and mark it as a false
-              positive if you know why they changed. The verdict then turns clean again.
+              positive if you know why they changed. The backup then counts as clean again.
             </>
           )}
         </li>
@@ -585,10 +585,10 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
           <strong>Stop the clean-up of old backups.</strong>{' '}
           {w.last_clean_until ? (
             <>
-              Going by earlier ones, the last clean snapshot will be deleted around <DateTime value={w.last_clean_until} />.
+              Going by earlier ones, the last clean backup will be deleted around <DateTime value={w.last_clean_until} />.
             </>
           ) : (
-            'Otherwise retention may delete the last clean snapshot while you are busy.'
+            'Otherwise retention may delete the last clean backup while you are busy.'
           )}
         </li>
         {i.clean_id && w.last_clean_at ? (
@@ -598,7 +598,7 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
                 <strong>
                   Save {plural(i.newer, 'file')} from after <DateTime value={w.last_clean_at} />.
                 </strong>{' '}
-                {i.newer === 1 ? 'It is' : 'They are'} new or changed since the last clean snapshot, not flagged, and missing from a
+                {i.newer === 1 ? 'It is' : 'They are'} new or changed since the last clean backup, not flagged, and missing from a
                 restore.
                 <ul className="incident-files">
                   {shown.map((p) => (
@@ -616,27 +616,25 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
             )}
             <li>
               <strong>
-                Restore the snapshot of <DateTime value={w.last_clean_at} />
+                Restore the backup of <DateTime value={w.last_clean_at} />
               </strong>{' '}
               into an empty directory and look at it before you replace anything.
               <div className="button-row">
-                <Button variant="primary" onClick={onRestore}>
-                  Restore
-                </Button>
+                <Button onClick={onRestore}>Show how to restore it</Button>
               </div>
             </li>
           </>
         ) : (
           <li>
-            <strong>There is no clean snapshot among those scanned.</strong> If the repository holds older ones, add it as a{' '}
-            <Link to="/sources/new">second connection</Link> that scans more old snapshots, or look for another copy of the backup.
+            <strong>There is no clean backup among those scanned.</strong> If the repository holds older ones, add it as a{' '}
+            <Link to="/sources/new">second connection</Link> that scans more old backups, or look for another copy of the backup.
           </li>
         )}
       </ol>
-      <p>
+      <p className="incident-report">
         <a className="btn btn-default btn-sm" href={`/api/v1/workloads/${w.id}/incident-report`} download>
           Download this as a report
-        </a>{' '}
+        </a>
         <span className="muted">A text file with the start, the findings, the last clean backup and the restore command.</span>
       </p>
     </section>

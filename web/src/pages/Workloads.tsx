@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Fragment, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, errorText } from '../api/client';
 import type { Expected, Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
@@ -7,7 +7,6 @@ import { Dialog, useFeedback } from '../components/Dialog';
 import { CanaryPanel, CopiesPanel, DrillPanel, HoldsMalwarePanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
-import type { Tone } from '../components/Scene';
 import { Stage } from '../components/Stage';
 import {
   Async,
@@ -22,16 +21,17 @@ import {
   Panel,
   Skeleton,
   SnapshotBadge,
+  TabNav,
   TextArea,
   ImageScopeNote,
   WorkloadBadge,
 } from '../components/ui';
-import { formatDayShort, formatDuration, formatNumber, formatShare, plural } from '../lib/format';
+import { formatDayShort, formatNumber, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { LastClean } from './Overview';
 import { visible } from '../components/text';
-import { carriedFrom, timezone } from '../lib/hound';
+import { carriedFrom, foldClean, timezone } from '../lib/hound';
 import { copiesOf } from '../lib/copies';
 
 /**
@@ -112,12 +112,6 @@ function ExpectedMachines() {
   );
 }
 
-/** The state of all machines together, as the home page shows it. */
-function toneOf(list: Workload[] | null | undefined): Tone {
-  if (list?.some((w) => w.verdict === 'infected' || w.verdict === 'suspicious')) return 'bad';
-  return list?.length && list.every((w) => w.verdict === 'clean' && w.latest_id !== null && !w.overdue && !w.unscanned) ? 'ok' : 'none';
-}
-
 export function Workloads() {
   const workloads = useApi<Workload[]>('/workloads', { poll: 15_000 });
   const isAdmin = useIsAdmin();
@@ -128,8 +122,6 @@ export function Workloads() {
     <>
       <PageHeader
         title="Machines"
-        hound
-        tone={toneOf(workloads.data)}
         description="Everything your backups cover: computers, containers, virtual machines and folders."
         actions={<ButtonLink to="/sources">Connected backups</ButtonLink>}
       />
@@ -169,11 +161,11 @@ export function Workloads() {
                   <thead>
                     <tr>
                       <th>Machine</th>
-                      <th>Verdict</th>
-                      <th>Last clean snapshot</th>
+                      <th>Result</th>
+                      <th>Last clean backup</th>
                       <th>Recent scans</th>
                       <th className="right">Open findings</th>
-                      <th className="right">Snapshots</th>
+                      <th className="right">Backups</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -185,7 +177,7 @@ export function Workloads() {
                           </Link>
                           {w.source_name !== w.name && <span className="sub path">{visible(w.source_name)}</span>}
                         </td>
-                        <td data-label="Verdict">
+                        <td data-label="Result">
                           <WorkloadBadge workload={w} />
                         </td>
                         <td data-label="Last clean">
@@ -199,7 +191,7 @@ export function Workloads() {
                         <td data-label="Open findings" className="right num">
                           {w.open_findings > 0 ? <Link to={`/findings?workload=${w.id}`}>{formatNumber(w.open_findings)}</Link> : '0'}
                         </td>
-                        <td data-label="Snapshots" className="right num">
+                        <td data-label="Backups" className="right num">
                           {formatNumber(w.snapshots)}
                           {w.pending > 0 && <span className="sub">{formatNumber(w.pending)} pending</span>}
                         </td>
@@ -254,7 +246,7 @@ function SnapshotRow({
         {sn.label && <span className="sub path">{visible(sn.label)}</span>}
         {sn.gone && <span className="sub">no longer in the repository</span>}
       </td>
-      <td data-label="Verdict">
+      <td data-label="Result">
         <SnapshotBadge state={sn.state} verdict={sn.verdict} />
         {carried !== undefined && (
           <span className="sub">
@@ -268,30 +260,22 @@ function SnapshotRow({
       </td>
       {scanned ? (
         <>
-          <td data-label="Score" className="right num">
-            {sn.score}
-          </td>
           <td data-label="Files" className="right num">
             {formatNumber(s.files)}
           </td>
           <td data-label="Changed" className="right num">
             {s.first ? (
-              <span className="muted">first index</span>
+              <span className="muted">first backup read</span>
             ) : (
-              <>
-                {formatNumber(changed)} <span className="muted">({formatShare(s.churn)} churn)</span>
-              </>
+              formatNumber(changed)
             )}
           </td>
           <td data-label="Look encrypted" className="right num">
             {s.encrypted ? <strong>{formatNumber(s.encrypted)}</strong> : '0'}
           </td>
-          <td data-label="Scan time" className="right num">
-            {formatDuration(s.duration_ms)}
-          </td>
         </>
       ) : (
-        <td colSpan={5} className="row-note">
+        <td colSpan={3} className="row-note">
           <span className="verbatim muted">
             {sn.error ||
               (sn.state === 'pending' ? 'Waiting in the scan queue' : sn.state === 'scanning' ? 'Scan in progress' : 'No details recorded')}
@@ -313,6 +297,9 @@ export function WorkloadPage() {
   const { toast } = useFeedback();
   const [offset, setOffset] = useState(0);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [unfolded, setUnfolded] = useState<number[]>([]);
+  const [params] = useSearchParams();
+  const tab = params.get('tab') === 'checks' ? 'checks' : 'backups';
   const workload = useApi<WorkloadDetail>(`/workloads/${id}?tz=${timezone()}`, { poll: 12_000 });
   const base = `/workloads/${id}/snapshots?limit=${PAGE}`;
   const snapshots = useApi<Snapshot[]>(offset ? `${base}&offset=${offset}` : base, { poll: 12_000 });
@@ -321,7 +308,7 @@ export function WorkloadPage() {
   const retry = async (sn: Snapshot) => {
     try {
       await api.post(`/snapshots/${sn.id}/retry`);
-      toast('Snapshot queued for scanning');
+      toast('Backup queued for scanning');
       await Promise.all([snapshots.reload(), workload.reload()]);
     } catch (err) {
       toast(errorText(err), 'error');
@@ -352,85 +339,120 @@ export function WorkloadPage() {
                 }
               />
               {wl.unscanned && (
-                <Notice tone="warning" title="The newest snapshot has no verdict">
+                <Notice tone="warning" title="The newest backup has no result">
                   <p>
                     <Link to={`/snapshots/${wl.unscanned.id}`}>
                       <DateTime value={wl.unscanned.taken_at} />
                     </Link>
-                    : {visible(wl.unscanned.error)}. The verdict shown here is that of an older one.
+                    : {visible(wl.unscanned.error)}. The result shown here is that of an older one.
                   </p>
                 </Notice>
               )}
               {wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
               {wl.holds_malware && (
-                <Notice title="This machine holds malware on purpose">
+                <Notice title="This machine is marked as a honeypot or malware lab">
                   <p>
                     What YARA, ClamAV and the hash lists find in its backups does not count and is listed under{' '}
-                    <Link to={`/findings?view=ruled&workload=${wl.id}`}>Findings → Ruled out</Link>. The verdict above speaks of unusual
+                    <Link to={`/findings?view=ruled&workload=${wl.id}`}>Findings → Ruled out</Link>. The result above speaks of unusual
                     changes only.
                   </p>
                 </Notice>
               )}
               <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
               {wl.kind === 'image' && <ImageScopeNote />}
-              <div className="panel-pair">
-                <DrillPanel workload={wl} onChanged={workload.reload} />
-                <SchedulePanel workload={wl} onChanged={workload.reload} />
-                <ReadTestPanel workload={wl} onChanged={workload.reload} />
-                <CanaryPanel workload={wl} />
-                <HoldsMalwarePanel workload={wl} onChanged={workload.reload} />
-                <CopiesPanel copies={copiesOf(wl, all.data ?? [])} />
-              </div>
-              {!wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
+              <TabNav
+                label="This machine"
+                current={tab}
+                items={[
+                  { key: 'backups', label: 'Backups', count: wl.snapshots, to: `/workloads/${wl.id}` },
+                  { key: 'checks', label: 'Checks and settings', to: `/workloads/${wl.id}?tab=checks` },
+                ]}
+              />
+              {tab === 'checks' && (
+                <>
+                  <div className="panel-pair">
+                    <DrillPanel workload={wl} onChanged={workload.reload} />
+                    <SchedulePanel workload={wl} onChanged={workload.reload} />
+                    <ReadTestPanel workload={wl} onChanged={workload.reload} />
+                    <CanaryPanel workload={wl} />
+                    <HoldsMalwarePanel workload={wl} onChanged={workload.reload} />
+                    <CopiesPanel copies={copiesOf(wl, all.data ?? [])} />
+                  </div>
+                  {!wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
+                </>
+              )}
             </div>
           )}
         </Async>
-        {workload.data && (
+        {workload.data && tab === 'backups' && (
           <Async state={snapshots}>
             {(list) => (
               <div className="stack-lg">
-                <Panel title="Churn per snapshot">
-                  <p className="help chart-help">
-                    Share of the previous snapshot’s {w?.kind === 'image' ? 'blocks' : 'files'} that were modified, renamed or removed. New
-                    ones do not count.
-                  </p>
-                  <ChurnChart snapshots={list} />
-                </Panel>
                 <section>
-                  <h2 className="section-title">Snapshots</h2>
                   {list.length === 0 ? (
-                    <p className="muted">No snapshots recorded.</p>
+                    <p className="muted">No backups recorded.</p>
                   ) : (
                     <div className="table-wrap">
                       <table className="table stackable">
                         <thead>
                           <tr>
                             <th>Taken</th>
-                            <th>Verdict</th>
-                            <th className="right">Score</th>
+                            <th>Result</th>
                             <th className="right">{w?.kind === 'image' ? 'Blocks' : 'Files'}</th>
                             <th className="right">Changed</th>
                             <th className="right">Look encrypted</th>
-                            <th className="right">Scan time</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {list.map((sn, i) => (
-                            <SnapshotRow key={sn.id} snapshot={sn} carried={carriedFrom(list, i)} reportedSince={w?.reported?.since} isAdmin={isAdmin} onRetry={retry} />
-                          ))}
+                          {foldClean(list).map((run) => {
+                            const first = list[run.from]!;
+                            const last = list[run.to - 1]!;
+                            if (run.folded && !unfolded.includes(first.id)) {
+                              return (
+                                <tr key={`run-${first.id}`} className="row-run">
+                                  <td colSpan={5}>
+                                    <Button variant="ghost" small onClick={() => setUnfolded((u) => [...u, first.id])}>
+                                      Show {run.to - run.from} more clean backups, {formatDayShort(last.taken_at)} to {formatDayShort(first.taken_at)}
+                                    </Button>
+                                  </td>
+                                </tr>
+                              );
+                            }
+                            return (
+                              <Fragment key={first.id}>
+                                {list.slice(run.from, run.to).map((sn, k) => (
+                                  <SnapshotRow
+                                    key={sn.id}
+                                    snapshot={sn}
+                                    carried={carriedFrom(list, run.from + k)}
+                                    reportedSince={w?.reported?.since}
+                                    isAdmin={isAdmin}
+                                    onRetry={retry}
+                                  />
+                                ))}
+                              </Fragment>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
                   )}
                   <Pagination offset={offset} limit={PAGE} count={list.length} total={w?.snapshots} onChange={setOffset} />
                 </section>
+                <Panel title="How much changed from backup to backup">
+                  <p className="help chart-help">
+                    Share of the previous backup’s {w?.kind === 'image' ? 'blocks' : 'files'} that were modified, renamed or removed. New
+                    ones do not count.
+                  </p>
+                  <ChurnChart snapshots={list} />
+                </Panel>
               </div>
             )}
           </Async>
         )}
       </div>
       {restoreOpen && w?.last_clean_id && w.last_clean_at && (
-        <Dialog title="Restore the last clean snapshot" onClose={() => setRestoreOpen(false)}>
+        <Dialog title="Restore the last clean backup" onClose={() => setRestoreOpen(false)}>
           <RestoreCommand snapshotId={w.last_clean_id} image={w.kind === 'image'} />
         </Dialog>
       )}

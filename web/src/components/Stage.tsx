@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Night, Workload } from '../api/types';
-import { daysSince, formatDay, formatNumber, formatTime, plural } from '../lib/format';
+import { daysSince, formatDay, formatTime, plural } from '../lib/format';
 import { stateLabel, verdictLabel } from '../lib/labels';
 import { isBad, trailOf, type Step } from '../lib/hound';
 import { Dialog } from './Dialog';
@@ -35,7 +35,7 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
     };
   }
   if (w.latest_id === null || !newest) {
-    return { tone: 'none', title: `${short} is not scanned yet`, text: `The verdict on ${name} follows after the first scan.` };
+    return { tone: 'none', title: `${short} is not scanned yet`, text: `The result for ${name} follows after the first scan.` };
   }
   if (w.verdict === 'infected' || w.verdict === 'suspicious') {
     let start = scanned.length;
@@ -126,6 +126,7 @@ export function Stage({
   const select = (i: number) => setChosen(steps[i]?.id ?? null);
   const clean = step && (step.look === 'clean' || step.look === 'best');
   const unit = w.kind === 'image' ? 'block' : 'file';
+  const lost = step ? daysSince(step.taken_at) : 0;
 
   return (
     <section className="stage">
@@ -144,7 +145,7 @@ export function Stage({
           {step && w.latest_id !== null && (
             <div className="button-row">
               {best >= 0 && !calm && (
-                <Button variant="primary" disabled={!clean || step.gone} onClick={() => setRestoring(step)}>
+                <Button variant={tone === 'bad' ? 'primary' : 'default'} disabled={!clean || step.gone} onClick={() => setRestoring(step)}>
                   Restore {when(step)}
                 </Button>
               )}
@@ -179,22 +180,21 @@ export function Stage({
             valueText={`${when(step)}, ${caption[step.look]}`}
             onSelect={select}
           />
-          <dl>
-            <div>
-              <dt>verdict</dt>
-              <dd className={isBad(step.look) ? 'tone-bad' : undefined}>
-                {step.state === 'scanned' ? verdictLabel[step.verdict] : stateLabel[step.state]}
-              </dd>
-            </div>
-            <div>
-              <dt>{unit}s in it</dt>
-              <dd>{formatNumber(step.files)}</dd>
-            </div>
-            <div>
-              <dt>of changes you would lose</dt>
-              <dd>{plural(daysSince(step.taken_at), 'day')}</dd>
-            </div>
-          </dl>
+          <p className="goback-sum">
+            {step.state !== 'scanned' ? (
+              <>This backup has no result yet: {stateLabel[step.state].toLowerCase()}.</>
+            ) : (
+              <>
+                This backup is <strong className={isBad(step.look) ? 'tone-bad' : clean ? 'tone-ok' : undefined}>{verdictLabel[step.verdict].toLowerCase()}</strong>
+                {step.files !== null && ` and holds ${plural(step.files, unit)}`}.{' '}
+                {!clean
+                  ? 'Do not restore it.'
+                  : lost === 0
+                    ? 'It is from today, so restoring it loses next to nothing.'
+                    : `Restoring it loses ${plural(lost, 'day')} of changes.`}
+              </>
+            )}
+          </p>
           {step.gone && <p className="text-warning">This backup is no longer in the repository and cannot be restored.</p>}
         </div>
       )}
@@ -215,10 +215,10 @@ export function Stage({
           )}
           {w.unscanned && (
             <li className="text-warning">
-              <Link to={`/snapshots/${w.unscanned.id}`}>The newest snapshot</Link> could not be scanned.
+              <Link to={`/snapshots/${w.unscanned.id}`}>The newest backup</Link> could not be scanned.
             </li>
           )}
-          {w.pending > 0 && <li className="muted">{plural(w.pending, 'snapshot')} waiting for a scan</li>}
+          {w.pending > 0 && <li className="muted">{plural(w.pending, 'backup')} waiting for a scan</li>}
         </ul>
       )}
       {restoring && (

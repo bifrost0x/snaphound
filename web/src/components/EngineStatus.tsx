@@ -58,7 +58,7 @@ export function EngineNotice({ engines }: { engines: Engines }) {
   if (!engines.clamav_available && engines.yara_rules === 0) {
     return (
       <Notice tone="info">
-        No malware signatures are active. Snapshots are checked for encryption and hash lists only. <Link to="/protection">Turn them on</Link>{' '}
+        No malware signatures are active. Backups are checked for encryption and hash lists only. <Link to="/protection">Turn them on</Link>{' '}
         to look for known malware.
       </Notice>
     );

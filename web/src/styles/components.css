@@ -269,7 +269,7 @@
 }
 
 .panel-head h2 {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
 }
 
 .panel-body {
@@ -702,6 +702,12 @@ textarea.input {
   text-align: end;
 }
 
+/* A single digit is too narrow a target. */
+.table td.num > a {
+  display: inline-block;
+  min-width: 24px;
+}
+
 .table time,
 .table td.num,
 .table .nowrap .path {
@@ -714,8 +720,39 @@ textarea.input {
   font-size: var(--text-sm);
 }
 
-.findings-table th:first-child {
+.findings-table th:first-child:not(.pick) {
   width: 150px;
+}
+
+.table .pick {
+  width: 44px;
+  padding-inline-end: 0;
+}
+
+/* The label gives the box room for a finger. */
+.pick label {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -10px 0 -10px -12px;
+  cursor: pointer;
+}
+
+.pick input {
+  width: 20px;
+  height: 20px;
+}
+
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.bulk strong {
+  margin-inline-end: 6px;
 }
 
 .two-line {
@@ -739,11 +776,10 @@ textarea.input {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 0 -4px 20px;
   padding: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .tab {

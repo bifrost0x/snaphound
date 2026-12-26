@@ -53,12 +53,12 @@ export function RestoreCommand({ snapshotId, initialPath = '', image }: { snapsh
           mono
           optional
           label="File or folder to restore"
-          help="Leave empty to restore the whole snapshot."
+          help="Leave empty to restore the whole backup."
           placeholder="/projects/2026/report-001.txt"
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <Button type="submit">Apply</Button>
+        <Button type="submit">Show for this path</Button>
       </form>
       {isAdmin && !image && (
         <section className="stack">

@@ -19,8 +19,10 @@ import {
   IconShield,
   IconSignOut,
   IconUser,
+  IconWarning,
   IconWorkloads,
 } from './icons';
+import { visibleText } from './text';
 
 type Count = (o: Overview) => number;
 
@@ -95,14 +97,14 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
             Reading {formatNumber(work.done)} of {formatNumber(work.total)}
           </Link>
         )}
-        <Link to="/settings/account" className="user-id" title="Account settings">
+        <span className="user-id">
           <IconUser />
           <span>
             <span className="user-name">{user.username}</span>
             <span className="user-role">{user.role === 'admin' ? 'Administrator' : 'Viewer, read-only'}</span>
           </span>
-        </Link>
-        <Link to="/settings/account" className="icon-btn" aria-label="Settings" title="Settings">
+        </span>
+        <Link to="/settings/account" className="icon-btn" aria-label="Settings" title={`Settings, signed in as ${user.username}`}>
           <IconSettings size={18} />
         </Link>
         <button type="button" className="icon-btn" onClick={leave} disabled={busy} aria-label="Sign out" title="Sign out">
@@ -110,6 +112,26 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
         </button>
       </div>
     </>
+  );
+}
+
+/**
+ * The alarm on every page that does not show it itself. Home and the page of
+ * an affected machine say it in their own heading.
+ */
+function AlarmStrip({ overview: o, pathname }: { overview: Overview; pathname: string }) {
+  const bad = o.workloads.filter((w) => w.verdict === 'infected' || w.verdict === 'suspicious');
+  if (bad.length === 0 || pathname === '/' || bad.some((w) => pathname === `/workloads/${w.id}`)) return null;
+  const one = bad.length === 1 ? bad[0]! : null;
+  return (
+    <Link className="alarm-strip" to={one ? `/workloads/${one.id}` : '/'}>
+      <IconWarning />
+      <span>
+        <strong>{one ? <span className="name">{visibleText(one.name)}</span> : `${bad.length} machines`}</strong>{' '}
+        {one ? (one.verdict === 'infected' ? 'has malware in its backups' : 'has suspicious backups') : 'have malware or suspicious backups'}
+      </span>
+      <span className="alarm-strip-go">Show the last clean backup</span>
+    </Link>
   );
 }
 
@@ -152,6 +174,7 @@ export function Shell() {
         </Link>
         <Navigation overview={overview.data} />
       </div>
+      {overview.data && <AlarmStrip overview={overview.data} pathname={pathname} />}
       <dialog
         ref={drawer}
         className="nav-drawer"

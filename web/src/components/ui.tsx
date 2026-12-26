@@ -15,8 +15,6 @@ import { errorText } from '../api/client';
 import type { FindingStatus, HuntState, Severity, SnapshotState, Verdict, Workload } from '../api/types';
 import { formatDateTime, formatFullTime, formatNumber, formatRelative } from '../lib/format';
 import { huntStateLabel, severityLabel, stateLabel, statusLabel, verdictLabel } from '../lib/labels';
-import { Hound } from './Hound';
-import { Scene, type Tone } from './Scene';
 import {
   IconCheck,
   IconChevronLeft,
@@ -311,10 +309,7 @@ export function PageTitle({ children }: { children: string }) {
   return null;
 }
 
-/**
- * The head of a page, in the same landscape as the home page. Its colour says
- * how the backups are, or nothing where the page is not about that.
- */
+/** The head of a page that is not about one machine: a title, what the page is for, and its actions. */
 export function PageHeader({
   title,
   documentTitle,
@@ -322,9 +317,6 @@ export function PageHeader({
   actions,
   breadcrumb,
   badge,
-  tone = 'none',
-  hound,
-  trail,
 }: {
   title: ReactNode;
   documentTitle?: string;
@@ -332,35 +324,27 @@ export function PageHeader({
   actions?: ReactNode;
   breadcrumb?: ReactNode;
   badge?: ReactNode;
-  tone?: Tone;
-  /** Shows the hound; it points where something is wrong. */
-  hound?: boolean;
-  trail?: ReactNode;
 }) {
   const name = documentTitle ?? (typeof title === 'string' ? title : '');
   useEffect(() => {
     document.title = name ? `${name} – Snaphound` : 'Snaphound';
   }, [name]);
   return (
-    <Scene tone={tone}>
-      <header className={hound ? 'page-header has-hound' : 'page-header'}>
-        <div className="page-header-text">
-          {breadcrumb && (
-            <nav className="breadcrumb" aria-label="Breadcrumb">
-              {breadcrumb}
-            </nav>
-          )}
-          <div className="page-title">
-            <h1>{title}</h1>
-            {badge}
-          </div>
-          {description && <div className="page-description">{description}</div>}
-          {trail}
-          {actions && <div className="button-row">{actions}</div>}
+    <header className="page-header">
+      <div className="page-header-text">
+        {breadcrumb && (
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            {breadcrumb}
+          </nav>
+        )}
+        <div className="page-title">
+          <h1>{title}</h1>
+          {badge}
         </div>
-        {hound && <Hound className="hound-page" pointing={tone === 'bad'} collar={tone} />}
-      </header>
-    </Scene>
+        {description && <div className="page-description">{description}</div>}
+      </div>
+      {actions && <div className="button-row">{actions}</div>}
+    </header>
   );
 }
 

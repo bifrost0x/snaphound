@@ -188,8 +188,8 @@ function SourceCard({
       ) : (
         result?.ok && (
           <Notice tone="success">
-            {result.new > 0 ? `${plural(result.new, 'new snapshot')} queued for scanning` : 'No new snapshots'}
-            {result.gone > 0 && `, ${plural(result.gone, 'snapshot')} no longer in the repository`}
+            {result.new > 0 ? `${plural(result.new, 'new backup')} queued for scanning` : 'No new backups'}
+            {result.gone > 0 && `, ${plural(result.gone, 'backup')} no longer in the repository`}
           </Notice>
         )
       )}
@@ -242,7 +242,6 @@ export function Sources() {
       <PageHeader
         breadcrumb={<Link to="/workloads">Machines</Link>}
         title="Connected backups"
-        hound
         description="Where Snaphound reads from. It never writes there."
         actions={sources.data && sources.data.length > 0 && add}
       />

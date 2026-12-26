@@ -21,6 +21,45 @@
   order: 3;
 }
 
+/* Without a scene below it the head needs its own edge, across the window. */
+.shell:not(:has(.scene)) .masthead::after {
+  content: '';
+  position: absolute;
+  inset: auto auto 0 50%;
+  width: 100vw;
+  border-bottom: 1px solid var(--border);
+  translate: -50% 0;
+}
+
+.alarm-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding: 8px 16px;
+  background: #ff7048;
+  color: #2a0606;
+  text-decoration: none;
+}
+
+.alarm-strip .icon {
+  flex: none;
+}
+
+.alarm-strip-go {
+  font-weight: 660;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.alarm-strip:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: -5px;
+}
+
 .masthead-brand,
 .topbar a {
   color: inherit;
@@ -31,7 +70,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 1.375rem;
+  font-size: var(--text-xl);
   font-stretch: 112%;
   font-weight: 760;
   letter-spacing: -0.02em;
@@ -82,7 +121,7 @@
 
 .nav-count {
   font-size: var(--text-xs);
-  opacity: 0.75;
+  font-weight: 700;
 }
 
 .user-menu {
@@ -103,20 +142,12 @@
   text-decoration: none;
 }
 
-.user-id:hover {
-  background: var(--raised);
-}
-
 .user-id > span {
   min-width: 0;
 }
 
-.masthead .user-id > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.masthead .user-id {
+  display: none;
 }
 
 .nav-drawer .user-id {
@@ -211,19 +242,17 @@ main {
 /* Page header */
 
 .page-header {
-  padding-bottom: 38px;
-}
-
-.page-header.has-hound {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: end;
-  gap: 32px;
-  padding-bottom: 0;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-bottom: 28px;
+  padding-top: 8px;
 }
 
-.has-hound > .page-header-text {
-  padding-bottom: 46px;
+.page-header-text {
+  min-width: 0;
 }
 
 .page-title {
@@ -247,17 +276,13 @@ main {
   max-width: 64ch;
   margin-top: 10px;
   color: var(--muted);
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.page-header .dots {
-  margin-top: 14px;
-}
-
 .page-header .button-row {
-  margin-top: 20px;
+  flex: none;
 }
 
 .page-intro {
@@ -502,9 +527,6 @@ main {
   color: var(--suspicious);
 }
 
-.hound-page {
-  width: clamp(200px, 23vw, 300px);
-}
 
 /* The front paws stand on the chosen print, as far as the window allows. */
 .hound-ground {
@@ -537,7 +559,7 @@ main {
 }
 
 .stage-title {
-  font-size: 2.625rem;
+  font-size: var(--text-4xl);
   font-stretch: 108%;
   font-weight: 720;
   letter-spacing: -0.032em;
@@ -548,7 +570,7 @@ main {
   max-width: 64ch;
   margin-top: 12px;
   color: var(--muted);
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
   overflow-wrap: anywhere;
 }
 
@@ -572,27 +594,19 @@ main {
   color: var(--clean);
 }
 
-.goback dl {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  justify-content: start;
-  gap: 8px 44px;
-  margin-top: 14px;
-}
-
-.goback dl > div {
-  display: flex;
-  flex-direction: column-reverse;
-}
-
-.goback dt {
+.goback-sum {
+  max-width: 64ch;
+  margin-top: 12px;
   color: var(--muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-lg);
 }
 
-.goback dd {
-  font-size: var(--text-xl);
+.goback-sum strong {
   font-weight: 680;
+}
+
+.goback-sum strong:not([class]) {
+  color: var(--text);
 }
 
 .stage-notes {
@@ -618,23 +632,29 @@ main {
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 14px;
   width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .tile {
   display: grid;
-  align-content: start;
-  gap: 12px;
-  min-width: 0;
-  padding: 16px 18px;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1fr) 232px;
+  align-items: center;
+  gap: 2px 24px;
+  min-height: 56px;
+  padding: 12px 22px;
   border: 0;
-  border-radius: 22px;
-  background: var(--surface);
-  color: var(--text);
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--muted);
   text-align: start;
   cursor: pointer;
+}
+
+.tile:first-child {
+  border-top: 0;
 }
 
 .tile:hover {
@@ -642,36 +662,27 @@ main {
 }
 
 .tile:focus-visible {
-  border-radius: 22px;
+  outline-offset: -3px;
 }
 
 .tile[aria-pressed='true'] {
-  box-shadow: 0 0 0 2.5px var(--text);
+  background: var(--raised);
 }
 
-.tile[aria-pressed='true']:focus-visible {
-  outline-offset: 5px;
-}
-
-.tile .hound {
-  width: 118px;
-}
-
-.tile-text {
-  display: grid;
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.tile-text strong {
+.tile strong {
   color: var(--text);
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
   font-weight: 680;
   overflow-wrap: anywhere;
 }
 
-.tile-text .tone-bad {
+.tile[aria-pressed='true'] strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+
+.tile .tone-bad {
   color: var(--suspicious);
   font-weight: 620;
 }
@@ -817,7 +828,7 @@ main {
 }
 
 .banner-body h2 {
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
 }
 
 .banner-body p,
@@ -975,6 +986,8 @@ progress::-moz-progress-bar {
 .auth {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 28px;
   max-width: none;
   min-height: 100dvh;
   padding: 24px 16px;
@@ -986,7 +999,8 @@ progress::-moz-progress-bar {
 }
 
 .auth-hound {
-  display: none;
+  width: 168px;
+  border-bottom: 2px solid var(--text);
 }
 
 @media (min-width: 900px) {
@@ -1052,7 +1066,7 @@ progress::-moz-progress-bar {
   }
 
   .stage-title {
-    font-size: 2.25rem;
+    font-size: var(--text-3xl);
   }
 }
 
@@ -1110,17 +1124,25 @@ progress::-moz-progress-bar {
 }
 
 @media (max-width: 760px) {
+  .triage > .help:last-child {
+    display: none;
+  }
+
+  .tile {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px 16px;
+  }
+
+  .tile .dots {
+    grid-column: 1 / -1;
+  }
+
   .goback {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .goback dl {
-    justify-content: space-between;
-    gap: 8px 20px;
-  }
-
   .stage-title {
-    font-size: 2.125rem;
+    font-size: var(--text-3xl);
   }
 }
 
@@ -1205,7 +1227,7 @@ progress::-moz-progress-bar {
 
 .incident h2 {
   margin-bottom: 6px;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
 }
 
 .incident ol {
@@ -1229,6 +1251,16 @@ progress::-moz-progress-bar {
 
 .incident .button-row {
   margin-top: 10px;
+}
+
+.incident-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
 }
 
 .incident-files {
@@ -1380,7 +1412,7 @@ progress::-moz-progress-bar {
 }
 
 .scene .stage-lead {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
   font-weight: 520;
 }
 
@@ -1436,7 +1468,8 @@ progress::-moz-progress-bar {
   }
 }
 
-.tile.tile-bad {
+.tile.tile-bad,
+.tile.tile-bad[aria-pressed='true'] {
   --text: #2a0606;
   --muted: #430f0b;
   --border-strong: #7a2712;
@@ -1454,10 +1487,8 @@ progress::-moz-progress-bar {
   color: inherit;
 }
 
-.tile.tile-bad[aria-pressed='true'] {
-  box-shadow:
-    0 0 0 3px var(--page),
-    0 0 0 5.5px #ff7048;
+.tile-bad + .tile {
+  border-top-color: transparent;
 }
 
 .guard-list {
@@ -1473,15 +1504,6 @@ progress::-moz-progress-bar {
   gap: 10px;
 }
 
-.scene:has(.page-header) {
-  margin-bottom: 36px;
-}
-
-/* Lower than the space below the text. */
-.scene:has(.page-header) .scene-hills {
-  height: min(54%, 145px);
-}
-
 .scene a:not(.btn) {
   text-decoration-color: currentColor;
 }
@@ -1489,15 +1511,6 @@ progress::-moz-progress-bar {
 .section-actions {
   justify-content: flex-end;
   margin-bottom: 14px;
-}
-
-.scene .page-title h1 {
-  font-size: clamp(2.25rem, 4.6vw, 4rem);
-  font-stretch: 116%;
-  font-weight: 800;
-  letter-spacing: -0.038em;
-  line-height: 1;
-  overflow-wrap: anywhere;
 }
 
 .scene .breadcrumb {
@@ -1519,7 +1532,7 @@ progress::-moz-progress-bar {
 
 .connect h2 {
   margin-bottom: 14px;
-  font-size: 1.5rem;
+  font-size: var(--text-2xl);
   font-weight: 720;
 }
 
@@ -1547,7 +1560,7 @@ progress::-moz-progress-bar {
 }
 
 .found strong {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
   font-weight: 700;
 }
 
@@ -1584,7 +1597,7 @@ progress::-moz-progress-bar {
 }
 
 .choice strong {
-  font-size: 1.75rem;
+  font-size: var(--text-3xl);
   font-stretch: 108%;
   font-weight: 740;
   letter-spacing: -0.025em;
@@ -1609,7 +1622,7 @@ progress::-moz-progress-bar {
 }
 
 .choice-quiet strong {
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
   letter-spacing: 0;
 }
 
@@ -1629,7 +1642,7 @@ progress::-moz-progress-bar {
 }
 
 .confirm h2 {
-  font-size: 1.75rem;
+  font-size: var(--text-3xl);
   font-weight: 740;
 }
 
@@ -1637,7 +1650,7 @@ progress::-moz-progress-bar {
   padding: 14px 18px;
   border-radius: 14px;
   background: var(--page);
-  font-size: 1.0625rem;
+  font-size: var(--text-lg);
   overflow-wrap: anywhere;
 }
 
@@ -1675,7 +1688,7 @@ progress::-moz-progress-bar {
 }
 
 .ask h2 {
-  font-size: 1.5rem;
+  font-size: var(--text-2xl);
   font-weight: 720;
 }
 
@@ -1694,7 +1707,7 @@ progress::-moz-progress-bar {
   flex: 1;
   min-width: 0;
   height: 52px;
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
 }
 
 .ask-row .btn {
@@ -1716,7 +1729,7 @@ progress::-moz-progress-bar {
 }
 
 .answer > h2 {
-  font-size: 2.625rem;
+  font-size: var(--text-4xl);
   font-stretch: 112%;
   font-weight: 780;
   letter-spacing: -0.03em;
@@ -1734,7 +1747,7 @@ progress::-moz-progress-bar {
 }
 
 .hits h3 {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
 }
 
 .hits ul {
@@ -1783,7 +1796,7 @@ progress::-moz-progress-bar {
 }
 
 .guard-text h2 {
-  font-size: 1.5rem;
+  font-size: var(--text-2xl);
   font-weight: 720;
 }
 
@@ -1812,28 +1825,7 @@ progress::-moz-progress-bar {
   }
 
   .scene .stage-lead {
-    font-size: 1.125rem;
-  }
-
-  /* The hound keeps to the corner, so that the text has the width. */
-  .page-header.has-hound {
-    display: block;
-    position: relative;
-  }
-
-  .has-hound > .page-header-text {
-    padding-bottom: 96px;
-  }
-
-  .has-hound > .hound-page {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    width: 128px;
-  }
-
-  .scene:has(.has-hound) .scene-hills {
-    height: 84px;
+    font-size: var(--text-lg);
   }
 
   .ask {
@@ -1845,11 +1837,11 @@ progress::-moz-progress-bar {
   }
 
   .choice strong {
-    font-size: 1.375rem;
+    font-size: var(--text-xl);
   }
 
   .choice-quiet strong {
-    font-size: 1.125rem;
+    font-size: var(--text-lg);
   }
 
   .guard {
@@ -1883,7 +1875,7 @@ progress::-moz-progress-bar {
 }
 
 .first-steps-head h2 {
-  font-size: 1.75rem;
+  font-size: var(--text-3xl);
   font-stretch: 108%;
   font-weight: 740;
   letter-spacing: -0.025em;
@@ -1909,7 +1901,7 @@ progress::-moz-progress-bar {
   height: 56px;
   border: 2px solid var(--border-strong);
   border-radius: 50%;
-  font-size: 1.5rem;
+  font-size: var(--text-2xl);
   font-weight: 740;
   font-variant-numeric: tabular-nums;
 }
@@ -1938,7 +1930,7 @@ progress::-moz-progress-bar {
 
 .first-body h3 {
   color: var(--text);
-  font-size: 1.3125rem;
+  font-size: var(--text-xl);
   font-weight: 700;
 }
 
@@ -1982,7 +1974,7 @@ progress::-moz-progress-bar {
   .first-mark {
     width: 40px;
     height: 40px;
-    font-size: 1.125rem;
+    font-size: var(--text-lg);
   }
 }
 
@@ -2079,7 +2071,7 @@ progress::-moz-progress-bar {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
 }
 
 .working-head p {

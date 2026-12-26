@@ -255,7 +255,7 @@ after seven complete snapshots.
 
 ## Triage
 
-Acknowledging a finding takes it off the list of open ones; the verdict stays, because the file is still in the
+Marking a finding as seen takes it off the list of open ones; the verdict stays, because the file is still in the
 backup. Marking it as a false positive removes it from the verdict.
 
 ### Known files
@@ -288,7 +288,7 @@ lists a second time and says what it found, in the list and in the finding:
 - **Read again.** The file is read from its backup once more, from the newest backup that still holds it, and checked
   with the rules of today; again whenever the rules change, so after an update of the rule feed or of ClamAV. If the
   content is the same and no engine matches it any more, the finding is ruled out and its backups can turn clean. If a
-  later rule set matches again, it is open again. A finding you acknowledged is left alone. A file that cannot be read,
+  later rule set matches again, it is open again. A finding you marked as seen is left alone. A file that cannot be read,
   an engine that does not answer and a rule that is only switched off rule nothing out; deleting one of your own rules
   does.
 
@@ -310,8 +310,8 @@ opened again.
 ### Machines that hold malware on purpose
 
 A honeypot, a mail quarantine or a collection of samples is full of malware by design, and every backup of it would be
-infected. *Malware on purpose* on the page of such a machine rules out what YARA, ClamAV and the hash lists find
-there, also in later backups. The change analysis, canary files and deletions count as before, so encryption of the
+infected. *Honeypot or malware lab* under *Checks and settings* on the page of such a machine rules out what YARA,
+ClamAV and the hash lists find there, also in later backups. The change analysis, canary files and deletions count as before, so encryption of the
 machine is still noticed. Only an administrator sets the mark, the audit log records it, and taking it away opens the
 findings again. Set it for a machine whose purpose you know, not to quieten one that surprises you.
 

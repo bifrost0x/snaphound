@@ -402,7 +402,7 @@ function Notifications() {
         {(list) =>
           list.length === 0 ? (
             <Empty title="No notification channels" action={add}>
-              Without a channel you only learn about a suspicious snapshot by opening this interface.
+              Without a channel you only learn about a suspicious backup by opening this interface.
             </Empty>
           ) : (
             <div className="source-list">
@@ -958,7 +958,7 @@ function System() {
             </dl>
           </Panel>
           <Panel title="Programs">
-            <p className="muted">Repository types need their own program on the server. Snapshot directories need none.</p>
+            <p className="muted">Repository types need their own program on the server. Plain folders need none.</p>
             <ul className="count-list">
               {Object.entries(s.tools)
                 .sort(([a], [b]) => a.localeCompare(b))

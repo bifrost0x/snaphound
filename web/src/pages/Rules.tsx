@@ -39,7 +39,7 @@ const kindText = {
   },
   hashes: {
     title: 'Hash lists',
-    explain: 'SHA-256 lists are checked against the whole index as soon as you save them, including older snapshots.',
+    explain: 'SHA-256 lists are checked against the whole index as soon as you save them, including older backups.',
     add: 'Add hash list',
     empty: 'No hash lists yet.',
   },

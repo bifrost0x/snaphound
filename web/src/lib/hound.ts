@@ -69,3 +69,22 @@ export function carriedFrom(list: Snapshot[], i: number): Snapshot | null | unde
 }
 
 export const isBad = (look: Look | undefined) => look === 'suspicious' || look === 'infected';
+
+const isClean = (sn: Snapshot) => sn.state === 'scanned' && sn.verdict === 'clean' && !sn.gone;
+
+/**
+ * The list in rows and runs. The newest of a row of clean backups stays, the
+ * older ones behind it fold into one line from four on.
+ */
+export function foldClean(list: Snapshot[]): { from: number; to: number; folded: boolean }[] {
+  const out: { from: number; to: number; folded: boolean }[] = [];
+  for (let i = 0; i < list.length; ) {
+    let end = i + 1;
+    if (isClean(list[i]!)) while (end < list.length && isClean(list[end]!)) end++;
+    out.push({ from: i, to: i + 1, folded: false });
+    if (end - i > 4) out.push({ from: i + 1, to: end, folded: true });
+    else for (let k = i + 1; k < end; k++) out.push({ from: k, to: k + 1, folded: false });
+    i = end;
+  }
+  return out;
+}

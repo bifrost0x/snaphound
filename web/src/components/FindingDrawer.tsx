@@ -16,7 +16,7 @@ export function presence(f: Finding, headSeq: number | undefined): string {
   const last = f.last_seq ?? headSeq;
   if (last === undefined) return f.last_seq === null ? 'still present' : '';
   const count = Math.max(1, last - f.first_seq + 1);
-  return `${plural(count, 'snapshot')}${f.last_seq === null ? ', still present' : ''}`;
+  return `${plural(count, 'backup')}${f.last_seq === null ? ', still present' : ''}`;
 }
 
 export function ruleName(f: Finding): string {
@@ -104,7 +104,7 @@ function DetailList({ detail }: { detail: object }) {
 /** Why a finding that was ruled out does not count. */
 export function ruledOutReason(f: Finding): string {
   if (f.status_by.startsWith('known files: ')) return 'Its hash is on the list of known files';
-  if (f.status_by === 'machine holds malware on purpose') return 'The machine holds malware on purpose';
+  if (f.status_by === 'machine holds malware on purpose') return 'The machine is a honeypot or malware lab';
   if (f.status_by.startsWith('recheck: ')) return 'Read again: no rule of today matches the file any more';
   return f.status_by ? `Marked by ${f.status_by}` : 'Marked as a false positive';
 }
@@ -149,7 +149,7 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
     <div className="triage">
       {f.status !== 'false_positive' && !deletion && (
         <Checkbox
-          label="Apply “false positive” to all findings of this rule in this workload"
+          label="Apply “false positive” to all findings of this rule on this machine"
           checked={sameRule && !sameFile}
           disabled={sameFile}
           onChange={setSameRule}
@@ -165,7 +165,7 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
       )}
       {held && (
         <p className="help">
-          <Link to={`/workloads/${f.workload_id}`}>This machine</Link> is marked as holding malware on purpose. Take the mark away there to
+          <Link to={`/workloads/${f.workload_id}`}>This machine</Link> is marked as a honeypot or malware lab. Take the mark away there to
           open its findings again.
         </p>
       )}
@@ -176,8 +176,8 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
           </Button>
         )}
         {f.status === 'open' && (
-          <Button variant="primary" busy={busy === 'acknowledged'} onClick={() => set('acknowledged', 'Finding acknowledged')}>
-            Acknowledge
+          <Button busy={busy === 'acknowledged'} onClick={() => set('acknowledged', 'Finding marked as seen')}>
+            Mark as seen
           </Button>
         )}
         {f.status !== 'false_positive' && (
@@ -200,9 +200,9 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
       </div>
       <p className="help">
         {deletion
-          ? 'If it was intended, the snapshots can turn clean again.'
-          : 'A false positive no longer counts, so its snapshots can turn clean again.'}{' '}
-        Acknowledging keeps the verdict.
+          ? 'If it was intended, the backups can turn clean again.'
+          : 'A false positive no longer counts, so its backups can turn clean again.'}{' '}
+        Marking it as seen only takes it off the open list; the backup stays as it is.
       </p>
     </div>
   );
@@ -270,7 +270,7 @@ export function FindingDrawer({
                 </dd>
               </div>
               <div>
-                <dt>{x.kind === 'anomaly' ? 'Snapshot' : 'First seen in'}</dt>
+                <dt>{x.kind === 'anomaly' ? 'Backup' : 'First seen in'}</dt>
                 <dd>
                   <Link to={`/snapshots/${x.snapshot_id}`}>
                     <DateTime value={x.snapshot_time} />
