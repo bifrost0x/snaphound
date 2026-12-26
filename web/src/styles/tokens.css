@@ -14,15 +14,15 @@
   --accent-tint: rgb(52 213 140 / 0.14);
 
   --clean: #4bdc9b;
-  --suspicious: #ff9b7c;
+  --suspicious: #ff9d8c;
   --infected: #ff8080;
   --unknown: #a5b9ad;
   /* Shapes only need 3:1 contrast and may be brighter than text. */
   --clean-fill: #34e59a;
-  --suspicious-fill: #ff7a52;
+  --suspicious-fill: #ee5f4c;
   --infected-fill: #ff5a5a;
   --clean-tint: rgb(52 213 140 / 0.12);
-  --suspicious-tint: rgb(255 122 82 / 0.15);
+  --suspicious-tint: rgb(238 95 76 / 0.15);
   --infected-tint: rgb(255 90 90 / 0.17);
 
   --fur: #f2b483;
@@ -44,8 +44,10 @@
   --text-sm: 0.875rem;
   --text-md: 0.9375rem;
   --text-lg: 1.0625rem;
-  --text-xl: 1.3125rem;
-  --text-2xl: 2.25rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+  --text-4xl: 2.625rem;
 
   --radius: 20px;
   --radius-sm: 10px;
@@ -72,10 +74,10 @@
   --infected: #a30f3a;
   --unknown: #475a50;
   --clean-fill: #00a35f;
-  --suspicious-fill: #d8432a;
+  --suspicious-fill: #c23a2c;
   --infected-fill: #b01242;
   --clean-tint: rgb(0 112 63 / 0.1);
-  --suspicious-tint: rgb(216 67 42 / 0.12);
+  --suspicious-tint: rgb(194 58 44 / 0.12);
   --infected-tint: rgb(176 18 66 / 0.12);
 
   --fur: #f6bd8e;

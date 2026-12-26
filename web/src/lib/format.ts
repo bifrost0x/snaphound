@@ -81,9 +81,12 @@ export function formatTime(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+const dayShortYear = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+/** Day and time as lists show them, with the year only if it is not the current one. */
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
-  return `${formatDate(iso)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${(d.getFullYear() === new Date().getFullYear() ? dayShort : dayShortYear).format(d)}, ${formatTime(iso)}`;
 }
 
 export function formatFullTime(iso: string): string {

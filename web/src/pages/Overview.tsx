@@ -34,7 +34,7 @@ import { visible } from '../components/text';
 
 export function LastClean({ workload: w }: { workload: Workload }) {
   if (!w.last_clean_id || !w.last_clean_at) {
-    return <span className="muted">{w.latest_id === null ? 'Not known yet' : 'None among the scanned snapshots'}</span>;
+    return <span className="muted">{w.latest_id === null ? 'Not known yet' : 'None among the scanned backups'}</span>;
   }
   return (
     <>
@@ -54,7 +54,7 @@ function ActivityItem({ item: a }: { item: Activity }) {
   let summary = '';
   if (a.state === 'failed') summary = a.error || 'The scan failed';
   else if (a.state === 'scanning') summary = 'Scan in progress';
-  else if (s.first) summary = `First index, ${plural(s.files ?? 0, 'file')}`;
+  else if (s.first) summary = `First backup read, ${plural(s.files ?? 0, 'file')}`;
   else summary = `${plural(changed, 'change')}${s.encrypted ? `, ${formatNumber(s.encrypted)} look encrypted` : ''}`;
   return (
     <li>
@@ -86,18 +86,19 @@ function Tile({ workload: w, steps, active, onClick }: { workload: Workload; ste
   const bad = w.verdict === 'infected' || w.verdict === 'suspicious';
   return (
     <button type="button" className={bad ? 'tile tile-bad' : 'tile'} aria-pressed={active} onClick={onClick}>
-      <Hound pointing={bad} collar={bad ? 'bad' : w.verdict === 'clean' ? 'ok' : 'none'} />
-      <span className="tile-text">
-        <strong>{visible(w.name)}</strong>
-        <span>{w.latest_id !== null ? verdictLabel[w.verdict] : steps.some((r) => r.state === 'scanning') ? 'Being read now' : 'Waiting to be read'}</span>
+      <strong>{visible(w.name)}</strong>
+      <span className="tile-state">
+        {w.latest_id !== null ? verdictLabel[w.verdict] : steps.some((r) => r.state === 'scanning') ? 'Being read now' : 'Waiting to be read'}
+      </span>
+      <span className="tile-clean">
         {w.overdue ? (
           <span className="tone-bad">backup overdue</span>
         ) : w.last_clean_at ? (
-          <span>
+          <>
             last clean <RelativeTime value={w.last_clean_at} />
-          </span>
+          </>
         ) : (
-          <span>no clean backup known</span>
+          'no clean backup known'
         )}
       </span>
       <Dots looks={steps.map((r) => r.look)} />
@@ -125,7 +126,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
         <div className="machines-head">
           <h2 id="machines-title">{urgency(list[0]!) < 2 || chosen !== null ? headline(o) : 'Your machines'}</h2>
           <p className="muted">
-            {formatNumber(o.summary.scanned)} snapshots scanned, last <RelativeTime value={o.summary.last_scan_at} fallback="never" />
+            {formatNumber(o.summary.scanned)} backups scanned, last <RelativeTime value={o.summary.last_scan_at} fallback="never" />
             {o.summary.failed > 0 && `, ${formatNumber(o.summary.failed)} failed`}
           </p>
         </div>

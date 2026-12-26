@@ -80,7 +80,7 @@ function VerdictBanner({
     body = <p className="verbatim">{sn.error || 'The verdict appears here once the scan has finished.'}</p>;
   } else if (sn.verdict === 'infected') {
     Icon = IconInfected;
-    title = 'This snapshot contains known malicious content';
+    title = 'This backup contains known malicious content';
     body = signatures.length > 0 && (
       <ul>
         {signatures.slice(0, 5).map((f) => (
@@ -104,20 +104,20 @@ function VerdictBanner({
     const told = cause.length === 0 && findings !== undefined && !!reported;
     const canary = own && mine.every((f) => f.rule === 'canary-file');
     title = told
-      ? 'The machine was reported as compromised when this snapshot was taken'
+      ? 'The machine was reported as compromised when this backup was taken'
       : canary
-        ? 'A canary file was changed or is gone in this snapshot'
+        ? 'A canary file was changed or is gone in this backup'
         : deletion
       ? own
-        ? 'Many files disappeared from this snapshot'
+        ? 'Many files disappeared from this backup'
         : 'The files that disappeared are still missing'
       : own || findings === undefined
-        ? 'This snapshot looks like files were encrypted'
-        : 'This snapshot still contains files that look encrypted';
+        ? 'This backup looks like files were encrypted'
+        : 'This backup still contains files that look encrypted';
     body = told ? (
       <p>
         Since <DateTime value={reported.since} />, says <span className="name">{visible(reported.by)}</span>
-        {reported.note && <>: {visible(reported.note)}</>}. The scan itself found nothing in this snapshot.
+        {reported.note && <>: {visible(reported.note)}</>}. The scan itself found nothing in this backup.
       </p>
     ) : deletion ? (
       <p>
@@ -125,7 +125,7 @@ function VerdictBanner({
           <>
             They have been missing since{' '}
             <Link to={`/snapshots/${origin.snapshot_id}`}>
-              the snapshot of <DateTime value={origin.snapshot_time} />
+              the backup of <DateTime value={origin.snapshot_time} />
             </Link>
             .{' '}
           </>
@@ -139,10 +139,10 @@ function VerdictBanner({
           They come from{' '}
           {origin ? (
             <Link to={`/snapshots/${origin.snapshot_id}`}>
-              the snapshot of <DateTime value={origin.snapshot_time} />
+              the backup of <DateTime value={origin.snapshot_time} />
             </Link>
           ) : (
-            'an earlier snapshot'
+            'an earlier backup'
           )}
           . Encrypted files do not become clean by being backed up again.
         </p>
@@ -152,7 +152,7 @@ function VerdictBanner({
     Icon = IconCheck;
     title = image ? 'No unusual change or encryption pattern' : 'No sign of malware or encryption';
     body = sn.stats.first ? (
-      <p>This is the first indexed backup of the machine. Changes are compared from the next one on.</p>
+      <p>This is the first backup Snaphound read of this machine. Changes are compared from the next one on.</p>
     ) : (
       reasons.length === 0 && <p>{image ? 'The' : 'No open signature or hash match, and the'} changes fit the history of this machine.</p>
     );
@@ -160,7 +160,7 @@ function VerdictBanner({
     title = 'Damaged: the backup server found data that is missing or does not match';
     body = <p>Its own check of this backup failed, so a restore may not work. Look at the verify task on the backup server.</p>;
   } else {
-    title = 'Incomplete: parts of this snapshot could not be read';
+    title = 'Incomplete: parts of this backup could not be read';
     body = <p>It is not called clean, because the unread parts were not checked.</p>;
   }
 
@@ -199,29 +199,35 @@ function VerdictBanner({
 function StatStrip({ snapshot: sn, image }: { snapshot: Snapshot; image: boolean }) {
   const s = sn.stats;
   const stats: [string, string, string?][] = [
-    ['Score', `${sn.score}`, 'of 100'],
     [image ? 'Blocks' : 'Files', formatNumber(s.files)],
     ['Added', formatNumber(s.added)],
     ['Modified', formatNumber(s.modified)],
     ...(image ? [] : ([['Renamed', formatNumber(s.renamed)]] as [string, string][])),
     ['Removed', formatNumber(s.removed)],
     ['Look encrypted', formatNumber(s.encrypted)],
-    ['Churn', s.first ? '–' : formatShare(s.churn), s.first ? undefined : `usual ${formatShare(s.baseline_churn)}`],
+    ['Files changed', s.first ? '–' : formatShare(s.churn), s.first ? undefined : `usual ${formatShare(s.baseline_churn)}`],
     ['Data changed', formatBytes(s.bytes_changed)],
-    ['Scan time', formatDuration(s.duration_ms)],
   ];
   return (
-    <dl className="stats">
-      {stats.map(([label, value, note]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>
-            <span className="num">{value}</span>
-            {note && <span className="muted">{note}</span>}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="stats">
+        {stats.map(([label, value, note]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              <span className="num">{value}</span>
+              {note && <span className="muted">{note}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <details className="disclosure">
+        <summary>Technical details</summary>
+        <p className="muted">
+          Risk score {sn.score} of 100. The scan took {formatDuration(s.duration_ms)}.
+        </p>
+      </details>
+    </>
   );
 }
 
@@ -243,12 +249,12 @@ function FindingsTab({
     <div className="stack">
       {total > FINDINGS_LIMIT && (
         <Notice tone="warning">
-          This machine has {formatNumber(total)} findings; the {FINDINGS_LIMIT} most severe were checked for this snapshot.{' '}
+          This machine has {formatNumber(total)} findings; the {FINDINGS_LIMIT} most severe were checked for this backup.{' '}
           <Link to={`/findings?workload=${sn.workload_id}&status=any`}>Show all findings of the machine</Link>
         </Notice>
       )}
       {findings.length === 0 ? (
-        <p className="muted">No findings in this snapshot.</p>
+        <p className="muted">No findings in this backup.</p>
       ) : (
         <div className="table-wrap">
           <table className="table stackable">
@@ -280,7 +286,7 @@ function FindingsTab({
                     </span>
                   </td>
                   <td data-label="First seen">
-                    {f.snapshot_id === sn.id ? 'This snapshot' : <DateTime value={f.snapshot_time} />}
+                    {f.snapshot_id === sn.id ? 'This backup' : <DateTime value={f.snapshot_time} />}
                     {f.first_seq !== null && <span className="sub">in {presence(f, headSeq)}</span>}
                   </td>
                   <td data-label="Status">
@@ -342,7 +348,7 @@ function ChangesTab({ snapshot: sn }: { snapshot: Snapshot }) {
           // A modified file is listed twice: its new version and the one it replaced.
           const modified = new Set(page.items.filter((v) => v.change === 'modified').map((v) => v.path));
           return page.items.length === 0 ? (
-            <p className="muted">{kind || q ? 'No changes match this filter.' : 'Nothing changed compared with the previous snapshot.'}</p>
+            <p className="muted">{kind || q ? 'No changes match this filter.' : 'Nothing changed compared with the previous backup.'}</p>
           ) : (
             <>
               <div className="table-wrap">
@@ -352,7 +358,7 @@ function ChangesTab({ snapshot: sn }: { snapshot: Snapshot }) {
                       <th>Change</th>
                       <th>Path</th>
                       <th className="right">Size</th>
-                      <th className="right">Entropy</th>
+                      <th className="right">Randomness, 0 to 8</th>
                       <th>Type</th>
                     </tr>
                   </thead>
@@ -373,7 +379,7 @@ function ChangesTab({ snapshot: sn }: { snapshot: Snapshot }) {
                         <td data-label="Size" className="right num">
                           {formatBytes(v.size)}
                         </td>
-                        <td data-label="Entropy" className="right num">
+                        <td data-label="Randomness" className="right num">
                           {v.flags & FLAG_ANALYSED ? (
                             v.entropy.toFixed(2)
                           ) : (
@@ -388,7 +394,7 @@ function ChangesTab({ snapshot: sn }: { snapshot: Snapshot }) {
                   </tbody>
                 </table>
               </div>
-              <p className="help">Entropy is measured in bits per byte. Values close to 8 mean compressed or encrypted content.</p>
+              <p className="help">Randomness is the entropy of the content in bits per byte. Values close to 8 mean compressed or encrypted content.</p>
               <Pagination offset={offset} limit={CHANGES_PAGE} count={page.items.length} total={page.total} onChange={setOffset} />
             </>
           );
@@ -410,7 +416,7 @@ export function SnapshotPage() {
   const workloadId = detail.data?.snapshot.workload_id;
   const scanned = detail.data?.snapshot.state === 'scanned';
   // Findings are stored with the snapshot that introduced the file, so what
-  // this snapshot contains is derived from the presence range.
+  // this backup contains is derived from the presence range.
   const findings = useApi<Page<Finding>>(workloadId && scanned ? `/findings?workload=${workloadId}&limit=${FINDINGS_LIMIT}` : null);
 
   const workload = useApi<WorkloadDetail>(workloadId ? `/workloads/${workloadId}?tz=${timezone()}` : null);
@@ -418,7 +424,7 @@ export function SnapshotPage() {
   if (!detail.data) {
     return (
       <>
-        <PageHeader title="Snapshot" />
+        <PageHeader title="Backup" />
         <Async state={detail} skeleton={<Skeleton rows={3} tall />}>
           {() => null}
         </Async>
@@ -439,7 +445,7 @@ export function SnapshotPage() {
   const retry = async () => {
     try {
       await api.post(`/snapshots/${sn.id}/retry`);
-      toast('Snapshot queued for scanning');
+      toast('Backup queued for scanning');
       await detail.reload();
     } catch (err) {
       toast(errorText(err), 'error');
@@ -464,11 +470,8 @@ export function SnapshotPage() {
             </Link>
           </>
         }
-        hound
-        tone={sn.state !== 'scanned' || sn.verdict === 'unknown' ? 'none' : sn.verdict === 'clean' ? 'ok' : 'bad'}
-        trail={place >= 0 && <Dots looks={steps.map((r) => r.look)} place={place} />}
         title={<DateTime value={sn.taken_at} />}
-        documentTitle={`Snapshot of ${w.name}`}
+        documentTitle={`Backup of ${w.name}`}
         badge={<SnapshotBadge state={sn.state} verdict={sn.verdict} />}
         description={
           <span className="snapshot-meta">
@@ -484,6 +487,7 @@ export function SnapshotPage() {
               <PathText muted>{sn.name}</PathText>
               <CopyButton text={sn.name} label="Copy ID" />
             </span>
+            {place >= 0 && <Dots looks={steps.map((r) => r.look)} place={place} />}
           </span>
         }
         actions={
@@ -505,7 +509,7 @@ export function SnapshotPage() {
       />
       <div className="stack-lg">
         {sn.gone && (
-          <Notice>This snapshot is no longer in the repository. Its scan results are kept as history, but it cannot be restored.</Notice>
+          <Notice>This backup is no longer in the repository. Its scan results are kept as history, but it cannot be restored.</Notice>
         )}
         <VerdictBanner
           snapshot={sn}
@@ -542,12 +546,12 @@ export function SnapshotPage() {
           </div>
         )}
         <section>
-          <TabNav label="Snapshot details" items={tabs} current={tab} />
+          <TabNav label="Backup details" items={tabs} current={tab} />
           {tab === 'changes' ? (
             scanned ? (
               <ChangesTab snapshot={sn} />
             ) : (
-              <p className="muted">Changes are known once the snapshot has been scanned.</p>
+              <p className="muted">Changes are known once the backup has been scanned.</p>
             )
           ) : tab === 'restore' ? (
             <RestoreCommand snapshotId={sn.id} image={w.kind === 'image'} />
@@ -567,7 +571,7 @@ export function SnapshotPage() {
               )}
             </Async>
           ) : (
-            <p className="muted">Findings appear once the snapshot has been scanned.</p>
+            <p className="muted">Findings appear once the backup has been scanned.</p>
           )}
         </section>
       </div>

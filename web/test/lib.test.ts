@@ -4,7 +4,7 @@ import type { Overview, RuleItem, Snapshot, Workload } from '../src/api/types.ts
 import { copiesOf } from '../src/lib/copies.ts';
 import { guards } from '../src/lib/guards.ts';
 import { headline } from '../src/lib/headline.ts';
-import { carriedFrom, looksOf, trailOf } from '../src/lib/hound.ts';
+import { carriedFrom, foldClean, looksOf, trailOf } from '../src/lib/hound.ts';
 import { tokenCommands } from '../src/lib/pbs.ts';
 
 const machine = (w: Partial<Workload> = {}) => ({ latest_id: 1, overdue: false, drill: null, ...w }) as Workload;
@@ -124,4 +124,20 @@ test('a second copy is compared by what it holds, not by where it is', () => {
   assert.equal(one({}, clean)[0]?.ok, true);
   assert.deepEqual(one({ verdict: 'infected' }, clean)[0], { workload: copy({ verdict: 'infected' }), ok: false, lines: ['As current as this one.', 'Infected there, clean here.'] });
   assert.equal(one({ latest_id: null, newest_at: null }, clean)[0]?.ok, false);
+});
+
+test('older clean backups in a row fold into one line from four on', () => {
+  const list = ['suspicious', 'clean', 'clean', 'clean', 'clean', 'clean', 'infected', 'clean', 'clean'].map(
+    (verdict, id) => ({ id, state: 'scanned', verdict, gone: false }) as Snapshot,
+  );
+  assert.deepEqual(foldClean(list), [
+    { from: 0, to: 1, folded: false },
+    { from: 1, to: 2, folded: false },
+    { from: 2, to: 6, folded: true },
+    { from: 6, to: 7, folded: false },
+    { from: 7, to: 8, folded: false },
+    { from: 8, to: 9, folded: false },
+  ]);
+  list[3]!.state = 'failed';
+  assert.equal(foldClean(list).some((r) => r.folded), false, 'a failed scan breaks the row');
 });

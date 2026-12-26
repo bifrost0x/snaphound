@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Snapshot } from '../api/types';
-import { formatDate, formatShare } from '../lib/format';
+import { formatDate, formatDayShort, formatShare } from '../lib/format';
 import { verdictLabel } from '../lib/labels';
 
 const HEIGHT = 132;
@@ -43,7 +43,7 @@ export function ChurnChart({ snapshots }: { snapshots: Snapshot[] }) {
   if (points.length < 2) {
     return (
       <figure ref={container}>
-        <p className="muted">The chart appears once three snapshots have been scanned.</p>
+        <p className="muted">The chart appears once three backups have been scanned.</p>
       </figure>
     );
   }
@@ -61,9 +61,9 @@ export function ChurnChart({ snapshots }: { snapshots: Snapshot[] }) {
       <svg
         viewBox={`0 0 ${width} ${HEIGHT}`}
         role="img"
-        aria-label={`Share of files changed in the last ${points.length} compared snapshots. ${
+        aria-label={`Share of files changed in the last ${points.length} compared backups. ${
           anomalous.length
-            ? `Unusual change in ${anomalous.map((s) => `${formatDate(s.taken_at)} (${formatShare(s.stats.churn)})`).join(', ')}.`
+            ? `Unusual change in ${anomalous.map((s) => `${formatDayShort(s.taken_at)} (${formatShare(s.stats.churn)})`).join(', ')}.`
             : 'No unusual change.'
         }`}
         onMouseLeave={() => setActive(null)}
@@ -111,7 +111,7 @@ export function ChurnChart({ snapshots }: { snapshots: Snapshot[] }) {
         })}
       </svg>
       <figcaption>
-        <span className="num">{formatDate(shown.taken_at)}</span>
+        <span className="num">{formatDayShort(shown.taken_at)}</span>
         <span>
           <strong className="num">{formatShare(shown.stats.churn)}</strong> changed, usual{' '}
           <span className="num">{formatShare(shown.stats.baseline_churn)}</span>

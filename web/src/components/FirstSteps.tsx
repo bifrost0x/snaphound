@@ -38,14 +38,14 @@ function Body({ step, current, overview: o }: { step: FirstStep; current: boolea
     );
   }
   if (step.key === 'read') {
-    if (step.done && summary.pending + summary.scanning === 0) return <p>{plural(summary.scanned, 'snapshot')} read.</p>;
+    if (step.done && summary.pending + summary.scanning === 0) return <p>{plural(summary.scanned, 'backup')} read.</p>;
     if (!current && !step.done) return <p>The first scan reads everything and takes the longest. Later ones only read what changed.</p>;
     return (
       <>
         <p role="status">
           {summary.snapshots === 0
-            ? 'Looking for snapshots in the connected backup.'
-            : `${formatNumber(summary.scanned)} of ${plural(summary.snapshots, 'snapshot')} read. The first scan reads everything and takes the longest.`}
+            ? 'Looking for backups in the connected storage.'
+            : `${formatNumber(summary.scanned)} of ${plural(summary.snapshots, 'backup')} read. The first scan reads everything and takes the longest.`}
         </p>
         <p>
           Nothing to do here. The <Link to="/workloads">machines</Link> appear as they are found, each with its last clean backup.

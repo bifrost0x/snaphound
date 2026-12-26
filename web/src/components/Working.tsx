@@ -18,7 +18,7 @@ export function Working({ overview }: { overview: Overview }) {
           {first ? 'Reading your backups for the first time' : 'Reading new backups'}
         </h2>
         <p role="status">
-          {formatNumber(work.done)} of {plural(work.total, 'snapshot')} read
+          {formatNumber(work.done)} of {plural(work.total, 'backup')} read
         </p>
       </div>
       <progress max={work.total} value={work.done} aria-labelledby="working-title" />

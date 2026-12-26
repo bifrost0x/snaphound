@@ -350,7 +350,7 @@ export function HuntDetail() {
                   {x.state === 'queued'
                     ? 'Waiting for its turn'
                     : x.total
-                      ? `${formatNumber(x.progress)} of ${formatNumber(x.total)} snapshots read`
+                      ? `${formatNumber(x.progress)} of ${formatNumber(x.total)} backups read`
                       : 'Searching the index'}
                 </span>
               </div>
@@ -372,7 +372,7 @@ export function HuntDetail() {
                         <th>Matched by</th>
                         <th>First seen</th>
                         <th>Last seen</th>
-                        <th className="right">Snapshots</th>
+                        <th className="right">Backups</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -397,7 +397,7 @@ export function HuntDetail() {
                             <DateTime value={r.first_seen} />
                           </td>
                           <td data-label="Last seen">{r.last_seen ? <DateTime value={r.last_seen} /> : 'Newest scan'}</td>
-                          <td data-label="Snapshots" className="right num">
+                          <td data-label="Backups" className="right num">
                             {formatNumber(r.snapshots)}
                           </td>
                         </tr>
@@ -411,7 +411,7 @@ export function HuntDetail() {
               !isActive(x) &&
               !x.error && (
                 <Empty title="No matches">
-                  None of the indicators was found in the scanned snapshots
+                  None of the traces was found in the scanned backups
                   {x.spec.workload_ids?.length ? ' of the selected machines' : ''}.
                 </Empty>
               )

@@ -51,7 +51,7 @@ function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: str
       <div>
         <strong className="name">{visible(f.name)}</strong>
         <span className="muted">
-          {f.snapshots ? plural(f.snapshots, 'snapshot') : name} in <PathText>{f.path}</PathText>
+          {f.snapshots ? plural(f.snapshots, 'backup') : name} in <PathText>{f.path}</PathText>
         </span>
         {f.same_name && <span className="muted">A datastore with this name is connected already. It may be this one.</span>}
       </div>
@@ -127,7 +127,7 @@ function Picker({ kinds }: { kinds: SourceKind[] }) {
 
 const intro: Record<string, string> = {
   pbs: 'Three questions: the address, a token that can only read, and the datastore.',
-  dir: 'The folder that has one subfolder per snapshot.',
+  dir: 'The folder that has one subfolder per backup.',
   restic: 'The location and password you use with restic.',
   borg: 'The location and passphrase you use with Borg.',
   kopia: 'The location and password you use with Kopia.',
@@ -143,7 +143,6 @@ export function SourceNew() {
   return (
     <>
       <PageHeader
-        hound
         breadcrumb={kind ? <Link to="/sources/new">Connect a backup</Link> : <Link to="/sources">Connected backups</Link>}
         title={kind ? titleOf(kind) : 'Connect a backup'}
         documentTitle={kind ? titleOf(kind) : 'Connect a backup'}
@@ -172,7 +171,6 @@ export function SourceEdit() {
   return (
     <>
       <PageHeader
-        hound
         breadcrumb={<Link to="/sources">Connected backups</Link>}
         title={source ? visible(source.name) : 'Edit backup'}
         documentTitle={source ? `Edit ${source.name}` : 'Edit backup'}

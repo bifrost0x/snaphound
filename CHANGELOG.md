@@ -69,9 +69,20 @@ All notable changes to this project are documented here. The format follows
 - `docs/install.md` says what to do when the installation is lost, with and without a copy of the data directory, and
   what does not come back. Tried with restic and a Proxmox Backup Server: the verdicts after a new installation were
   the same as before.
+- Several findings can be chosen in the list and marked as seen or as false positive together.
 
 ### Changed
 
+- The interface says *backup* where it said *snapshot*, and *result* where it said *verdict*. *Acknowledge* is now
+  *Mark as seen*, *Malware on purpose* is *Honeypot or malware lab*. The API keeps its names.
+- The page of a machine shows the trail, what to do and the backups. Simulated attack, schedule, read test, canary
+  files and the honeypot mark moved to the tab *Checks and settings*. Older clean backups in a row fold into one line.
+- The scene on Home and on the page of a machine is about half as high. An alarm is brick red and a clean state
+  deep green, both with light text, instead of orange and mint.
+- Only Home and the page of a machine show the scene. The other pages have a short title; a line below the
+  menu names the machine with an alarm and leads to its last clean backup.
+- Home lists the machines in rows. Dates in lists read *Dec 23, 01:00*. Risk score and scan time of a backup are
+  under *Technical details*.
 - Matches of weak rules, such as the ones for `socat` or `nmap`, have a list of their own under *Findings → Weak
   matches*. They are no longer counted as open findings, also not in the metric `snaphound_open_findings`. They never
   changed a verdict or raised an alert.

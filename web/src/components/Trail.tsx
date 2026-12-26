@@ -197,10 +197,10 @@ export function Dots({ looks, place, label }: { looks: Look[]; place?: number; l
 
 /** The verdicts of the last scans. */
 export function VerdictDots({ verdicts }: { verdicts: Verdict[] }) {
-  if (verdicts.length === 0) return <span className="muted">No scanned snapshots yet</span>;
+  if (verdicts.length === 0) return <span className="muted">No scanned backups yet</span>;
   const counts = new Map<Verdict, number>();
   for (const v of verdicts) counts.set(v, (counts.get(v) ?? 0) + 1);
   const summary = [...counts].map(([v, n]) => `${formatNumber(n)} ${verdictLabel[v].toLowerCase()}`).join(', ');
   const newest = verdictLabel[verdicts[verdicts.length - 1]!].toLowerCase();
-  return <Dots looks={looksOf(verdicts)} label={`Last ${verdicts.length} scanned snapshots: ${summary}. Newest: ${newest}.`} />;
+  return <Dots looks={looksOf(verdicts)} label={`Last ${verdicts.length} scanned backups: ${summary}. Newest: ${newest}.`} />;
 }

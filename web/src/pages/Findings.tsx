@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { query } from '../api/client';
-import type { Finding, Overview, Page, Workload } from '../api/types';
+import { api, errorText, query } from '../api/client';
+import type { Finding, FindingStatus, Overview, Page, Workload } from '../api/types';
+import { useFeedback } from '../components/Dialog';
 import { FindingDrawer, RuleName, presence, ruledOutReason, secondCheck } from '../components/FindingDrawer';
 import {
   Async,
@@ -18,6 +19,7 @@ import {
 } from '../components/ui';
 import { formatNumber, plural } from '../lib/format';
 import { kindLabel, sensitiveLabel, severities, severityLabel } from '../lib/labels';
+import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
 
@@ -44,6 +46,12 @@ export function Findings() {
   const selected = Number(params.get('finding')) || null;
   const [input, setInput] = useState(q);
   useEffect(() => setInput(q), [q]);
+  const isAdmin = useIsAdmin();
+  const { confirm, toast } = useFeedback();
+  const [picked, setPicked] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  // A choice belongs to the list it was made in.
+  useEffect(() => setPicked([]), [params.get('view'), status, kind, severity, workload, q, offset]);
 
   const workloads = useApi<Workload[]>('/workloads');
   const overview = useApi<Overview>('/overview', { poll: 20_000 });
@@ -79,10 +87,40 @@ export function Findings() {
   const counts = overview.data?.summary.open_findings;
   // Before the first scan there is nothing to be calm about.
   const open = counts && overview.data!.summary.scanned > 0 ? severities.reduce((n, s) => n + (counts[s] ?? 0), 0) : undefined;
-  const serious = (counts?.critical ?? 0) + (counts?.high ?? 0);
+
+  /** Sets the chosen findings one by one and says how many it reached. */
+  const setAll = async (to: FindingStatus) => {
+    if (
+      to === 'false_positive' &&
+      !(await confirm({
+        title: `Mark ${plural(picked.length, 'finding')} as false positive?`,
+        body: <p>They no longer count, so their backups can turn clean again. Each one can be opened again under Ruled out.</p>,
+        action: 'Mark false positive',
+      }))
+    )
+      return;
+    setBusy(true);
+    let done = 0;
+    let failure = '';
+    for (const id of picked) {
+      try {
+        await api.post(`/findings/${id}/status`, { status: to, same_rule: false, same_file: false });
+        done++;
+      } catch (err) {
+        failure = errorText(err);
+      }
+    }
+    await findings.reload();
+    setPicked([]);
+    setBusy(false);
+    const what = to === 'false_positive' ? 'marked as false positive' : 'marked as seen';
+    if (failure) toast(`${done} of ${plural(picked.length, 'finding')} ${what}. The rest failed: ${failure}`, 'error');
+    else toast(`${plural(done, 'finding')} ${what}`);
+  };
 
   const headSeq = (id: number) => workloads.data?.find((w) => w.id === id)?.head_seq;
   const filtered = Boolean(kind || severity || workload || q || (!ruled && status !== 'open'));
+  const choosable = isAdmin && status === 'open';
   const scope = workload ? `&workload=${encodeURIComponent(workload)}` : '';
 
   return (
@@ -96,8 +134,6 @@ export function Findings() {
               : `${plural(open, 'finding')} need${open === 1 ? 's' : ''} a look`
         }
         documentTitle="Findings"
-        hound
-        tone={open === undefined ? 'none' : serious > 0 ? 'bad' : open > 0 ? 'none' : 'ok'}
         description="What Snaphound noticed in your backups. You decide whether it is a problem."
       />
       <TabNav
@@ -112,21 +148,21 @@ export function Findings() {
       />
       {sensitive && (
         <p className="page-intro">
-          Files whose content looks like passwords, keys or personal data. They change no verdict; they show what somebody would get who
+          Files whose content looks like passwords, keys or personal data. They do not change whether a backup counts as clean; they show what somebody would get who
           stole a backup. Only the number of matches is stored, never the text itself.
         </p>
       )}
       {weak && (
         <p className="page-intro">
           Matches of rules that only call a file unusual, or that recognise a tool administrators use as well, such as socat or nmap.
-          They change no verdict, raise no alert and are not counted as open findings. Worth a look when something else is wrong with the
+          They do not change whether a backup counts as clean, raise no alert and are not counted as open findings. Worth a look when something else is wrong with the
           machine.
         </p>
       )}
       {ruled && (
         <p className="page-intro">
           Findings that do not count: marked as a false positive by somebody, on the list of known files, on a machine that holds malware
-          on purpose, or read again without a rule of today matching. They change no verdict and can be opened again.
+          on purpose, or read again without a rule of today matching. They no longer count against a backup and can be opened again.
         </p>
       )}
       <div className="stack">
@@ -146,7 +182,7 @@ export function Findings() {
               onChange={(e) => update({ status: e.target.value === 'open' ? null : e.target.value })}
             >
               <option value="open">Open</option>
-              <option value="acknowledged">Acknowledged</option>
+              <option value="acknowledged">Seen</option>
               <option value="any">Any status</option>
             </SelectField>
           )}
@@ -204,25 +240,64 @@ export function Findings() {
               ) : ruled ? (
                 <Empty title="Nothing was ruled out">Findings that turn out to be harmless are listed here, with the reason.</Empty>
               ) : (
-                <Empty title="No open findings">Nothing in the scanned snapshots needs a decision from you.</Empty>
+                <Empty title="No open findings">Nothing in the scanned backups needs a decision from you.</Empty>
               )
             ) : (
               <>
-                <p className="result-count">{sensitive ? plural(page.total, 'file') : plural(page.total, 'finding')}</p>
+                {picked.length > 0 ? (
+                  <div className="bulk" role="group" aria-label="Chosen findings">
+                    <strong>{picked.length} chosen</strong>
+                    <Button small busy={busy} onClick={() => setAll('acknowledged')}>
+                      Mark as seen
+                    </Button>
+                    <Button small disabled={busy} onClick={() => setAll('false_positive')}>
+                      Mark false positive
+                    </Button>
+                    <Button small variant="ghost" disabled={busy} onClick={() => setPicked([])}>
+                      Clear
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="result-count">{sensitive ? plural(page.total, 'file') : plural(page.total, 'finding')}</p>
+                )}
                 <div className="table-wrap">
                   <table className="table stackable findings-table">
                     <thead>
                       <tr>
+                        {choosable && (
+                          <th className="pick">
+                            <label>
+                              <input
+                                type="checkbox"
+                                aria-label="Choose all on this page"
+                                checked={page.items.length > 0 && page.items.every((f) => picked.includes(f.id))}
+                                onChange={(e) => setPicked(e.target.checked ? page.items.map((f) => f.id) : [])}
+                              />
+                            </label>
+                          </th>
+                        )}
                         {sensitive ? <th>Data</th> : <th>Severity</th>}
                         <th>{sensitive ? 'File' : 'Finding'}</th>
                         <th>Machine</th>
-                        <th>{sensitive ? 'First seen' : 'Snapshot'}</th>
+                        <th>{sensitive ? 'First seen' : 'Backup'}</th>
                         {ruled ? <th>Ruled out because</th> : status !== 'open' && <th>Status</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {page.items.map((f) => (
                         <tr key={f.id}>
+                          {choosable && (
+                            <td className="pick">
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Choose ${f.path || f.rule}`}
+                                  checked={picked.includes(f.id)}
+                                  onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f.id] : p.filter((id) => id !== f.id)))}
+                                />
+                              </label>
+                            </td>
+                          )}
                           {sensitive ? (
                             <td data-label="Data">
                               {sensitiveLabel[f.rule] ?? f.rule}
@@ -254,7 +329,7 @@ export function Findings() {
                               {visible(f.workload_name)}
                             </Link>
                           </td>
-                          <td data-label={sensitive ? 'First seen' : 'Snapshot'}>
+                          <td data-label={sensitive ? 'First seen' : 'Backup'}>
                             <Link to={`/snapshots/${f.snapshot_id}`}>
                               <DateTime value={f.snapshot_time} />
                             </Link>
