@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Overview, RuleItem, Snapshot, Workload } from '../src/api/types.ts';
+import { copiesOf } from '../src/lib/copies.ts';
 import { guards } from '../src/lib/guards.ts';
 import { headline } from '../src/lib/headline.ts';
 import { carriedFrom, looksOf, trailOf } from '../src/lib/hound.ts';
@@ -105,4 +106,22 @@ test('commands for a backup server are offered only for names that cannot break 
   assert.equal(made.replace(/'[^']*'/g, '').includes('!'), false);
   const granted = tokenCommands('main', 'backup@pam!nightly');
   assert.ok(granted.includes("token='backup@pam!nightly'") && !granted.includes('generate-token') && !granted.includes('user create'));
+});
+
+test('a second copy is compared by what it holds, not by where it is', () => {
+  const here = machine({ id: 1, source_id: 1, name: 'web01', verdict: 'suspicious', newest_at: '2026-12-26T00:00:00Z', every_sec: 86_400, last_clean_at: '2026-12-20T00:00:00Z' });
+  const copy = (w: Partial<Workload>) =>
+    machine({ id: 2, source_id: 2, name: 'WEB01', verdict: 'clean', newest_at: '2026-12-26T00:00:00Z', every_sec: 86_400, last_clean_at: null, ...w });
+  const one = (w: Partial<Workload>, me = here) => copiesOf(me, [me, copy(w), machine({ id: 3, source_id: 2, name: 'db01' })]);
+
+  assert.equal(one({ source_id: 1 }).length, 0, 'another machine of the same source is no copy');
+  assert.equal(one({}).length, 1);
+  assert.deepEqual(one({ newest_at: '2026-12-25T02:00:00Z' })[0]?.lines[0], 'As current as this one.');
+  const behind = one({ newest_at: '2026-12-22T00:00:00Z', last_clean_at: '2026-12-22T00:00:00Z' })[0];
+  assert.equal(behind?.ok, false);
+  assert.match(behind?.lines.join(' ') ?? '', /^4 days behind: .*Clean there, suspicious here\. Its last clean backup is newer than the one here/);
+  const clean = machine({ ...here, verdict: 'clean' });
+  assert.equal(one({}, clean)[0]?.ok, true);
+  assert.deepEqual(one({ verdict: 'infected' }, clean)[0], { workload: copy({ verdict: 'infected' }), ok: false, lines: ['As current as this one.', 'Infected there, clean here.'] });
+  assert.equal(one({ latest_id: null, newest_at: null }, clean)[0]?.ok, false);
 });

@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
+import { CopiesPanel, DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
 import type { Tone } from '../components/Scene';
@@ -31,6 +31,7 @@ import { useApi } from '../lib/useApi';
 import { LastClean } from './Overview';
 import { visible } from '../components/text';
 import { carriedFrom, timezone } from '../lib/hound';
+import { copiesOf } from '../lib/copies';
 
 /** The state of all machines together, as the home page shows it. */
 function toneOf(list: Workload[] | null | undefined): Tone {
@@ -235,6 +236,7 @@ export function WorkloadPage() {
   const workload = useApi<WorkloadDetail>(`/workloads/${id}?tz=${timezone()}`, { poll: 12_000 });
   const base = `/workloads/${id}/snapshots?limit=${PAGE}`;
   const snapshots = useApi<Snapshot[]>(offset ? `${base}&offset=${offset}` : base, { poll: 12_000 });
+  const all = useApi<Workload[]>('/workloads', { poll: 60_000 });
 
   const retry = async (sn: Snapshot) => {
     try {
@@ -286,6 +288,7 @@ export function WorkloadPage() {
                 <DrillPanel workload={wl} onChanged={workload.reload} />
                 <SchedulePanel workload={wl} onChanged={workload.reload} />
                 <ReadTestPanel workload={wl} onChanged={workload.reload} />
+                <CopiesPanel copies={copiesOf(wl, all.data ?? [])} />
               </div>
               {!wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
             </div>

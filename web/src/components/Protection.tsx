@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorText } from '../api/client';
 import type { Drill, Record90, WorkloadDetail } from '../api/types';
+import type { CopyNote } from '../lib/copies';
 import { formatBytes, formatNumber, formatRhythm, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { Dialog, useFeedback } from './Dialog';
@@ -244,6 +245,25 @@ export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDe
 }
 
 /** Leads through the hours after a finding. */
+/** The other places the same machine is backed up to, and whether they are as good. */
+export function CopiesPanel({ copies }: { copies: CopyNote[] }) {
+  if (copies.length === 0) return null;
+  return (
+    <Panel title={copies.length === 1 ? 'Second copy' : 'Other copies'}>
+      <div className="stack">
+      <ul className="checks">
+        {copies.map(({ workload: c, ok, lines }) => (
+          <Check key={c.id} state={ok ? 'ok' : 'warn'} title={c.source_name}>
+            {lines.join(' ')} <Link to={`/workloads/${c.id}`}>Open it</Link>
+          </Check>
+        ))}
+      </ul>
+      <p className="help">Machines with the same name in another connected backup count as copies.</p>
+      </div>
+    </Panel>
+  );
+}
+
 /** The local time of now, in the form an input for date and time takes. */
 function localNow(): string {
   const d = new Date();

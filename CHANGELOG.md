@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows
   `POST /api/v1/reported`. No backup taken after that counts as clean, and the answer names the last clean one.
 - Syslog as a channel for messages, over UDP, TCP or TLS, for a SIEM or a log server. Each event is one message of
   RFC 5424 with the event as JSON.
+- The page of a machine compares it with its copies in other connected backups: how current each is, its verdict and
+  whether it still holds a newer clean backup.
 - A list of known files. A harmless file that a YARA rule or ClamAV keeps matching is put on it once, by its SHA-256,
   from the finding or under *Own rules*. Its findings stay listed as false positives in every machine and in later
   backups. The path never excuses a file, and a hash on one of your hash lists is not excused.

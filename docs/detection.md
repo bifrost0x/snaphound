@@ -108,6 +108,15 @@ machine that is backed up to two places is reported in both. Backups are scanned
 their alerts. The report sends no alert of its own. An administrator withdraws it on the page of the machine, and the
 verdicts are what the scans said again. The token needs the administrator role.
 
+## The second copy
+
+A machine that is backed up to two places, such as a local repository and one off site, appears once per connected
+backup. If both carry the same name, the page of each shows the other under *Second copy*: whether it is as current,
+whether its newest backup has the same verdict, and, while the backups here are bad, whether the copy still holds a
+newer clean one. Upper and lower case of the name do not matter. A copy counts as behind when its newest backup is
+older by more than the usual time between backups, at least a day. Missing backups of a copy are reported like those
+of any machine.
+
 ## Missing backups
 
 After four backups at different times Snaphound knows the usual interval. The next backup is overdue after twice that
