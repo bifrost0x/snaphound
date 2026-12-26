@@ -38,7 +38,7 @@ import {
 } from '../components/ui';
 import { formatUptime } from '../lib/format';
 import { severities, severityLabel } from '../lib/labels';
-import { useIsAdmin, useSession } from '../lib/session';
+import { useIsAdmin, useSession, useSessionStatus } from '../lib/session';
 import { setTheme, useTheme, type ThemeChoice } from '../lib/theme';
 import { useApi } from '../lib/useApi';
 import { MIN_PASSWORD } from './Auth';
@@ -454,8 +454,9 @@ function UserDialog({ user, onClose, onSaved }: { user?: User; onClose: () => vo
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>(user?.role ?? 'viewer');
   const [disabled, setDisabled] = useState(user?.disabled ?? false);
+  const [dropFactor, setDropFactor] = useState(false);
   const form = useSubmit(async () => {
-    if (user) await api.put(`/users/${user.id}`, { role, disabled, password });
+    if (user) await api.put(`/users/${user.id}`, { role, disabled, password, drop_second_factor: dropFactor });
     else await api.post('/users', { username: username.trim(), password, role });
     onSaved();
   });
@@ -496,6 +497,14 @@ function UserDialog({ user, onClose, onSaved }: { user?: User; onClose: () => vo
       />
       <RoleSelect value={role} onChange={setRole} />
       {user && <Checkbox label="Disabled" help="The account is kept but cannot sign in." checked={disabled} onChange={setDisabled} />}
+      {user?.second_factor && (
+        <Checkbox
+          label="Remove the second factor"
+          help="For a lost phone. The user signs in with the password alone until they set it up again."
+          checked={dropFactor}
+          onChange={setDropFactor}
+        />
+      )}
     </FormDialog>
   );
 }
@@ -560,7 +569,10 @@ function Users() {
                       {u.id === me.id && <span className="sub">you</span>}
                     </td>
                     <td data-label="Role">{u.role === 'admin' ? 'Administrator' : 'Viewer'}</td>
-                    <td data-label="State">{u.disabled ? 'Disabled' : 'Active'}</td>
+                    <td data-label="State">
+                      {u.disabled ? 'Disabled' : 'Active'}
+                      {u.second_factor && ', second factor'}
+                    </td>
                     <td data-label="Created">
                       <DateTime value={u.created_at} />
                     </td>
@@ -739,6 +751,96 @@ function Tokens() {
   );
 }
 
+/** The code of an authenticator app as a second step of the sign-in. */
+function SecondFactor() {
+  const { user } = useSession();
+  const { refresh } = useSessionStatus();
+  const { toast } = useFeedback();
+  const [password, setPassword] = useState('');
+  const [made, setMade] = useState<{ secret: string; link: string } | null>(null);
+  const [code, setCode] = useState('');
+
+  const change = useSubmit(async () => {
+    if (user.second_factor) {
+      await api.del('/account/second-factor', { password });
+      await refresh();
+      toast('Second factor turned off');
+    } else {
+      setMade(await api.post<{ secret: string; link: string }>('/account/second-factor', { password }));
+    }
+    setPassword('');
+  });
+  const confirm = useSubmit(async () => {
+    await api.put('/account/second-factor', { code });
+    setMade(null);
+    setCode('');
+    await refresh();
+    toast('Second factor turned on. Other sessions were signed out.');
+  });
+
+  if (made && !user.second_factor) {
+    return (
+      <Panel title="Second factor">
+        <form className="stack" onSubmit={confirm.submit}>
+          <p>
+            Add an account to your authenticator app with this key, choosing a code that changes with the time. On the phone that
+            holds the app, <a href={made.link}>this link</a> adds it for you.
+          </p>
+          <CodeBox text={made.secret} copyLabel="Copy key" />
+          <p className="help">The key is shown only now. It is not on until the first code was right.</p>
+          <TextField
+            label="Code from the app"
+            mono
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            required
+            maxLength={12}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          {confirm.error && <Notice tone="error">{confirm.error}</Notice>}
+          <div className="button-row">
+            <Button type="submit" variant="primary" busy={confirm.busy}>
+              Turn on
+            </Button>
+            <Button onClick={() => setMade(null)}>Cancel</Button>
+          </div>
+        </form>
+      </Panel>
+    );
+  }
+  return (
+    <Panel title="Second factor">
+      <form className="stack" onSubmit={change.submit}>
+        <p>
+          {user.second_factor
+            ? 'On. Signing in asks for your password and a code from your authenticator app.'
+            : 'Off. With it on, signing in also asks for a code from an authenticator app, so that a password somebody learned is not enough.'}
+        </p>
+        <p className="help">
+          API tokens are not affected. Without the phone, an administrator removes the second factor under Users, or{' '}
+          <code>snaphound reset-second-factor {user.username}</code> on the server does.
+        </p>
+        <input type="text" name="username" autoComplete="username" value={user.username} readOnly hidden />
+        <TextField
+          label="Your password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {change.error && <Notice tone="error">{change.error}</Notice>}
+        <div className="button-row">
+          <Button type="submit" variant={user.second_factor ? 'danger' : 'primary'} busy={change.busy}>
+            {user.second_factor ? 'Turn off' : 'Set up'}
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
 const themes: { value: ThemeChoice; label: string }[] = [
   { value: 'system', label: 'Same as system' },
   { value: 'dark', label: 'Dark' },
@@ -802,6 +904,7 @@ function Account() {
           </div>
         </form>
       </Panel>
+      <SecondFactor />
       <Panel title="Appearance">
         <fieldset className="fieldset">
           <legend className="visually-hidden">Theme</legend>

@@ -12,6 +12,25 @@ All notable changes to this project are documented here. The format follows
   incomplete instead of clean and raises an alert; the source says how many backups were checked.
 - Storage of a source: how full the datastore or the local disk is, when it runs full at the pace of the last two
   weeks, and an alert when that is near.
+- Canary files: files of a machine that nobody has a reason to change. A backup in which one of them changed or is
+  gone is suspicious, even when too few files changed for the change analysis.
+- A list of the machines that should have a backup, on the page *Machines*. One that no connected backup holds is
+  shown there and raises an alert. The list is typed in; Snaphound does not read it from a hypervisor.
+- Database dumps, SQLite databases and archives are checked for being whole while a backup is scanned: a dump of
+  MySQL, MariaDB or PostgreSQL without its last line, an SQLite file shorter than its header says, and gzip, bzip2,
+  zstd and zip files that end early or fail their checksum. Such a file is a finding; a dump or database also raises
+  an alert. The verdict of the backup stays as it is.
+- The size of the newest backup of each machine is compared with the ones before it. A backup of less than half or
+  more than twice the usual size is shown and raises an alert.
+- Proxmox Backup Server: an alert when a backup has another owner or key than the one before it or is not encrypted
+  any more, when backups wait for the verification for more than two weeks, and when a backup, prune, sync, verify or
+  garbage collection task failed. The last one needs the role `Audit` on `/system/tasks` for the token; the commands
+  of the page set it.
+- A new source for Proxmox VE without a backup server: the `dump` directory of a storage. Container archives
+  (`.tar`, `.tar.gz`, `.tar.zst`) are read file by file. Archives of virtual machines are listed, so that a missing
+  backup or one of an unusual size is noticed; their disks are not read.
+- A second factor for the sign-in: a code from an authenticator app (TOTP), turned on by each user under
+  *Settings → Account*. `snaphound reset-second-factor <user>` removes it for a lost phone.
 - A hash list can be loaded from an `https://` address instead of typed in, with a request header for addresses that
   want a key. It is fetched once a day and all backups are checked against it.
 - A machine can be reported as compromised from a given time on, on its page or by a program through

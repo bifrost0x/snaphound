@@ -40,6 +40,7 @@ export function trailOf(w: Workload, nights: Night[]): Step[] {
       gone: false,
       deletion: false,
       told: false,
+      canary: false,
     });
     list.sort((a, b) => Date.parse(a.taken_at) - Date.parse(b.taken_at));
   }

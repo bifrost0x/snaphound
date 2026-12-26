@@ -199,6 +199,27 @@ func (s *Stats) deletion() *store.NewFinding {
 	}
 }
 
+// canaries returns the finding for canary files that changed or are gone.
+// One such file is enough: nobody has a reason to touch it.
+func (s *Stats) canaries(changed, gone []string) *store.NewFinding {
+	if len(changed)+len(gone) == 0 {
+		return nil
+	}
+	s.Alarm = true
+	var reasons []string
+	for _, p := range changed {
+		reasons = append(reasons, "the canary file "+p+" was changed")
+	}
+	for _, p := range gone {
+		reasons = append(reasons, "the canary file "+p+" is gone")
+	}
+	s.Reasons = append(s.Reasons, reasons...)
+	return &store.NewFinding{
+		Kind: store.KindAnomaly, Severity: "critical", Engine: "anomaly", Rule: store.RuleCanary,
+		Detail: map[string]any{"reasons": reasons, "changed": changed, "gone": gone},
+	}
+}
+
 // evaluate scores the snapshot and returns the anomaly finding, if any.
 func (s *Stats) evaluate(samples []string) (score float64, finding *store.NewFinding) {
 	s.Reasons = []string{}

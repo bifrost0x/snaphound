@@ -30,21 +30,65 @@ export function Login() {
   const { signedIn } = useSessionStatus();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  // The account has a second factor: the password was right, the code is next.
+  const [asked, setAsked] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const startOver = () => {
+    setAsked(false);
+    setPassword('');
+    setCode('');
+    setError('');
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      signedIn(await api.post<Session>('/login', { username: username.trim(), password }));
+      signedIn(await api.post<Session>('/login', { username: username.trim(), password, code: asked ? code : '' }));
     } catch (err) {
-      setError(errorText(err));
-      setPassword('');
+      const wantsCode = err instanceof ApiError && (err.data as { second_factor?: unknown } | undefined)?.second_factor === true;
+      if (wantsCode) {
+        if (asked) setError(errorText(err));
+        setAsked(true);
+        setCode('');
+      } else {
+        startOver();
+        setError(errorText(err));
+      }
       setBusy(false);
     }
   };
+
+  if (asked) {
+    return (
+      <AuthPage title="Enter the code" intro={`Your authenticator app shows a code of six digits for ${username.trim()}.`}>
+        <form className="stack" onSubmit={submit}>
+          {error && <Notice tone="error">{error}</Notice>}
+          <TextField
+            label="Code"
+            mono
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            required
+            maxLength={12}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <div className="button-row">
+            <Button type="submit" variant="primary" busy={busy}>
+              Sign in
+            </Button>
+            <Button onClick={startOver}>Start over</Button>
+          </div>
+        </form>
+      </AuthPage>
+    );
+  }
 
   return (
     <AuthPage title="Sign in" intro="Notices when your backups go bad.">

@@ -102,9 +102,12 @@ function VerdictBanner({
     const cause = own ? mine : origin ? [origin] : [];
     const deletion = cause.length > 0 && cause.every((f) => f.rule === 'mass-deletion');
     const told = cause.length === 0 && findings !== undefined && !!reported;
+    const canary = own && mine.every((f) => f.rule === 'canary-file');
     title = told
       ? 'The machine was reported as compromised when this snapshot was taken'
-      : deletion
+      : canary
+        ? 'A canary file was changed or is gone in this snapshot'
+        : deletion
       ? own
         ? 'Many files disappeared from this snapshot'
         : 'The files that disappeared are still missing'
@@ -512,6 +515,14 @@ export function SnapshotPage() {
           reported={workload.data?.reported && sn.taken_at >= workload.data.reported.since ? workload.data.reported : null}
           onRetry={isAdmin ? retry : undefined}
         />
+        {(sn.owner || sn.crypt) && (
+          <p className="muted">
+            On the backup server:{sn.owner && <> owned by <span className="name">{visible(sn.owner)}</span></>}
+            {sn.owner && sn.crypt && ','}
+            {sn.crypt === 'none' ? ' not encrypted' : sn.crypt && <> encrypted with the key <span className="mono">{visible(sn.crypt.slice(0, 23))}…</span></>}
+            . An alert follows when a backup differs in this from the one before it.
+          </p>
+        )}
         {scanned && (
           <div className="stack">
             <StatStrip snapshot={sn} image={w.kind === 'image'} />

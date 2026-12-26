@@ -12,6 +12,8 @@ export interface User {
   role: Role;
   disabled: boolean;
   created_at: string;
+  /** The sign-in asks for a code from an authenticator app. */
+  second_factor: boolean;
 }
 
 export interface Session {
@@ -27,6 +29,20 @@ export interface SetupState {
   in_container?: boolean;
   /** The short ID of the container, where the host name still is that. */
   container?: string;
+}
+
+/** A machine somebody said should have a backup. */
+export interface Expected {
+  name: string;
+  /** False while no connected backup holds a machine of this name. */
+  covered: boolean;
+}
+
+/** A file of a machine that must stay as it is. */
+export interface Canary {
+  path: string;
+  /** False while the newest scanned backup does not hold the file. */
+  present: boolean;
 }
 
 /** A machine that a person or another program called compromised. */
@@ -61,6 +77,8 @@ export interface Workload {
   deletion: boolean;
   /** The verdict rests on a report from outside alone. */
   told: boolean;
+  /** The verdict is about canary files alone. */
+  canary: boolean;
   open_findings: number;
   recent: Verdict[];
   /** Whether missing backups are reported. */
@@ -74,6 +92,8 @@ export interface Workload {
   judged: boolean;
   drill: Drill | null;
   read_test: ReadTest | null;
+  /** How the size of the newest backup compares, once enough backups tell what is usual. */
+  size: { snapshot_id: number; newest: number; usual: number; unusual: '' | 'larger' | 'smaller' } | null;
   /** Set while somebody outside calls the machine compromised. */
   reported: Reported | null;
 }
@@ -105,6 +125,8 @@ export interface Night {
   deletion: boolean;
   /** The verdict rests on a report from outside alone. */
   told: boolean;
+  /** The verdict is about canary files alone. */
+  canary: boolean;
 }
 
 export interface DrillCase {
@@ -200,6 +222,10 @@ export interface Snapshot {
   scanned_at: string | null;
   /** The backup server's own check: passed, failed, never run, or no such check. */
   verify: 'ok' | 'failed' | 'none' | '';
+  /** Who the backup belongs to on the backup server, '' where that is not told. */
+  owner: string;
+  /** The fingerprint of the key the backup was encrypted with, 'none' or ''. */
+  crypt: string;
 }
 
 export interface SnapshotDetail {
@@ -397,6 +423,10 @@ export interface Source {
   usage: { used: number; total: number; full_in_days: number | null; low: boolean } | null;
   /** Backups by the result of the backup server's own check; null where there is none. */
   checks: { ok?: number; failed?: number; none?: number } | null;
+  /** Backups that wait for that check for more than two weeks. */
+  stale: number;
+  /** Tasks of the backup server that failed in the last days. */
+  tasks: { kind: string; target: string; status: string; at: string }[];
 }
 
 export interface SourceInput {

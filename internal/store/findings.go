@@ -367,3 +367,33 @@ type VersionFinding struct {
 	Rule          string
 	Detail        any
 }
+
+// BrokenDump is a database dump or database file that is not whole.
+type BrokenDump struct {
+	FindingID  int64
+	SnapshotID int64
+	Workload   string
+	Path       string
+}
+
+// BrokenDumps returns the open findings since about databases and dumps that
+// are not whole, oldest first.
+func (s *Store) BrokenDumps(ctx context.Context, since time.Time) ([]BrokenDump, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT f.id, f.snapshot_id, w.name, f.path FROM findings f JOIN workloads w ON w.id = f.workload_id
+		 WHERE f.status = 'open' AND f.engine = ? AND f.severity = 'high' AND f.created_at >= ?
+		 ORDER BY f.id LIMIT 500`, EngineIntegrity, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BrokenDump
+	for rows.Next() {
+		var d BrokenDump
+		if err := rows.Scan(&d.FindingID, &d.SnapshotID, &d.Workload, &d.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

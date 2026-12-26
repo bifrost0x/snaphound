@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strconv"
 	"time"
 )
 
@@ -193,6 +195,145 @@ func (s *Store) CheckCounts(ctx context.Context) (map[int64]map[string]int, erro
 			out[id] = map[string]int{}
 		}
 		out[id][state] = n
+	}
+	return out, rows.Err()
+}
+
+// HandsChange is a backup that belongs to somebody else than the one before
+// it, or that was encrypted with another key or with none.
+type HandsChange struct {
+	SourceID     int64
+	SourceName   string
+	WorkloadID   int64
+	WorkloadName string
+	SnapshotID   int64
+	NativeID     string
+	TakenAt      time.Time
+	Owner, Was   string
+	Crypt, Had   string
+}
+
+// Key names the occasion, so that it is announced once.
+func (c HandsChange) Key() string {
+	return "hands:" + strconv.FormatInt(c.SourceID, 10) + ":" + c.NativeID
+}
+
+// What tells whether a backup differs from the one before it, by the owner
+// or by the key.
+func (c HandsChange) What() string {
+	switch {
+	case c.Had != "" && c.Had != "none" && c.Crypt == "none":
+		return "it is not encrypted, the one before it was"
+	case c.Had != "" && c.Had != "none" && c.Crypt != "" && c.Crypt != c.Had:
+		return "it was encrypted with another key than the one before it"
+	case c.Was != "" && c.Owner != "" && c.Was != c.Owner:
+		return "it belongs to " + c.Owner + ", the one before it to " + c.Was
+	}
+	return ""
+}
+
+// ChangedHands lists the backups since a time that differ from the one before
+// them in owner or key. A backup that is listed under two machines counts
+// once.
+func (s *Store) ChangedHands(ctx context.Context, since time.Time) (out []HandsChange, err error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT so.id, so.name, w.id, w.name, x.id, x.native_id, x.taken_at, x.owner, x.was, x.crypt, x.had FROM (
+		   SELECT id, workload_id, native_id, taken_at, owner, crypt,
+		          lag(owner) OVER same AS was, lag(crypt) OVER same AS had
+		   FROM snapshots WHERE gone = 0 AND (owner <> '' OR crypt <> '')
+		   WINDOW same AS (PARTITION BY workload_id ORDER BY taken_at, id)) x
+		 JOIN workloads w ON w.id = x.workload_id JOIN sources so ON so.id = w.source_id
+		 WHERE x.taken_at >= ? AND (x.was <> x.owner AND x.was <> '' AND x.owner <> ''
+		    OR x.had NOT IN ('', 'none') AND x.crypt <> '' AND x.crypt <> x.had)
+		 GROUP BY so.id, x.native_id ORDER BY so.id, x.taken_at`, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var c HandsChange
+		var at int64
+		if err := rows.Scan(&c.SourceID, &c.SourceName, &c.WorkloadID, &c.WorkloadName, &c.SnapshotID, &c.NativeID, &at,
+			&c.Owner, &c.Was, &c.Crypt, &c.Had); err != nil {
+			return nil, err
+		}
+		c.TakenAt = unix(at)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// staleAfter is how long a backup may wait for the check of a server that
+// checks its backups.
+const staleAfter = 14 * 24 * time.Hour
+
+// StaleChecks counts per source the backups that wait for the server's check
+// longer than staleAfter, where the server has checked others.
+func (s *Store) StaleChecks(ctx context.Context) (out map[int64]int, err error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT w.source_id, count(DISTINCT sn.native_id) FROM snapshots sn JOIN workloads w ON w.id = sn.workload_id
+		 WHERE sn.verify = 'none' AND sn.gone = 0 AND sn.taken_at < ?
+		   AND EXISTS (SELECT 1 FROM snapshots o JOIN workloads ow ON ow.id = o.workload_id
+		               WHERE ow.source_id = w.source_id AND o.verify IN ('ok', 'failed'))
+		 GROUP BY w.source_id`, time.Now().Add(-staleAfter).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	out = map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// SourceTask is a task of the backup server that failed.
+type SourceTask struct {
+	ID     string    `json:"-"`
+	Kind   string    `json:"kind"`
+	Target string    `json:"target"`
+	Status string    `json:"status"`
+	At     time.Time `json:"at"`
+}
+
+// SetSourceTasks replaces the failed tasks known for a source.
+func (s *Store) SetSourceTasks(ctx context.Context, sourceID int64, tasks []SourceTask) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM source_tasks WHERE source_id = ?`, sourceID); err != nil {
+			return err
+		}
+		for _, t := range tasks {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT OR IGNORE INTO source_tasks (source_id, id, kind, target, status, at) VALUES (?, ?, ?, ?, ?, ?)`,
+				sourceID, t.ID, t.Kind, t.Target, t.Status, t.At.Unix()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SourceTasks returns the failed tasks per source, newest first.
+func (s *Store) SourceTasks(ctx context.Context) (out map[int64][]SourceTask, err error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT source_id, id, kind, target, status, at FROM source_tasks ORDER BY source_id, at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	out = map[int64][]SourceTask{}
+	for rows.Next() {
+		var id, at int64
+		var t SourceTask
+		if err := rows.Scan(&id, &t.ID, &t.Kind, &t.Target, &t.Status, &at); err != nil {
+			return nil, err
+		}
+		t.At = unix(at)
+		out[id] = append(out[id], t)
 	}
 	return out, rows.Err()
 }

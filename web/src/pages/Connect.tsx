@@ -15,6 +15,7 @@ import { useApi } from '../lib/useApi';
 /** The kinds in the words of somebody who makes backups, the most common first. */
 const choices: { id: string; title: string; text: string }[] = [
   { id: 'pbs', title: 'Proxmox Backup Server', text: 'Virtual machines, containers and hosts' },
+  { id: 'vzdump', title: 'Proxmox VE without a backup server', text: 'The dump directory of a storage' },
   { id: 'dir', title: 'Folders and snapshots', text: 'rsnapshot, rsync, ZFS, Btrfs, Snapper' },
   { id: 'restic', title: 'restic', text: 'Also Backrest, Autorestic and resticprofile' },
   { id: 'borg', title: 'Borg', text: 'Also Vorta and borgmatic' },
@@ -58,7 +59,7 @@ function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: str
         <span className="found-done">
           <IconCheck size={18} /> Connected
         </span>
-      ) : f.kind === 'dir' ? (
+      ) : f.kind === 'dir' || f.kind === 'vzdump' ? (
         <Button variant="primary" busy={busy} disabled={busy} onClick={start}>
           Connect
         </Button>

@@ -249,10 +249,25 @@ type pbsSnapshot struct {
 	Comment string    `json:"comment"`
 	Size    int64     `json:"size"`
 	Files   []pbsFile `json:"files"`
+	Owner   string    `json:"owner"`
+	// Fingerprint is that of the key, missing for a backup without one.
+	Fingerprint string `json:"fingerprint"`
 	// Verification is missing until a verify job has seen the snapshot.
 	Verification *struct {
 		State string `json:"state"`
 	} `json:"verification"`
+}
+
+func (p pbsSnapshot) crypt() string {
+	if p.Fingerprint != "" {
+		return p.Fingerprint
+	}
+	for _, f := range p.Files {
+		if f.CryptMode == "encrypt" {
+			return "" // encrypted, with a key the server does not name
+		}
+	}
+	return CryptNone
 }
 
 func (p pbsSnapshot) verify() string {
@@ -344,6 +359,8 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 				Time:         t,
 				Size:         p.Size,
 				Verify:       p.verify(),
+				Owner:        p.Owner,
+				Crypt:        p.crypt(),
 			}
 			snaps = append(snaps, snap)
 			if s.vmFiles && p.Type == "vm" && kind == KindImage {

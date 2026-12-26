@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/bifrost0x/snaphound/internal/auth"
 	"github.com/bifrost0x/snaphound/internal/scan"
 	"github.com/bifrost0x/snaphound/internal/secret"
 	"github.com/bifrost0x/snaphound/internal/service"
@@ -339,6 +341,35 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 	}
 	if code := e.do("GET", "/api/v1/workloads/1?tz=9999999", nil, &detail); code != 200 || len(detail.Nights) == 0 {
 		t.Fatalf("workload with nights: %d %+v", code, detail)
+	}
+
+	for name, paths := range map[string][]string{"a relative path": {"a.txt"}, "a directory": {"/srv/"}, "two lines": {"/a\n/b"}} {
+		if code := e.do("PUT", "/api/v1/workloads/1/canaries", map[string]any{"paths": paths}, nil); code != 400 {
+			t.Errorf("canary with %s: %d", name, code)
+		}
+	}
+	var canaries []struct {
+		Path    string
+		Present bool
+	}
+	if code := e.do("PUT", "/api/v1/workloads/1/canaries", map[string]any{"paths": []string{"/docs/a.txt", "/nowhere.txt"}}, &canaries); code != 200 ||
+		len(canaries) != 2 || !canaries[0].Present || canaries[1].Present {
+		t.Errorf("canaries: %d %+v", code, canaries)
+	}
+	if code := e.do("PUT", "/api/v1/workloads/99/canaries", map[string]any{"paths": []string{"/a.txt"}}, nil); code != 404 {
+		t.Errorf("canaries of an unknown machine: %d", code)
+	}
+
+	if code := e.do("PUT", "/api/v1/expected", map[string]any{"names": []string{"two\nlines"}}, nil); code != 400 {
+		t.Errorf("an expected machine over two lines: %d", code)
+	}
+	var expected []struct {
+		Name    string
+		Covered bool
+	}
+	if code := e.do("PUT", "/api/v1/expected", map[string]any{"names": []string{" nobody ", "Nobody", ""}}, &expected); code != 200 ||
+		len(expected) != 1 || expected[0].Name != "nobody" || expected[0].Covered {
+		t.Errorf("expected machines: %d %+v", code, expected)
 	}
 
 	// Somebody outside reports the machine, by the name it has here.
@@ -798,5 +829,108 @@ func TestTheIncidentReportKeepsItsLayout(t *testing.T) {
 	}
 	if strings.ContainsAny(text, "\r\x1b") {
 		t.Error("a name from a backup reached the report as it is")
+	}
+}
+
+func TestSecondFactor(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	login := func(code string) (int, bool) {
+		fresh := &env{t: t, url: e.url, client: &http.Client{}}
+		var out struct {
+			SecondFactor bool `json:"second_factor"`
+		}
+		status := fresh.do("POST", "/api/v1/login", map[string]string{"username": "admin", "password": "correct horse 1", "code": code}, &out)
+		return status, out.SecondFactor
+	}
+
+	if code := e.do("POST", "/api/v1/account/second-factor", map[string]string{"password": "wrong"}, nil); code != 400 {
+		t.Fatalf("start with a wrong password: %d", code)
+	}
+	var made struct{ Secret, Link string }
+	if code := e.do("POST", "/api/v1/account/second-factor", map[string]string{"password": "correct horse 1"}, &made); code != 200 ||
+		!strings.HasPrefix(made.Link, "otpauth://totp/Snaphound:admin?") {
+		t.Fatalf("start: %d %+v", code, made)
+	}
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(made.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Until the first code it does not count.
+	jar, _ := cookiejar.New(nil)
+	other := &env{t: t, url: e.url, client: &http.Client{Jar: jar}}
+	if status := other.do("POST", "/api/v1/login", map[string]string{"username": "admin", "password": "correct horse 1"}, nil); status != 200 {
+		t.Fatalf("sign-in before the first code: %d", status)
+	}
+	if code := e.do("PUT", "/api/v1/account/second-factor", map[string]string{"code": "000000"}, nil); code != 400 {
+		t.Fatalf("a wrong first code: %d", code)
+	}
+	now := auth.TOTPCode(secret, time.Now())
+	if code := e.do("PUT", "/api/v1/account/second-factor", map[string]string{"code": now}, nil); code != 204 {
+		t.Fatalf("the first code: %d", code)
+	}
+	var sess struct {
+		User struct {
+			SecondFactor bool `json:"second_factor"`
+		}
+	}
+	if code := e.do("GET", "/api/v1/session", nil, &sess); code != 200 || !sess.User.SecondFactor {
+		t.Fatalf("session: %d %+v", code, sess)
+	}
+
+	if code := other.do("GET", "/api/v1/session", nil, nil); code != 401 {
+		t.Errorf("a session opened with the password alone survived: %d", code)
+	}
+	if status, asked := login(""); status != 401 || !asked {
+		t.Errorf("sign-in without a code: %d %v", status, asked)
+	}
+	if status, asked := login("000000"); status != 401 || !asked {
+		t.Errorf("sign-in with a wrong code: %d %v", status, asked)
+	}
+	if status, _ := login(now); status != 401 {
+		t.Errorf("a code worked twice: %d", status)
+	}
+	next := auth.TOTPCode(secret, time.Now().Add(30*time.Second))
+	if status, _ := login(next); status != 200 {
+		t.Errorf("sign-in with the next code: %d", status)
+	}
+	// Asking for the code is free, wrong codes are not.
+	for range 20 {
+		if status, _ := login(""); status != 401 {
+			t.Fatalf("asking for the code: %d", status)
+		}
+	}
+	for range 8 {
+		login("000000")
+	}
+	if status, _ := login(""); status != 429 {
+		t.Errorf("after ten wrong codes: %d", status)
+	}
+
+	// A token is not held up, and has no second factor of its own.
+	var tok struct{ Token string }
+	if code := e.do("POST", "/api/v1/tokens", map[string]string{"name": "ci", "role": "admin"}, &tok); code != 201 {
+		t.Fatalf("token: %d", code)
+	}
+	bearer := &env{t: t, url: e.url, client: &http.Client{}, token: tok.Token}
+	if code := bearer.do("GET", "/api/v1/overview", nil, nil); code != 200 {
+		t.Errorf("token: %d", code)
+	}
+	if code := bearer.do("POST", "/api/v1/account/second-factor", map[string]string{"password": "correct horse 1"}, nil); code != 400 {
+		t.Errorf("second factor for a token: %d", code)
+	}
+
+	if code := e.do("POST", "/api/v1/account/second-factor", map[string]string{"password": "correct horse 1"}, nil); code != 400 {
+		t.Errorf("a second secret while one is on: %d", code)
+	}
+	if code := e.do("DELETE", "/api/v1/account/second-factor", map[string]string{"password": "nope"}, nil); code != 400 {
+		t.Errorf("turning off with a wrong password: %d", code)
+	}
+	if code := e.do("DELETE", "/api/v1/account/second-factor", map[string]string{"password": "correct horse 1"}, nil); code != 204 {
+		t.Errorf("turning off: %d", code)
+	}
+	u, err := e.st.UserByName(context.Background(), "admin")
+	if err != nil || u.TOTP != nil || u.SecondFactor {
+		t.Errorf("after turning off: %+v %v", u, err)
 	}
 }

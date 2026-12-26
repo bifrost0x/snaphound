@@ -134,6 +134,10 @@ func (s *Store) DropNotification(ctx context.Context, id int64) error {
 const (
 	RuleEncryption = "encryption-pattern"
 	RuleDeletion   = "mass-deletion"
+	RuleCanary     = "canary-file"
+	// EngineIntegrity and RuleIncomplete mark a file that is not whole.
+	EngineIntegrity = "integrity"
+	RuleIncomplete  = "incomplete-file"
 )
 
 // NewThreats returns the kinds of open findings a scan of the snapshot added

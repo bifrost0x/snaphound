@@ -30,6 +30,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/logout", s.guard(anyRole, s.logout))
 	m.HandleFunc("GET "+v+"/session", s.guard(anyRole, s.session))
 	m.HandleFunc("POST "+v+"/account/password", s.guard(anyRole, s.changePassword))
+	m.HandleFunc("POST "+v+"/account/second-factor", s.guard(anyRole, s.startTOTP))
+	m.HandleFunc("PUT "+v+"/account/second-factor", s.guard(anyRole, s.confirmTOTP))
+	m.HandleFunc("DELETE "+v+"/account/second-factor", s.guard(anyRole, s.removeTOTP))
 
 	m.HandleFunc("GET "+v+"/overview", s.guard(anyRole, s.overview))
 	m.HandleFunc("GET "+v+"/system", s.guard(anyRole, s.system))
@@ -40,6 +43,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
 	m.HandleFunc("PUT "+v+"/workloads/{id}", s.guard(admin, s.updateWorkload))
 	m.HandleFunc("POST "+v+"/workloads/{id}/drill", s.guard(admin, s.requestDrill))
+	m.HandleFunc("GET "+v+"/workloads/{id}/canaries", s.guard(anyRole, s.listCanaries))
+	m.HandleFunc("PUT "+v+"/workloads/{id}/canaries", s.guard(admin, s.setCanaries))
 	m.HandleFunc("GET "+v+"/workloads/{id}/incident-report", s.guard(anyRole, s.incidentReport))
 	m.HandleFunc("PUT "+v+"/workloads/{id}/reported", s.guard(admin, s.report))
 	m.HandleFunc("DELETE "+v+"/workloads/{id}/reported", s.guard(admin, s.withdrawReport))
@@ -94,6 +99,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/channels/{id}/test", s.guard(admin, s.testChannel))
 
 	m.HandleFunc("PUT "+v+"/heartbeat", s.guard(admin, s.setHeartbeat))
+	m.HandleFunc("GET "+v+"/expected", s.guard(anyRole, s.listExpected))
+	m.HandleFunc("PUT "+v+"/expected", s.guard(admin, s.setExpected))
 
 	m.HandleFunc("GET "+v+"/users", s.guard(admin, s.listUsers))
 	m.HandleFunc("POST "+v+"/users", s.guard(admin, s.createUser))
@@ -328,6 +335,55 @@ func (s *Server) updateWorkload(w http.ResponseWriter, r *http.Request, p *princ
 	s.audit(r, p, "workload.watch", "workload:"+strconv.FormatInt(id, 10), strconv.FormatBool(*in.Watch))
 	s.writeJSON(w, http.StatusNoContent, nil)
 	return nil
+}
+
+func (s *Server) listCanaries(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Store.Workload(r.Context(), id); err != nil {
+		return err
+	}
+	list, err := s.Store.Canaries(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (s *Server) setCanaries(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Paths []string `json:"paths"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	wl, err := s.Store.Workload(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if wl.Kind != source.KindFiles {
+		return bad("canary files need a backup of files; this one is a disk image")
+	}
+	if len(in.Paths) > store.MaxCanaries {
+		return bad("at most %d canary files per machine", store.MaxCanaries)
+	}
+	for _, path := range in.Paths {
+		if !strings.HasPrefix(path, "/") || len(path) < 2 || len(path) > 4096 || strings.ContainsAny(path, "\x00\r\n") || strings.HasSuffix(path, "/") {
+			return bad("a canary file is given by its full path in the backup, like /srv/share/0000-do-not-touch.docx")
+		}
+	}
+	if err := s.Store.SetCanaries(r.Context(), id, in.Paths); err != nil {
+		return err
+	}
+	s.audit(r, p, "workload.canaries", "workload:"+strconv.FormatInt(id, 10), strconv.Itoa(len(in.Paths)))
+	return s.listCanaries(w, r, p)
 }
 
 // reportInput is what somebody outside knows about a compromised machine.
@@ -695,6 +751,10 @@ type sourceView struct {
 	// Checks counts the backups by what the backup server's own check found:
 	// "ok", "failed" and "none". Nil where there is no such check.
 	Checks map[string]int `json:"checks"`
+	// Stale counts the backups that wait for that check for more than two
+	// weeks, and Tasks lists the tasks of the server that failed lately.
+	Stale int                `json:"stale"`
+	Tasks []store.SourceTask `json:"tasks"`
 }
 
 func (s *Server) viewSource(src store.Source) sourceView {
@@ -721,6 +781,14 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, _ *principa
 	if err != nil {
 		return err
 	}
+	stale, err := s.Store.StaleChecks(r.Context())
+	if err != nil {
+		return err
+	}
+	tasks, err := s.Store.SourceTasks(r.Context())
+	if err != nil {
+		return err
+	}
 	out := make([]sourceView, 0, len(list))
 	for _, src := range list {
 		v := s.viewSource(src)
@@ -728,6 +796,8 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, _ *principa
 			v.Usage = &u
 		}
 		v.Checks = checks[src.ID]
+		v.Stale = stale[src.ID]
+		v.Tasks = append([]store.SourceTask{}, tasks[src.ID]...)
 		out = append(out, v)
 	}
 	s.writeJSON(w, http.StatusOK, out)
@@ -987,6 +1057,29 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request, _ *principal) erro
 	}
 	s.writeJSON(w, status, g)
 	return nil
+}
+
+func (s *Server) listExpected(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	list, err := s.Svc.Expected(r.Context())
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (s *Server) setExpected(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Names []string `json:"names"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := s.Svc.SetExpected(r.Context(), in.Names); err != nil {
+		return bad("%s", err.Error())
+	}
+	s.audit(r, p, "expected.set", "", strconv.Itoa(len(in.Names)))
+	return s.listExpected(w, r, p)
 }
 
 func (s *Server) setHeartbeat(w http.ResponseWriter, r *http.Request, p *principal) error {

@@ -272,15 +272,26 @@ func (s *Store) MarkUnchecked(ctx context.Context, snapshotID int64, refused, fa
 // MarkIncident flags files whose names belong to an anomaly, so that later
 // snapshots that still hold them inherit the verdict.
 func (s *Store) MarkIncident(ctx context.Context, snapshotID int64, paths []string) error {
+	return s.flagStaged(ctx, snapshotID, 32, paths)
+}
+
+// MarkDestroyed flags files whose content is known to be lost, as that of a
+// canary file that changed. Later snapshots that still hold this content
+// inherit the verdict; a file that is put back does not.
+func (s *Store) MarkDestroyed(ctx context.Context, snapshotID int64, paths []string) error {
+	return s.flagStaged(ctx, snapshotID, 2, paths)
+}
+
+func (s *Store) flagStaged(ctx context.Context, snapshotID int64, flag int, paths []string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx,
-			`UPDATE stage_manifest SET flags = flags | 32 WHERE snapshot_id = ? AND path = ?`)
+			`UPDATE stage_manifest SET flags = flags | ? WHERE snapshot_id = ? AND path = ?`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
 		for _, p := range paths {
-			if _, err := stmt.ExecContext(ctx, snapshotID, p); err != nil {
+			if _, err := stmt.ExecContext(ctx, flag, snapshotID, p); err != nil {
 				return err
 			}
 		}
@@ -602,6 +613,8 @@ type ScanOutcome struct {
 	Stats    any
 	Score    float64
 	Findings []NewFinding
+	// Size is the sum of the files. It is kept where the source gave none.
+	Size int64
 }
 
 // ApplyScan commits a finished scan: the staged manifest becomes the
@@ -624,7 +637,7 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 		seq := head + 1
 		// Flagged files start an incident only if the scan raised an alarm.
 		// Otherwise they stay with the incident they came from.
-		raised := slices.ContainsFunc(out.Findings, func(f NewFinding) bool { return f.Rule == RuleEncryption })
+		raised := slices.ContainsFunc(out.Findings, func(f NewFinding) bool { return f.Rule == RuleEncryption || f.Rule == RuleCanary })
 
 		// Close versions that are gone or superseded.
 		if _, err := tx.ExecContext(ctx,
@@ -706,8 +719,9 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 		}
 
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE snapshots SET state = 'scanned', seq = ?, score = ?, stats = ?, scanned_at = ?, error = '', alert = 'verdict'
-			 WHERE id = ?`, seq, out.Score, string(stats), n, snapshotID); err != nil {
+			`UPDATE snapshots SET state = 'scanned', seq = ?, score = ?, stats = ?, scanned_at = ?, error = '', alert = 'verdict',
+			   size = CASE WHEN size = 0 THEN ? ELSE size END
+			 WHERE id = ?`, seq, out.Score, string(stats), n, out.Size, snapshotID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE workloads SET head_seq = ? WHERE id = ?`, seq, workloadID); err != nil {

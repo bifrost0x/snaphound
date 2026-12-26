@@ -159,13 +159,16 @@ type Night struct {
 	Deletion bool `json:"deletion"`
 	// Told is set when the verdict rests on a report from outside alone.
 	Told bool `json:"told"`
-	day  string
+	// Canary is set when the verdict is about canary files alone.
+	Canary bool `json:"canary"`
+	day    string
 }
 
 // What a suspicious verdict without signs of encryption rests on.
 const (
 	causeDeletion = 1
 	causeTold     = 2
+	causeCanary   = 3
 )
 
 func (n Night) rank() int {
@@ -197,7 +200,8 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 		 SELECT s.workload_id, s.id, s.taken_at, s.state, s.verdict,
 			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone,
 			CASE WHEN s.verdict <> 'suspicious' THEN 0 ELSE (
-				SELECT CASE WHEN count(*) = 0 THEN 2 WHEN sum(f.rule <> 'mass-deletion') = 0 THEN 1 ELSE 0 END
+				SELECT CASE WHEN count(*) = 0 THEN 2 WHEN sum(f.rule <> 'mass-deletion') = 0 THEN 1
+				  WHEN sum(f.rule <> 'canary-file') = 0 THEN 3 ELSE 0 END
 				FROM findings f JOIN snapshots o ON o.id = f.snapshot_id
 				WHERE f.workload_id = s.workload_id AND f.kind = 'anomaly' AND f.status <> 'false_positive'
 				  AND o.seq <= s.seq AND o.seq > coalesce((SELECT max(c.seq) FROM snapshots c
@@ -217,7 +221,7 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone, &cause); err != nil {
 			return nil, err
 		}
-		n.Deletion, n.Told = cause == causeDeletion, cause == causeTold
+		n.Deletion, n.Told, n.Canary = cause == causeDeletion, cause == causeTold, cause == causeCanary
 		n.TakenAt = time.Unix(taken, 0).UTC()
 		n.day = n.TakenAt.In(zone).Format(time.DateOnly)
 		list := out[wl]

@@ -23,7 +23,9 @@ export function ruleName(f: Finding): string {
   if (f.kind === 'sensitive') return sensitiveLabel[f.rule] ?? f.rule;
   if (f.engine === 'anomaly' && f.rule === 'encryption-pattern') return 'Encryption pattern';
   if (f.engine === 'anomaly' && f.rule === 'mass-deletion') return 'Many files disappeared';
+  if (f.engine === 'anomaly' && f.rule === 'canary-file') return 'Canary file touched';
   if (f.engine === 'names' && f.rule === 'ransom-note-name') return 'Named like a ransom note';
+  if (f.engine === 'integrity' && f.rule === 'incomplete-file') return 'File is not whole';
   return f.rule;
 }
 
@@ -51,7 +53,7 @@ function DetailValue({ name, value }: { name: string; value: unknown }) {
     );
   }
   if (typeof value === 'object') return <DetailList detail={value} />;
-  if (name === 'reasons') return <span className="verbatim">{visible(String(value))}</span>;
+  if (name === 'reasons' || name === 'problem') return <span className="verbatim">{visible(String(value))}</span>;
   if (name === 'excerpt') return <code className="excerpt">{visible(String(value))}</code>;
   return <PathText>{String(value)}</PathText>;
 }
@@ -73,6 +75,8 @@ const detailLabel: Record<string, string> = {
   ransom_exts: 'Known ransomware extensions',
   samples: 'Example files',
   label: 'Label in the hash list',
+  format: 'What it is',
+  problem: 'What is wrong',
   hunt: 'Raised by hunt',
 };
 

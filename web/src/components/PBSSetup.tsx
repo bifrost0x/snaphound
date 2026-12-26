@@ -37,8 +37,8 @@ function Commands({ store, onStore, existing }: { store: string; onStore: (name:
           <p className="help">
             Paste them into the shell of the backup server as root.{' '}
             {existing
-              ? 'They give the token and its user read access to this datastore and change nothing else.'
-              : 'They check the name, create the user and a token that can only read this datastore, and print the token ID and its secret. Running them again is safe.'}
+              ? 'They give the token and its user read access to this datastore and to the list of tasks, and change nothing else.'
+              : 'They check the name, create the user and a token that can only read this datastore and the list of tasks, and print the token ID and its secret. Running them again is safe.'}
           </p>
         </>
       ) : (

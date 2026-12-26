@@ -2,8 +2,11 @@ package source
 
 import (
 	"context"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type sized interface {
@@ -42,3 +45,48 @@ const (
 	VerifyFailed = "failed"
 	VerifyNone   = "none" // the server can check, and has not
 )
+
+// Task is a task of the backup server that ended with an error.
+type Task struct {
+	ID     string
+	Kind   string // backup, verificationjob, prunejob, syncjob, garbage_collection, ...
+	Target string
+	Status string
+	At     time.Time
+}
+
+type tasked interface {
+	failedTasks(ctx context.Context, since time.Time) ([]Task, error)
+}
+
+// FailedTasks returns the tasks about the datastore of a source that failed
+// since a time. It is empty where there are no tasks, and for credentials
+// that may not see them.
+func FailedTasks(ctx context.Context, a Source, since time.Time) ([]Task, error) {
+	if s, ok := a.(tasked); ok {
+		return s.failedTasks(ctx, since)
+	}
+	return nil, nil
+}
+
+func (s *pbsSource) failedTasks(ctx context.Context, since time.Time) ([]Task, error) {
+	var list []struct {
+		UPID   string `json:"upid"`
+		Type   string `json:"worker_type"`
+		ID     string `json:"worker_id"`
+		Status string `json:"status"`
+		End    int64  `json:"endtime"`
+	}
+	q := url.Values{"errors": {"true"}, "store": {s.store}, "since": {strconv.FormatInt(since.Unix(), 10)}, "limit": {"200"}}
+	if err := s.getURL(ctx, "https://"+s.server+"/api2/json/nodes/localhost/tasks", q, &list); err != nil {
+		return nil, err
+	}
+	out := make([]Task, 0, len(list))
+	for _, t := range list {
+		if t.End == 0 {
+			continue // still running
+		}
+		out = append(out, Task{ID: t.UPID, Kind: t.Type, Target: t.ID, Status: t.Status, At: time.Unix(t.End, 0).UTC()})
+	}
+	return out, nil
+}

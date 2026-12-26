@@ -54,6 +54,8 @@ func stateText(w store.WorkloadSummary) string {
 		return "suspicious: many files disappeared"
 	case w.Told:
 		return "suspicious: reported as compromised"
+	case w.Canary:
+		return "suspicious: a canary file was changed or is gone"
 	case w.Verdict == store.VerdictSuspicious:
 		return "suspicious: signs of encryption"
 	case w.Verdict == store.VerdictUnknown:

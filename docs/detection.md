@@ -27,6 +27,49 @@ least half of the first count. Touching, copying or encrypting them again does n
 Where VM disks are compared by block there are no files to look at. There, an alarm needs both an unusual share of changed blocks and nearly all of
 them being random data.
 
+## Canary files
+
+The change analysis needs dozens of changed files before it speaks. A canary file closes that gap: a file that nobody
+has a reason to change. Put a document on each share, with a name that sorts first, because many attacks work through
+a directory in order, and name its path on the page of the machine under *Canary files*. From then on a backup in
+which the content of one of them changed, or from which it is gone, is suspicious and raises a critical alert, even if
+nothing else looks unusual. Later backups that still hold the changed file stay suspicious. Putting the file back as it
+was when Snaphound first read it is no alarm. A file that was never in a backup cannot raise one; the page says so. A
+canary that only disappeared alarms once, in the backup that first lacks it. If you change one on purpose, mark the
+finding as a false positive. Canary files work for backups of files, not for disk images.
+
+## Machines without any backup
+
+Snaphound only knows the machines it finds in a backup. A machine whose backup job was never set up, or was removed
+together with its backups, is in none, and no other check notices it. Name the machines you expect on the page
+*Machines* under *Machines that should have a backup*, one per line. A name matches the whole name of a machine in a
+backup, without regard to case; for a Proxmox machine the ID or the name alone will do, `vm/121` or `webserver`. A
+name that no connected backup holds is shown on the page and raises an alert, once, and again if the machine had a
+backup in between and lost it. Nothing is said while a source cannot be read, because then its machines only seem to
+be missing. The list is typed in by hand: Snaphound does not ask a hypervisor which machines exist.
+
+## Dumps and archives that are not whole
+
+A backup can be flawless and still hold a database dump that stops in the middle, because the dump job ran out of
+room or the backup started before it was done. While a backup is scanned, Snaphound checks the files it reads anyway:
+
+| File | What is checked |
+| --- | --- |
+| `.sql` from mysqldump, mariadb-dump, pg_dump or pg_dumpall | the comment the program writes last is there |
+| SQLite database (`.sqlite`, `.sqlite3`, `.db`, `.db3`) | the file is as long as its header counts pages |
+| `.gz`, `.tgz`, `.bz2`, `.zst` | the packed data runs to its end and matches its checksum; a `.sql` inside is checked as above |
+| `.zip` | the list of files at the end is there and points into the file |
+
+A file that fails is a finding of the kind *Indicator* named *File is not whole*. A dump or a database also raises an
+alert, once for the backup it was first found in; an archive of anything else is only listed. The verdict of the
+backup does not change: the file is broken, not hostile.
+
+The limits: only new and changed files are read, so a file is judged in the backup that first holds it. Files above
+the size limit of the scan are not read. A dump written without comments has no last line to go by and is not judged.
+The check tells that a dump is complete, not that it restores; whether the tables in it are the right ones, only a
+test restore shows. An SQLite file copied while a program wrote to it can be of the right length and still be
+inconsistent. Disk images are not looked into.
+
 ## Files that disappear
 
 An empty backup holds nothing encrypted and nothing infected. Snaphound therefore raises an alarm of its own when a
@@ -82,6 +125,21 @@ many backups were checked, and tells you when none were, which means that no ver
 Snaphound never starts a check itself. restic, Kopia and Borg keep no such result that could be read without writing
 to the repository; for them the [read test](#read-test) is what there is.
 
+## What else the backup server tells
+
+Besides its check, a Proxmox Backup Server tells three more things with each sync. All three raise one alert of the
+severity high and show on the page of the connected backup.
+
+- **A backup that changed hands.** Each backup carries its owner and the fingerprint of the key it was encrypted with.
+  A backup that is not encrypted after encrypted ones, that uses another key, or that belongs to another owner than
+  the one before it, was not written by the job that wrote the others. That is what somebody does who got hold of the
+  backup server, and also what a changed backup job does; the alert cannot tell the two apart. Changes older than a
+  week are not reported.
+- **Backups nobody checked.** Where the server has verified some backups, those that wait for their check for more
+  than 14 days are counted. The verify job may have stopped or may not cover them.
+- **Tasks that failed.** Backup, prune, sync, verify and garbage collection tasks about the datastore that ended with
+  an error in the last 7 days. This needs the right to see tasks; see [sources.md](sources.md#proxmox-backup-server).
+
 ## Storage that runs full
 
 A backup that finds no room fails or is cut short. With each sync Snaphound reads how full the storage of a source is:
@@ -125,6 +183,15 @@ it, the files a restore would not bring back, the findings with their hashes, th
 other connected backups. It is meant for a ticket, an insurer or whoever restores. The same file comes from
 `GET /api/v1/workloads/{id}/incident-report` for any machine. It holds file names from the backups; characters that
 could change its layout are replaced by `?`.
+
+## Backups of an unusual size
+
+The page of a machine compares the size of its newest backup with the median of up to seven before it, once there are
+at least three. A backup of less than half the usual size raises an alert of the severity high: a drive may not have
+been mounted, or the job left something out. One of more than twice the size raises an alert of the severity medium.
+Differences below 64 MiB do not count, and a backup that is suspicious already keeps its own alert. For repositories
+that do not tell the size of a backup, Snaphound adds up the files when it scans, so the comparison starts with the
+backups scanned from this version on.
 
 ## Missing backups
 

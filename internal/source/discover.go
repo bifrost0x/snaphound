@@ -155,6 +155,21 @@ func recognise(dir string, l listing) (Found, bool) {
 		return repo("pbs", map[string]string{"datastore": filepath.Base(dir)})
 	}
 
+	dumps := 0
+	for name := range l.files {
+		if vzdumpName.MatchString(name) {
+			dumps++
+		}
+	}
+	if dumps > 0 {
+		// Every storage of Proxmox VE calls this directory "dump".
+		name := foundName(dir)
+		if name == "dump" {
+			name = foundName(filepath.Dir(dir))
+		}
+		return Found{Kind: "vzdump", Path: dir, Name: name, Snapshots: dumps, Values: map[string]string{"path": dir}}, true
+	}
+
 	dated, rotated, snapper := 0, 0, 0
 	for _, n := range l.dirs {
 		if _, ok := timeFromName(n); ok {

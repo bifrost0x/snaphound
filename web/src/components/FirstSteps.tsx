@@ -10,6 +10,7 @@ const HIDDEN = 'snaphound-first-steps';
 
 const kinds = [
   ['pbs', 'Proxmox Backup Server'],
+  ['vzdump', 'Proxmox VE dumps'],
   ['dir', 'Folders and snapshots'],
   ['restic', 'restic'],
   ['borg', 'Borg'],
