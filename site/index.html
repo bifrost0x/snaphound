@@ -10,7 +10,8 @@
 <meta property="og:title" content="Snaphound">
 <meta property="og:description" content="Know which backup is clean.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="img/share.png">
+<meta property="og:url" content="https://bifrost0x.github.io/snaphound/">
+<meta property="og:image" content="https://bifrost0x.github.io/snaphound/img/share.png">
 <meta name="theme-color" content="#45dd97">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -86,10 +87,11 @@
     <p>A clean verdict means nothing was found. Without signature rules there is no malware detection, and VM disks are checked for
     encryption only. <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/detection.md">Read what it cannot see.</a></p>
   </div>
-  <pre tabindex="0"><code>git clone https://github.com/bifrost0x/snaphound
-cd snaphound
-cp .env.example .env
-docker compose up -d --build
+  <pre tabindex="0"><code>mkdir snaphound &amp;&amp; cd snaphound
+base=https://raw.githubusercontent.com/bifrost0x/snaphound/main
+curl -fsSLO $base/compose.yaml
+curl -fsSL -o .env $base/.env.example
+docker compose up -d
 docker compose exec snaphound snaphound setup-code</code></pre>
 </section>
 </main>
@@ -97,7 +99,7 @@ docker compose exec snaphound snaphound setup-code</code></pre>
 <footer class="wrap">
   <img src="img/mark.svg" alt="" width="32" height="32">
   <p>Snaphound is open source under Apache-2.0. Product names belong to their owners; no affiliation.</p>
-  <p><a href="https://github.com/bifrost0x/snaphound/blob/main/SECURITY.md">Security</a> <a href="https://github.com/bifrost0x/snaphound/tree/main/docs">Documentation</a></p>
+  <p><a href="https://github.com/bifrost0x/snaphound/blob/main/SECURITY.md">Security</a> <a href="https://github.com/bifrost0x/snaphound/tree/main/docs">Documentation</a> <a href="https://github.com/bifrost0x/snaphound/releases">Releases</a></p>
 </footer>
 </body>
 </html>

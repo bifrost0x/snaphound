@@ -3,6 +3,23 @@
 <p align="center"><b>Know which backup is clean.</b><br>
 Self-hosted inspection of Proxmox Backup Server, restic, Kopia, Borg and snapshot directories.</p>
 
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="https://bifrost0x.github.io/snaphound/">Website</a> ·
+  <a href="docs/install.md">Install</a> ·
+  <a href="docs/detection.md">How it detects</a> ·
+  <a href="https://github.com/bifrost0x/snaphound/discussions">Discussions</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/bifrost0x/snaphound/releases"><img src="https://img.shields.io/github/v/release/bifrost0x/snaphound?display_name=tag&sort=semver" alt="Latest release"></a>
+  <a href="https://github.com/bifrost0x/snaphound/actions/workflows/ci.yml"><img src="https://github.com/bifrost0x/snaphound/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2ea44f" alt="Apache 2.0 license"></a>
+  <a href="https://github.com/bifrost0x/snaphound/pkgs/container/snaphound"><img src="https://img.shields.io/badge/container-GHCR-2496ED?logo=docker&logoColor=white" alt="Image on the GitHub Container Registry"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/bifrost0x/snaphound?logo=go&logoColor=white" alt="Go version from go.mod"></a>
+  <img src="https://img.shields.io/badge/telemetry-none-2ea44f" alt="No telemetry">
+</p>
+
 A backup that runs every night also backs up the night the ransomware ran. Snaphound reads the backups you
 already have, snapshot by snapshot, and answers the question that matters on that day: which one is the last
 clean one?
@@ -61,10 +78,14 @@ It never writes to a repository. It does not create or prune backups, and it doe
 
 ## Quick start
 
+Docker Compose on Linux, `amd64` or `arm64`:
+
 ```sh
-git clone https://github.com/bifrost0x/snaphound && cd snaphound
-cp .env.example .env            # set SNAPHOUND_BACKUPS to your repository directory
-docker compose up -d --build
+mkdir snaphound && cd snaphound
+curl -fsSLO https://raw.githubusercontent.com/bifrost0x/snaphound/main/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/bifrost0x/snaphound/main/.env.example
+# set SNAPHOUND_BACKUPS in .env to the directory with your repositories
+docker compose up -d
 docker compose exec snaphound snaphound setup-code
 ```
 
@@ -75,7 +96,9 @@ loopback address until you change `SNAPHOUND_BIND`.
 password or token. To look for known malware from the first scan on, turn that on under *Protection* before. For ClamAV
 set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with `docker compose --profile clamav up -d`.
 
-Dockhand can deploy the same file straight from Git; see [Install](docs/install.md#dockhand).
+The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the newest release. To build it yourself, clone the
+repository and run `docker compose up -d --build`. Dockhand can deploy the same file straight from Git; see
+[Install](docs/install.md#dockhand).
 
 On Proxmox VE, `deploy/proxmox-lxc.sh` creates an unprivileged LXC container; `deploy/install.sh` installs a
 hardened systemd service on Debian 13. See [docs/install.md](docs/install.md).
