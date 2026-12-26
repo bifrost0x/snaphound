@@ -311,8 +311,9 @@ func serve() error {
 		return fmt.Errorf("load master key: %w", err)
 	}
 	if err := ownDir(c.RunDir); err != nil {
-		return fmt.Errorf("run directory: %w; mount a tmpfs that belongs to that user, in Compose \"/run/snaphound:mode=0700,uid=%d,gid=%d\"",
-			err, os.Getuid(), os.Getgid())
+		uid, gid := os.Getuid(), os.Getgid()
+		return fmt.Errorf("run directory: %w; mount a tmpfs there that belongs to user %d:%d, in Compose \"/run/snaphound:mode=0700,uid=%d,gid=%d\"",
+			err, uid, gid, uid, gid)
 	}
 	svc, err := service.New(st, box, service.Config{
 		DataDir: c.DataDir, RunDir: c.RunDir, AllowedRoots: c.AllowedRoots,
