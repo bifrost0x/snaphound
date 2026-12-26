@@ -121,7 +121,7 @@ loopback address until you change `SNAPHOUND_BIND`.
 password or token. To look for known malware from the first scan on, turn that on under *Protection* before. For ClamAV
 set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with `docker compose --profile clamav up -d`.
 
-The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the newest release. To build it yourself, clone the
+The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the main branch, a version number such as `0.1.0` stays on that release. To build it yourself, clone the
 repository, run `make image` and set `SNAPHOUND_IMAGE=snaphound:local` in `.env`. Dockhand can deploy the same file
 straight from Git; see [Install](docs/install.md#dockhand).
 

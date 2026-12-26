@@ -24,8 +24,8 @@ docker compose exec snaphound snaphound setup-code
 The last command prints the setup code and has to run in this folder. The page that asks for the code shows a command
 that runs from any directory.
 
-This pulls `ghcr.io/bifrost0x/snaphound:latest`, the newest release. Set `SNAPHOUND_IMAGE` in `.env` to a version such
-as `ghcr.io/bifrost0x/snaphound:0.1.0` to stay on it. To update, run `docker compose pull && docker compose up -d`. To
+This pulls `ghcr.io/bifrost0x/snaphound:latest`, which is the main branch after its tests passed. Set
+`SNAPHOUND_IMAGE` in `.env` to a version such as `ghcr.io/bifrost0x/snaphound:0.1.0` to stay on a release. To update, run `docker compose pull && docker compose up -d`. To
 build the image from the source, run `make image` in a checkout of the repository and set
 `SNAPHOUND_IMAGE=snaphound:local`.
 
