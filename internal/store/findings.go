@@ -353,6 +353,8 @@ func (s *Store) AddFindings(ctx context.Context, items []VersionFinding) (int, e
 	added := 0
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		touched := map[int64]struct{}{}
+		// The newest backup of each machine that got a finding of malware.
+		newest := map[int64][2]int64{} // workload -> seq, snapshot
 		n := now()
 		for _, it := range items {
 			var workloadID, firstSeq int64
@@ -395,6 +397,9 @@ func (s *Store) AddFindings(ctx context.Context, items []VersionFinding) (int, e
 			}
 			added++
 			touched[workloadID] = struct{}{}
+			if (it.Kind == KindMalware || it.Kind == KindIOC) && firstSeq >= newest[workloadID][0] {
+				newest[workloadID] = [2]int64{firstSeq, snapshotID}
+			}
 		}
 		if err := applyHeld(ctx, tx, 0); err != nil {
 			return err
@@ -405,9 +410,29 @@ func (s *Store) AddFindings(ctx context.Context, items []VersionFinding) (int, e
 			}
 		}
 		// A hash list may have reached content that the list of known files had settled.
-		return applyKnownFiles(ctx, tx, 0)
+		if err := applyKnownFiles(ctx, tx, 0); err != nil {
+			return err
+		}
+		// Malware that turns up in a backup scanned long ago is news as well:
+		// one message per machine, unless the finding was ruled out at once.
+		for _, at := range newest {
+			if err := alertLater(ctx, tx, at[1]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return added, err
+}
+
+// alertLater has the alert loop report a scanned snapshot again, if it holds
+// an open finding of malware.
+func alertLater(ctx context.Context, tx *sql.Tx, snapshotID int64) error {
+	_, err := tx.ExecContext(ctx,
+		`UPDATE snapshots SET alert = 'verdict' WHERE id = ? AND alert = '' AND state = 'scanned' AND EXISTS (
+		   SELECT 1 FROM findings f WHERE f.snapshot_id = snapshots.id AND f.status = 'open' AND f.kind IN ('malware', 'ioc'))`,
+		snapshotID)
+	return err
 }
 
 // VersionFinding is a finding against an already indexed file version.

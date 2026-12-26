@@ -49,6 +49,8 @@ All notable changes to this project are documented here. The format follows
   it: its hash on one of your hash lists, both engines, or unusual changes in the same backup. Its file is read from the
   backup again whenever the rules change; when no rule of today matches the same content any more, the finding is
   ruled out, and it is open again if a later rule set matches.
+- The second check covers the findings that are already stored, also the ones of earlier versions. A finding of YARA
+  takes the rank its rule has today, as a hint or as malware.
 - *Findings → Ruled out* lists the findings that do not count, with the reason. The list of alerts holds the rest.
 - A machine can be marked as holding malware on purpose, for a honeypot or a collection of samples. What YARA, ClamAV
   and the hash lists find there is ruled out; unusual changes and canary files count as before.
@@ -81,6 +83,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Malware that a hash list or a hunt finds in a backup scanned earlier raises an alert, once per machine. Before, the
+  verdict changed without a message.
 - Proxmox Backup Server: a token without rights for a datastore is reported as such, with the commands that grant
   them, instead of "Something went wrong".
 - A failed test of a new backup shows the reason instead of "Something went wrong".

@@ -86,6 +86,8 @@ const (
 	RecheckUnread  = iota // the file could not be read or checked
 	RecheckMatched        // a rule still matches
 	RecheckGone           // every engine saw the file and none matches
+	RecheckWeak           // its own rule matches and only calls the file unusual today
+	RecheckStrong         // its own rule matches and calls the file malware today
 )
 
 // RecheckDue lists findings of YARA and ClamAV that have not been read again
@@ -121,19 +123,36 @@ func (s *Store) RecheckDue(ctx context.Context, set string, limit int) ([]Rechec
 // RecheckDone records what reading the files again under the rule set gave,
 // by finding. A finding that no rule matches any more is ruled out, unless a
 // person has decided about it; one that an earlier reading ruled out and that
-// matches again is open.
+// matches again is open. A finding of YARA takes the rank its rule has
+// today: a hint, or malware that makes its backups infected.
 func (s *Store) RecheckDone(ctx context.Context, set string, results map[int64]int) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		n := now()
 		var errs []error
-		run := func(q string, args ...any) {
-			_, err := tx.ExecContext(ctx, q, args...)
+		var raised []int64
+		run := func(q string, args ...any) int64 {
+			res, err := tx.ExecContext(ctx, q, args...)
 			errs = append(errs, err)
+			if err != nil {
+				return 0
+			}
+			changed, _ := res.RowsAffected()
+			return changed
 		}
 		for id, result := range results {
 			switch result {
-			case RecheckMatched:
+			case RecheckMatched, RecheckWeak, RecheckStrong:
 				run(`UPDATE findings SET recheck_set = ?, recheck_at = ? WHERE id = ?`, set, n, id)
+				// What a rule of the feed is worth can change with the feed.
+				// A finding follows it, in both directions.
+				if result == RecheckWeak {
+					run(`UPDATE findings SET kind = ?, severity = 'medium' WHERE id = ? AND engine = 'yara' AND kind = ?`,
+						KindIndicator, id, KindMalware)
+				}
+				if result == RecheckStrong && run(`UPDATE findings SET kind = ?, severity = 'high' WHERE id = ? AND engine = 'yara' AND kind = ?`,
+					KindMalware, id, KindIndicator) > 0 {
+					raised = append(raised, id)
+				}
 				run(`UPDATE findings SET status = ?, status_by = '', status_at = NULL WHERE id = ? AND status = ? AND status_by = ?`,
 					StatusOpen, id, StatusFalsePositive, NoMatchBy)
 			case RecheckGone:
@@ -165,6 +184,16 @@ func (s *Store) RecheckDone(ctx context.Context, set string, results map[int64]i
 		}
 		for _, id := range touched {
 			if err := settle(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		// A hint that became malware is news.
+		for _, id := range raised {
+			var snapshotID int64
+			if err := tx.QueryRowContext(ctx, `SELECT snapshot_id FROM findings WHERE id = ?`, id).Scan(&snapshotID); err != nil {
+				return err
+			}
+			if err := alertLater(ctx, tx, snapshotID); err != nil {
 				return err
 			}
 		}

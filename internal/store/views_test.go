@@ -73,3 +73,51 @@ func TestMatchesOfWeakRulesAreNotCountedAsOpenFindings(t *testing.T) {
 		}
 	}
 }
+
+func TestAFindingFollowsTheRankOfItsRule(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src, err := st.CreateSource(ctx, Source{Name: "nas", Kind: "dir", Config: map[string]string{}, IntervalSec: 86400, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.w.ExecContext(ctx, `INSERT INTO workloads (id, source_id, key, name, kind, head_seq) VALUES (1, ?, 'nas', 'nas', 'files', 1)`, src); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO snapshots (id, workload_id, native_id, taken_at, discovered_at, seq, state, verdict) VALUES (1, 1, 'a', 1, 1, 1, 'scanned', 'clean')`,
+		`INSERT INTO file_versions (id, workload_id, path, size, mtime, sha256, first_seq, flags) VALUES (1, 1, '/tmp/x', 3, 1, 'aa', 1, 1)`,
+		`INSERT INTO findings (id, workload_id, snapshot_id, file_version_id, kind, severity, engine, rule, path, sha256, created_at)
+		 VALUES (1, 1, 1, 1, 'indicator', 'medium', 'yara', 'SUSP_Thing', '/tmp/x', 'aa', 1)`,
+	} {
+		if _, err := st.w.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() (kind, verdict, alert string) {
+		t.Helper()
+		if err := st.r.QueryRowContext(ctx, `SELECT f.kind, s.verdict, s.alert FROM findings f JOIN snapshots s ON s.id = f.snapshot_id`).
+			Scan(&kind, &verdict, &alert); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	// The feed now calls the rule malware.
+	if err := st.RecheckDone(ctx, "set-2", map[int64]int{1: RecheckStrong}); err != nil {
+		t.Fatal(err)
+	}
+	if kind, verdict, alert := state(); kind != KindMalware || verdict != VerdictInfected || alert != "verdict" {
+		t.Errorf("a hint that became malware: %s %s %q", kind, verdict, alert)
+	}
+	// And later a hint again.
+	if err := st.RecheckDone(ctx, "set-3", map[int64]int{1: RecheckWeak}); err != nil {
+		t.Fatal(err)
+	}
+	if kind, verdict, _ := state(); kind != KindIndicator || verdict != VerdictClean {
+		t.Errorf("malware that became a hint: %s %s", kind, verdict)
+	}
+}

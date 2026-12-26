@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/bifrost0x/snaphound/internal/engine"
 	"github.com/bifrost0x/snaphound/internal/store"
 )
 
@@ -149,5 +150,62 @@ func TestAFindingIsReadAgainWithTheRulesOfToday(t *testing.T) {
 	}
 	if err := svc.Store.SetHoldsMalware(ctx, 999, true); err == nil {
 		t.Error("a machine that does not exist was marked")
+	}
+}
+
+func TestAFindingTakesTheRankItsRuleHasToday(t *testing.T) {
+	weak := func(rule string) bool { return rule == "SUSP_Thing" || rule == "HKTL_socat" }
+	yara := func(rules ...string) []engine.Match {
+		var out []engine.Match
+		for _, r := range rules {
+			out = append(out, engine.Match{Engine: "yara", Rule: r})
+		}
+		return out
+	}
+	clam := []engine.Match{{Engine: "clamav", Rule: "Win.Trojan.X"}}
+	for name, c := range map[string]struct {
+		engine, rule string
+		matches      []engine.Match
+		want         int
+	}{
+		"nothing matches":                      {"yara", "Family_A", nil, store.RecheckGone},
+		"its rule matches":                     {"yara", "Family_A", yara("Family_A"), store.RecheckStrong},
+		"its rule is weak today":               {"yara", "SUSP_Thing", yara("SUSP_Thing"), store.RecheckWeak},
+		"a weak rule that counts in full now":  {"yara", "Was_Weak", yara("Was_Weak"), store.RecheckStrong},
+		"only a weak rule is left":             {"yara", "Family_A", yara("HKTL_socat"), store.RecheckGone},
+		"another rule calls it malware":        {"yara", "Family_A", yara("HKTL_socat", "Family_B"), store.RecheckMatched},
+		"the other engine calls it malware":    {"yara", "Family_A", clam, store.RecheckMatched},
+		"a signature of ClamAV matches":        {"clamav", "Win.Trojan.X", clam, store.RecheckMatched},
+		"ClamAV is silent, a weak rule is not": {"clamav", "Win.Trojan.X", yara("SUSP_Thing"), store.RecheckGone},
+	} {
+		if got := judgeAgain(store.RecheckItem{Engine: c.engine, Rule: c.rule}, c.matches, weak); got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
+	}
+}
+
+func TestMalwareFoundLaterInAnOldBackupIsReported(t *testing.T) {
+	svc, h, snaps := setup(t)
+	ctx := context.Background()
+	put(t, filepath.Join(snaps, "2026-11-01", "a"), "one")
+	put(t, filepath.Join(snaps, "2026-11-02", "a"), "one")
+	run(t, svc)
+	if err := pump(svc); err != nil || strings.Contains(h.got(), "Malware") {
+		t.Fatalf("clean backups: %q %v", h.got(), err)
+	}
+	// The hash becomes known after the backups were scanned.
+	const one = "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"
+	id, err := svc.Store.SaveRule(ctx, store.Rule{Kind: store.RuleHashes, Name: "later", Enabled: true, Body: one + "\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := svc.MatchHashList(ctx, id); err != nil || n == 0 {
+		t.Fatalf("match the list: %d %v", n, err)
+	}
+	if err := pump(svc); err != nil || strings.Count(h.got(), "Malware") != 1 {
+		t.Errorf("malware in backups scanned before: %q %v", h.got(), err)
+	}
+	if err := pump(svc); err != nil || strings.Count(h.got(), "Malware") != 1 {
+		t.Errorf("reported twice: %q %v", h.got(), err)
 	}
 }

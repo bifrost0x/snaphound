@@ -174,11 +174,8 @@ func (s *Service) recheckSnapshot(ctx context.Context, a source.Source, set *eng
 				continue
 			}
 			for _, it := range list {
-				switch {
-				case stillMatches(set, it, res.Matches[name]):
-					results[it.ID] = store.RecheckMatched
-				case set.Runs(it.Engine):
-					results[it.ID] = store.RecheckGone
+				if r := judgeAgain(it, res.Matches[name], set.Weak); r != store.RecheckGone || set.Runs(it.Engine) {
+					results[it.ID] = r
 				}
 			}
 		}
@@ -224,17 +221,21 @@ func (s *Service) recheckSnapshot(ctx context.Context, a source.Source, set *eng
 	return flush()
 }
 
-// stillMatches tells whether the matches of today keep a finding alive: its
-// own rule, or any rule that calls the content malware. A rule that only calls
-// it unusual does not stand in for one that is gone.
-func stillMatches(set *engine.Set, it store.RecheckItem, matches []engine.Match) bool {
+// judgeAgain says what the matches of today mean for a finding. Its own rule
+// keeps it alive with the rank that rule has today; so does any other rule
+// that calls the content malware. A rule that only calls it unusual does not
+// stand in for one that is gone.
+func judgeAgain(it store.RecheckItem, matches []engine.Match, weak func(rule string) bool) int {
+	result := store.RecheckGone
 	for _, m := range matches {
-		if m.Engine == it.Engine && m.Rule == it.Rule {
-			return true
-		}
-		if m.Engine == "clamav" || !set.Weak(m.Rule) {
-			return true
+		switch {
+		case m.Engine == it.Engine && m.Rule == it.Rule && m.Engine == "yara" && weak(m.Rule):
+			return store.RecheckWeak
+		case m.Engine == it.Engine && m.Rule == it.Rule && m.Engine == "yara":
+			return store.RecheckStrong
+		case m.Engine == "clamav" || !weak(m.Rule):
+			result = store.RecheckMatched
 		}
 	}
-	return false
+	return result
 }

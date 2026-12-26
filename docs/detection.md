@@ -292,6 +292,13 @@ lists a second time and says what it found, in the list and in the finding:
   an engine that does not answer and a rule that is only switched off rule nothing out; deleting one of your own rules
   does.
 
+All of this covers what was found before, not only new backups: after an upgrade every stored finding of YARA and
+ClamAV is read again, a few hundred at a time, and the mark of a machine and the lists work on every finding it has.
+A finding of YARA also takes the rank its rule has today. If the feed now calls a rule weak, the finding becomes a
+hint; if a rule that was weak now counts in full, the hint becomes malware, its backups are infected and a message
+goes out. The same message goes out when a hash list or a hunt finds malware in a backup that was scanned long ago,
+once per machine.
+
 *Findings → Weak matches* holds the hits of weak rules: rules that only call a file unusual, and rules for tools that
 administrators use as well. They change no verdict, raise no alert and are not counted as open findings, on Home, in
 the menu or in `snaphound_open_findings`. They are kept and searchable, because next to a real finding they can matter.
