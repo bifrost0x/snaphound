@@ -117,6 +117,15 @@ newer clean one. Upper and lower case of the name do not matter. A copy counts a
 older by more than the usual time between backups, at least a day. Missing backups of a copy are reported like those
 of any machine.
 
+## The incident report
+
+While the newest backup of a machine is bad, its page offers *Download this as a report*: a text file with the state,
+when the trouble began, the report from outside if there is one, the last clean backup with the command that restores
+it, the files a restore would not bring back, the findings with their hashes, the last 60 backups and the copies in
+other connected backups. It is meant for a ticket, an insurer or whoever restores. The same file comes from
+`GET /api/v1/workloads/{id}/incident-report` for any machine. It holds file names from the backups; characters that
+could change its layout are replaced by `?`.
+
 ## Missing backups
 
 After four backups at different times Snaphound knows the usual interval. The next backup is overdue after twice that

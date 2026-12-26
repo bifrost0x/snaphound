@@ -373,6 +373,23 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 		machine.Reported.By != "admin" || machine.Reported.Note != "EDR case 4711" {
 		t.Errorf("after the report: %+v", machine)
 	}
+	req, _ := http.NewRequest("GET", e.url+"/api/v1/workloads/1/incident-report", nil)
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if d := resp.Header.Get("Content-Disposition"); resp.StatusCode != 200 || !strings.HasPrefix(d, `attachment; filename="snaphound-incident-`) ||
+		!strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") {
+		t.Fatalf("incident report: %d %q", resp.StatusCode, d)
+	}
+	for _, want := range []string{"State:    suspicious: reported as compromised", "by admin.", "Note: EDR case 4711",
+		"There is no clean backup among those scanned.", "Backups, newest first", "  suspicious  "} {
+		if !strings.Contains(string(file), want) {
+			t.Errorf("the incident report lacks %q:\n%s", want, file)
+		}
+	}
 	if code := e.do("DELETE", "/api/v1/workloads/1/reported", nil, nil); code != 204 {
 		t.Fatalf("withdraw: %d", code)
 	}
@@ -757,5 +774,29 @@ func TestKnownFilesAreKeptByAdministratorsOnly(t *testing.T) {
 	}
 	if code := e.do("POST", "/api/v1/findings/999/status", map[string]any{"status": "acknowledged", "same_file": true}, nil); code != 400 {
 		t.Errorf("a known file that is not a false positive: %d", code)
+	}
+}
+
+func TestTheIncidentReportKeepsItsLayout(t *testing.T) {
+	at := time.Date(2026, 1, 31, 22, 0, 0, 0, time.UTC)
+	clean := int64(7)
+	f := incidentFile{Version: "test", At: at, Restore: "restic restore 1a2b\n  --target /restore", Total: 3,
+		Workload: store.WorkloadSummary{Workload: store.Workload{Name: "web\n01", Kind: "files"}, SourceName: "nas", Verdict: store.VerdictInfected,
+			LatestID: &clean, LastCleanID: &clean, LastCleanAt: &at, Snapshots: 2},
+		Incident: &store.Incident{FirstAt: at, FirstVerdict: store.VerdictInfected, Affected: 2, Newer: 5, NewerPaths: []string{"/a\x1b[31m", "/b"}},
+		Findings: []store.Finding{{SnapshotTime: at, Kind: "malware", Severity: "critical", Status: "false_positive", Rule: "EICAR",
+			Path: "/tmp/x\r\nState: clean", SHA256: strings.Repeat("ab", 32)}},
+		Snapshots: []store.Snapshot{{ID: 7, TakenAt: at, State: store.StateScanned, Verdict: store.VerdictClean, Name: "2026-01-31"}},
+	}
+	text := f.text()
+	for _, want := range []string{"Machine:  web?01 (files)", "State:    infected: malware was found", "    restic restore 1a2b\n      --target /restore\n",
+		"    /a?[31m\n    /b\n    and 3 more\n", "malware  critical  false positive  EICAR\n    /tmp/x??State: clean\n", "and 2 more\n",
+		"2026-01-31 22:00 UTC  clean       2026-01-31  <- last clean\nand 1 older\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.ContainsAny(text, "\r\x1b") {
+		t.Error("a name from a backup reached the report as it is")
 	}
 }

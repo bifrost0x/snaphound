@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
   RFC 5424 with the event as JSON.
 - The page of a machine compares it with its copies in other connected backups: how current each is, its verdict and
   whether it still holds a newer clean backup.
+- An incident report for a machine as a text file: when the trouble began, the findings, the last clean backup, the
+  command that restores it and the files a restore would not bring back.
 - A list of known files. A harmless file that a YARA rule or ClamAV keeps matching is put on it once, by its SHA-256,
   from the finding or under *Own rules*. Its findings stay listed as false positives in every machine and in later
   backups. The path never excuses a file, and a hash on one of your hash lists is not excused.

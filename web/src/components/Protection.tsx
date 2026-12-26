@@ -491,6 +491,12 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
           </li>
         )}
       </ol>
+      <p>
+        <a className="btn btn-default btn-sm" href={`/api/v1/workloads/${w.id}/incident-report`} download>
+          Download this as a report
+        </a>{' '}
+        <span className="muted">A text file with the start, the findings, the last clean backup and the restore command.</span>
+      </p>
     </section>
   );
 }

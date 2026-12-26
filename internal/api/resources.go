@@ -40,6 +40,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
 	m.HandleFunc("PUT "+v+"/workloads/{id}", s.guard(admin, s.updateWorkload))
 	m.HandleFunc("POST "+v+"/workloads/{id}/drill", s.guard(admin, s.requestDrill))
+	m.HandleFunc("GET "+v+"/workloads/{id}/incident-report", s.guard(anyRole, s.incidentReport))
 	m.HandleFunc("PUT "+v+"/workloads/{id}/reported", s.guard(admin, s.report))
 	m.HandleFunc("DELETE "+v+"/workloads/{id}/reported", s.guard(admin, s.withdrawReport))
 	m.HandleFunc("POST "+v+"/reported", s.guard(admin, s.reportByName))
