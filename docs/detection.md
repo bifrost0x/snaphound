@@ -304,6 +304,9 @@ there, also in later backups. The change analysis, canary files and deletions co
 machine is still noticed. Only an administrator sets the mark, the audit log records it, and taking it away opens the
 findings again. Set it for a machine whose purpose you know, not to quieten one that surprises you.
 
+A version of Snaphound older than this feature does not know the mark and the second reading: after a rollback to it,
+what was ruled out stays ruled out, and new findings on such a machine count again.
+
 ## Limits
 
 - Encryption that keeps file headers is seen only in formats that are not compressed. PDF, pictures and Office files
