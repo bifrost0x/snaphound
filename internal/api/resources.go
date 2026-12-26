@@ -65,6 +65,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/findings", s.guard(anyRole, s.listFindings))
 	m.HandleFunc("GET "+v+"/findings/{id}", s.guard(anyRole, s.getFinding))
 	m.HandleFunc("POST "+v+"/findings/{id}/status", s.guard(admin, s.setFindingStatus))
+	m.HandleFunc("POST "+v+"/findings/recheck", s.guard(admin, s.recheckFindings))
 	m.HandleFunc("GET "+v+"/known-files", s.guard(anyRole, s.listKnownFiles))
 	m.HandleFunc("PUT "+v+"/known-files", s.guard(admin, s.setKnownFiles))
 
@@ -734,6 +735,52 @@ func (s *Server) setFindingStatus(w http.ResponseWriter, r *http.Request, p *pri
 	}
 	s.audit(r, p, "finding.status", "finding:"+strconv.FormatInt(id, 10), detail)
 	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+// recheckLimit bounds one request: every finding means reading a file from a backup.
+const recheckLimit = 100
+
+// recheckFindings reads the files of the given findings again now and says
+// what came of each: ruled out, matched again, not readable, or nothing to read.
+func (s *Server) recheckFindings(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if len(in.IDs) == 0 || len(in.IDs) > recheckLimit {
+		return bad("name 1 to %d findings", recheckLimit)
+	}
+	results, err := s.Svc.RecheckNow(r.Context(), in.IDs)
+	if errors.Is(err, service.ErrNoEngines) {
+		return &httpError{http.StatusConflict, err.Error()}
+	}
+	if err != nil {
+		return err
+	}
+	type result struct {
+		ID      int64  `json:"id"`
+		Outcome string `json:"outcome"`
+	}
+	out := make([]result, 0, len(in.IDs))
+	ruledOut := 0
+	for _, id := range in.IDs {
+		outcome := "matched"
+		switch results[id] {
+		case store.RecheckGone:
+			outcome = "ruled_out"
+			ruledOut++
+		case store.RecheckUnread:
+			outcome = "unread"
+		case service.RecheckNoFile:
+			outcome = "no_file"
+		}
+		out = append(out, result{id, outcome})
+	}
+	s.audit(r, p, "finding.recheck", fmt.Sprintf("%d findings", len(in.IDs)), fmt.Sprintf("%d without a match any more", ruledOut))
+	s.writeJSON(w, http.StatusOK, map[string]any{"results": out})
 	return nil
 }
 
