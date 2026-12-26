@@ -26,6 +26,8 @@ import { visible } from '../components/text';
 interface SaveResult {
   id: number;
   matches?: number;
+  /** Why a list could not be loaded from its address. It is saved all the same. */
+  feed_error?: string;
 }
 
 const kindText = {
@@ -75,12 +77,14 @@ function RuleTable({ rules, isAdmin, onChanged }: { rules: RuleItem[]; isAdmin: 
       let input = feedSwitch(r, enabled);
       if (!r.feed) {
         // The list leaves out rule texts, and saving replaces the whole rule.
-        const { kind, name, body, note } = await api.get<Rule>(`/rules/${r.id}`);
-        input = { kind, name, body, note, enabled };
+        const { kind, name, body, note, feed_url } = await api.get<Rule>(`/rules/${r.id}`);
+        input = { kind, name, body, note, enabled, feed_url };
       }
       const saved = await api.put<SaveResult>(`/rules/${r.id}`, input);
       toast(
-        enabled && saved.matches !== undefined
+        saved.feed_error
+          ? `Enabled, but the list could not be loaded: ${saved.feed_error}`
+          : enabled && saved.matches !== undefined
           ? `Hash list enabled. ${matchText(saved.matches)}.`
           : enabled
             ? 'Rule enabled'
@@ -309,6 +313,9 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
   const [note, setNote] = useState(rule?.note ?? '');
   const [body, setBody] = useState(rule?.body ?? '');
   const [enabled, setEnabled] = useState(rule?.enabled ?? true);
+  const [feedUrl, setFeedUrl] = useState(rule?.feed_url ?? '');
+  const [feedKey, setFeedKey] = useState<string | null>(null);
+  const loaded = kind === 'hashes' && feedUrl.trim() !== '';
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -316,10 +323,15 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
     e.preventDefault();
     setBusy(true);
     setError('');
-    const input: RuleInput = { kind, name: name.trim(), body, enabled, note: note.trim() };
+    const input: RuleInput = { kind, name: name.trim(), body: loaded ? '' : body, enabled, note: note.trim() };
+    if (loaded) {
+      input.feed_url = feedUrl.trim();
+      if (feedKey !== null) input.feed_key = feedKey;
+    }
     try {
       const saved = rule ? await api.put<SaveResult>(`/rules/${rule.id}`, input) : await api.post<SaveResult>('/rules', input);
-      toast(saved.matches === undefined ? 'Saved' : `Saved. ${matchText(saved.matches)}.`);
+      if (saved.feed_error) toast(`Saved, but the list could not be loaded: ${saved.feed_error}`, 'error');
+      else toast(saved.matches === undefined ? 'Saved' : `Saved. ${matchText(saved.matches)}.`);
       navigate('/rules');
     } catch (err) {
       setError(errorText(err));
@@ -334,6 +346,43 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
         <TextField label="Name" required maxLength={80} readOnly={!isAdmin} value={name} onChange={(e) => setName(e.target.value)} />
         <TextField label="Note" optional maxLength={500} readOnly={!isAdmin} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
+      {kind === 'hashes' && (
+        <div className="field-row">
+          <TextField
+            label="Load from an address"
+            optional
+            type="url"
+            maxLength={2000}
+            placeholder="https://"
+            help="Loaded once a day. The list there has the format below. Leave empty to type the hashes in."
+            readOnly={!isAdmin}
+            value={feedUrl}
+            onChange={(e) => setFeedUrl(e.target.value)}
+          />
+          {loaded && (
+            <TextField
+              label="Request header"
+              optional
+              type="password"
+              autoComplete="off"
+              maxLength={1000}
+              placeholder={rule?.feed_key_set ? 'Stored. Type to replace it' : 'Auth-Key: …'}
+              help="For an address that wants a key, as “Name: value”. Stored encrypted and sent to this address only."
+              readOnly={!isAdmin}
+              value={feedKey ?? ''}
+              onChange={(e) => setFeedKey(e.target.value)}
+            />
+          )}
+        </div>
+      )}
+      {loaded ? (
+        <p className="muted">
+          {rule?.feed_url === feedUrl.trim() && rule.entries > 0
+            ? `${plural(rule.entries, 'hash', 'hashes')} loaded from there.`
+            : 'The hashes are loaded when you save.'}{' '}
+          One SHA-256 per line; text after the hash is its label, lines starting with # are ignored.
+        </p>
+      ) : (
       <TextArea
         label={kind === 'yara' ? 'Rule text' : 'Hashes'}
         help={
@@ -350,6 +399,7 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
+      )}
       {error && (
         <Notice tone="error" title="Not saved">
           <pre className="verbatim-block">{error}</pre>

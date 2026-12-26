@@ -454,6 +454,57 @@ func TestRulesAndHuntValidation(t *testing.T) {
 	}
 }
 
+func TestAHashListWithAnAddressIsCheckedAndItsKeyStaysInside(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	list := func(more map[string]any) map[string]any {
+		in := map[string]any{"kind": "hashes", "name": "public list", "enabled": false}
+		for k, v := range more {
+			in[k] = v
+		}
+		return in
+	}
+	for name, in := range map[string]map[string]any{
+		"plain http":           {"feed_url": "http://lists.example/sha256.txt"},
+		"a file":               {"feed_url": "file:///etc/passwd"},
+		"a broken header":      {"feed_url": "https://lists.example/sha256.txt", "feed_key": "no colon"},
+		"an address on a rule": {"kind": "yara", "body": "rule a { condition: true }", "feed_url": "https://lists.example/a.yar"},
+	} {
+		if code := e.do("POST", "/api/v1/rules", list(in), nil); code != 400 {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+	var saved struct{ ID int64 }
+	if code := e.do("POST", "/api/v1/rules", list(map[string]any{"feed_url": "https://lists.example/sha256.txt", "feed_key": "Auth-Key: k-123"}), &saved); code != 200 || saved.ID == 0 {
+		t.Fatalf("save: %d", code)
+	}
+	path := fmt.Sprintf("/api/v1/rules/%d", saved.ID)
+	var raw json.RawMessage
+	if code := e.do("GET", path, nil, &raw); code != 200 || strings.Contains(string(raw), "k-123") {
+		t.Fatalf("read: %d %s", code, raw)
+	}
+	var got struct {
+		FeedURL    string `json:"feed_url"`
+		FeedKeySet bool   `json:"feed_key_set"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil || got.FeedURL != "https://lists.example/sha256.txt" || !got.FeedKeySet {
+		t.Errorf("%+v %v", got, err)
+	}
+	// Saving without a header keeps the stored one; without an address it goes.
+	if code := e.do("PUT", path, list(map[string]any{"feed_url": "https://lists.example/sha256.txt", "name": "renamed"}), nil); code != 200 {
+		t.Fatalf("rename: %d", code)
+	}
+	if e.do("GET", path, nil, &got); !got.FeedKeySet {
+		t.Error("the header was lost by a save that did not name it")
+	}
+	if code := e.do("PUT", path, list(map[string]any{"body": strings.Repeat("ab", 32)}), nil); code != 200 {
+		t.Fatalf("turn into a typed list: %d", code)
+	}
+	if e.do("GET", path, nil, &got); got.FeedKeySet || got.FeedURL != "" {
+		t.Errorf("a typed list kept %+v", got)
+	}
+}
+
 func TestPasswordResetEndsSessionsAndDemotionReachesTokens(t *testing.T) {
 	e := newEnv(t)
 	e.setup()

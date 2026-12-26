@@ -118,6 +118,15 @@ tools made for attacks, such as Mimikatz, and your own rules count in full.
 
 Rules are stored in encoded form, so that a backup of Snaphound's own database does not match them.
 
+A hash list under *Own rules* is typed in or loaded from an address. Give it an `https://` address and the server
+fetches the list when you save and once a day from then on, and checks the files of all backups against it, including
+the ones scanned long ago. The list is plain text with one SHA-256 per line; text after the hash is its label and lines
+starting with `#` are ignored. For an address that wants a key, enter the request header it asks for, such as
+`Auth-Key: …`. It is stored encrypted, never shown again and sent to the server of that address only; a redirect to
+another server is refused. The request says nothing about your backups. A list that is empty, has a line that is no
+hash or is larger than 256 MiB is refused and the hashes loaded before stay; the page says why, and the next try
+follows six hours later.
+
 ## Incomplete snapshots
 
 A snapshot is shown as *incomplete* instead of clean when a file could not be read to the end, when an engine

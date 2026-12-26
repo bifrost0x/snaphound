@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
   incomplete instead of clean and raises an alert; the source says how many backups were checked.
 - Storage of a source: how full the datastore or the local disk is, when it runs full at the pace of the last two
   weeks, and an alert when that is near.
+- A hash list can be loaded from an `https://` address instead of typed in, with a request header for addresses that
+  want a key. It is fetched once a day and all backups are checked against it.
 - A list of known files. A harmless file that a YARA rule or ClamAV keeps matching is put on it once, by its SHA-256,
   from the finding or under *Own rules*. Its findings stay listed as false positives in every machine and in later
   backups. The path never excuses a file, and a hash on one of your hash lists is not excused.

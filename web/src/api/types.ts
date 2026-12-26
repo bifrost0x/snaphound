@@ -422,6 +422,9 @@ export interface RuleItem {
   feed: string;
   checked_at: string | null;
   feed_error: string;
+  /** Where a hash list is loaded from; empty for one that was typed in. */
+  feed_url: string;
+  feed_key_set: boolean;
 }
 
 export interface Rule extends Omit<RuleItem, 'bytes'> {
@@ -434,6 +437,9 @@ export interface RuleInput {
   body: string;
   enabled: boolean;
   note: string;
+  feed_url?: string;
+  /** A request header for the address; leave out to keep the stored one. */
+  feed_key?: string;
 }
 
 export interface HuntSpec {

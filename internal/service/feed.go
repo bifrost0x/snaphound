@@ -146,6 +146,7 @@ func (s *Service) feedLoop(ctx context.Context) {
 		if err != nil && ctx.Err() == nil && !errors.Is(err, ErrFeedBusy) {
 			s.Log.Warn("update rule feed", "error", err)
 		}
+		s.updateHashFeeds(ctx)
 		select {
 		case <-ctx.Done():
 			return

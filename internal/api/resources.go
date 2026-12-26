@@ -957,12 +957,17 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 		Body    string `json:"body"`
 		Enabled bool   `json:"enabled"`
 		Note    string `json:"note"`
+		// FeedURL is where a hash list is loaded from. FeedKey is a request
+		// header for it; nil keeps the stored one.
+		FeedURL string  `json:"feed_url"`
+		FeedKey *string `json:"feed_key"`
 	}
 	if err := decode(w, r, ruleBodyLimit, &in); err != nil {
 		return err
 	}
 	ctx := r.Context()
-	rule := store.Rule{Kind: in.Kind, Name: strings.TrimSpace(in.Name), Body: in.Body, Enabled: in.Enabled, Note: in.Note}
+	rule := store.Rule{Kind: in.Kind, Name: strings.TrimSpace(in.Name), Body: in.Body, Enabled: in.Enabled, Note: in.Note,
+		FeedURL: strings.TrimSpace(in.FeedURL)}
 	if r.Method == http.MethodPut {
 		id, err := pathID(r)
 		if err != nil {
@@ -992,11 +997,25 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 	if len(rule.Note) > 500 {
 		return bad("the note is too long")
 	}
-	if strings.TrimSpace(rule.Body) == "" {
+	loaded := rule.Kind == store.RuleHashes && rule.FeedURL != ""
+	if rule.FeedURL != "" && !loaded {
+		return bad("only a hash list can be loaded from an address")
+	}
+	if strings.TrimSpace(rule.Body) == "" && !loaded {
 		return bad("the rule text is empty")
 	}
 	switch rule.Kind {
 	case store.RuleHashes:
+		if loaded {
+			header := ""
+			if in.FeedKey != nil {
+				header = strings.TrimSpace(*in.FeedKey)
+			}
+			if err := service.CheckHashFeed(rule.FeedURL, header); err != nil {
+				return bad("%s", err.Error())
+			}
+			break
+		}
 		if _, err := store.ParseHashList(rule.Body); err != nil {
 			return bad("%s", err.Error())
 		}
@@ -1034,9 +1053,31 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 	}
 	s.audit(r, p, action, "rule:"+rule.Name, rule.Kind)
 	out := map[string]any{"id": id}
+	if loaded && in.FeedKey != nil {
+		var sealed []byte
+		if header := strings.TrimSpace(*in.FeedKey); header != "" {
+			if sealed, err = s.Svc.SealFeedKey(id, header); err != nil {
+				return err
+			}
+		}
+		if err := s.Store.SetFeedKey(ctx, id, sealed); err != nil {
+			return err
+		}
+	}
 	if rule.Kind == store.RuleYara {
 		if err := s.Svc.ReloadRules(context.WithoutCancel(ctx)); err != nil {
 			return err
+		}
+	} else if loaded {
+		// The list is stored with its address. What the download says is
+		// kept with it, and the next try comes by itself.
+		if rule.Enabled {
+			added, err := s.Svc.UpdateHashFeed(context.WithoutCancel(ctx), id)
+			if err != nil {
+				out["feed_error"] = err.Error()
+			} else {
+				out["matches"] = added
+			}
 		}
 	} else if rule.Enabled {
 		// The rule is stored. A client that gives up now must not leave the
