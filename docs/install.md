@@ -160,3 +160,34 @@ Without Docker, as root:
 ```sh
 runuser -u snaphound -- snaphound reset-password admin <<< 'new password'
 ```
+
+## If Snaphound is lost
+
+Snaphound only reads. Your backups do not need it, and a restore works without it. What it knows about them it can
+read again.
+
+With a copy of the data directory: install Snaphound as above, stop it, put the copy in place of the new data directory
+and start it. Accounts, sources, verdicts and settings are back. The stored credentials need the `master.key` from the
+same copy.
+
+Without a copy:
+
+1. Install Snaphound as above and open it with the new setup code.
+2. Add every source again. This needs the repository passwords, the token of the Proxmox Backup Server and its key
+   file. Snaphound cannot hand them out from a lost data directory, so keep them in a second place.
+3. Wait until Home shows nothing left to read. Each machine is read from its oldest backup to its newest, so until then
+   *last clean backup* names an older one than it will in the end.
+
+The verdicts come out the same as before, because they follow from the backups alone. This was tried with fifteen
+backups each in a restic repository and on a Proxmox Backup Server, with a day without a backup, a large deletion and an
+encryption among them: after deleting the installation with its data directory and installing it again, every verdict,
+every reason and the last clean backup of every machine were the same. A source is read back as far as the number of
+backups you set for it; older ones are listed without a verdict.
+
+Not coming back without the copy:
+
+- accounts, API tokens and the address of the regular signal. Scripts that ask before a copy need a new token, and
+  the number of the source in their address may have changed
+- where messages go, your own rules and lists of hashes, hunts
+- what you noted on findings, the results of the weekly self-test and read test, and the audit log
+- the record of backups that have been deleted on the backup server in the meantime

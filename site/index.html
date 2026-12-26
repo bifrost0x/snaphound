@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Snaphound – know which backup is clean</title>
-<meta name="description" content="Self-hosted software that inspects Proxmox Backup Server, restic, Kopia and Borg backups for ransomware encryption and malware, and names the last clean snapshot.">
+<title>Snaphound – notices when your backups go bad</title>
+<meta name="description" content="Self-hosted software that reads Proxmox Backup Server, restic, Kopia and Borg backups, tells you when one is missing, half empty, unreadable or encrypted, and names the last good one.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="Snaphound">
-<meta property="og:description" content="Know which backup is clean.">
+<meta property="og:description" content="Notices when your backups go bad.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://bifrost0x.github.io/snaphound/">
 <meta property="og:image" content="https://bifrost0x.github.io/snaphound/img/share.png">
@@ -35,9 +35,8 @@
   </header>
 
   <div class="wrap pitch">
-    <h1>Know which backup is clean.</h1>
-    <p class="lead">Your backup job also ran the night the ransomware did. Snaphound reads the Proxmox, restic, Kopia and Borg
-    backups you already have and names the last one from before.</p>
+    <h1>Notices when your backups go bad.</h1>
+    <p class="lead">Backups fail quietly: a drive was not mounted, a folder was deleted, a file can no longer be read, or something encrypted your data. Snaphound reads the backups you already have, tells you when one goes bad, and names the last good one.</p>
     <p class="actions"><a class="button" href="#install">Install Snaphound</a> <a class="quiet" href="https://github.com/bifrost0x/snaphound">Read the source</a></p>
   </div>
 
@@ -93,12 +92,47 @@
   <p class="caption">The start page of Snaphound on the morning of December 23. The trail above is the same one, with example data.</p>
 </section>
 
+<section class="wrap split">
+  <h2>It notices a backup that is missing, half empty or unreadable</h2>
+  <div class="say">
+    <p>Snaphound learns how often each machine is backed up and tells you when the next backup does not arrive.</p>
+    <p>A backup that suddenly holds far fewer files raises an alarm instead of counting as fine. That is what a drive that
+    was not mounted or a deleted folder looks like from the inside.</p>
+    <p>Files that cannot be read make a backup incomplete, never clean. Once a week random files of the newest backup are
+    read back and compared with what the scan saw.</p>
+  </div>
+</section>
+
+<section class="day">
+  <div class="wrap">
+    <h2>On the day, it tells you what to do next</h2>
+    <ol class="steps">
+      <li><b>The alarm reaches you.</b> ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, a few minutes after the backup was scanned.</li>
+      <li><b>The page names the last clean backup</b> of the machine and the night the trouble began.</li>
+      <li><b>You see what a restore costs:</b> which newer files it would lose and which missing ones it brings back.</li>
+      <li><b>You restore with your own tool.</b> Snaphound shows the command of restic, Kopia, Borg or Proxmox for exactly that snapshot, and lets you download single files.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="wrap split">
+  <h2>It tells you while there is still time</h2>
+  <div class="say">
+    <p>Your backup program deletes old backups on a schedule. Snaphound learns how long they are kept and warns before the
+    last good one goes.</p>
+    <p>One line in your script lets a copy to a second place start only after the newest backups were found clean.</p>
+    <p>It sends a regular signal to a monitor of your choice and stops sending when it does not do its work, so silence
+    never means that all is well.</p>
+  </div>
+</section>
+
 <section id="detection" class="wrap split">
   <div class="say">
     <h2>It sees the night everything changed</h2>
     <p>Snaphound compares each snapshot with the one before. Files that had a structure yesterday and are random data today, a new
     extension on everything, ransom notes in every folder: together they mark an encryption event.</p>
     <p>A system upgrade changes many files too, but it does not turn them into noise. The upgrades measured raised no alarm; one that leaves far fewer files behind does.</p>
+    <p>Measured on sets of 1,000 documents: an attack is noticed from 50 encrypted files in one night on, fewer in a single night mostly not, and one that was there before the first backup never.</p>
   </div>
   <figure class="diff">
     <table>
@@ -131,18 +165,6 @@
   </div>
 </section>
 
-<section class="day">
-  <div class="wrap">
-    <h2>On the day, it tells you what to do next</h2>
-    <ol class="steps">
-      <li><b>The alarm reaches you.</b> ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, a few minutes after the backup was scanned.</li>
-      <li><b>The page names the last clean backup</b> of the machine and the night the trouble began.</li>
-      <li><b>You see what a restore costs:</b> which newer files it would lose and which missing ones it brings back.</li>
-      <li><b>You restore with your own tool.</b> Snaphound shows the command of restic, Kopia, Borg or Proxmox for exactly that snapshot, and lets you download single files.</li>
-    </ol>
-  </div>
-</section>
-
 <section id="sources" class="wrap">
   <h2>Works with the backups you have</h2>
   <dl class="sources">
@@ -162,6 +184,7 @@
       <p>A clean verdict means that nothing was found. Without YARA rules, ClamAV or hash lists there is no malware detection, only
       the comparison between snapshots.</p>
       <p>Inside virtual machines not every file system can be read. What cannot be read is called incomplete, never clean.</p>
+      <p>It does not test whether a system boots from a backup or whether a database in it is consistent. It reads files; it does not start machines.</p>
       <p>It does not create, prune or restore backups, and it never writes to a repository.
       <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/detection.md">The method and its limits</a>,
       <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/measurements.md">how it did on real systems</a>.</p>

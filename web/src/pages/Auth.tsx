@@ -47,7 +47,7 @@ export function Login() {
   };
 
   return (
-    <AuthPage title="Sign in" intro="Know which backup is clean.">
+    <AuthPage title="Sign in" intro="Notices when your backups go bad.">
       <form className="stack" onSubmit={submit}>
         {error && <Notice tone="error">{error}</Notice>}
         <TextField
