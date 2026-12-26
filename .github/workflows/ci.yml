@@ -159,7 +159,9 @@ jobs:
   # everything above passed for that commit.
   image:
     needs: all-tests
-    if: ${{ github.event_name == 'push' && needs.all-tests.result == 'success' }}
+    # Without a status function a job is skipped as soon as one before it was,
+    # and after a merge lint, test and e2e are.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.all-tests.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
