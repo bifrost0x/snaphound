@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,9 +138,12 @@ func TestIncidentTellsWhatARestoreLoses(t *testing.T) {
 	if in, err := f.st.Incident(ctx, f.workload(), 10); err != nil || in != nil {
 		t.Fatalf("incident on a clean workload: %+v %v", in, err)
 	}
+	// The same bytes in every run: among random ones there is now and then a
+	// file that starts like a known format and does not count as encrypted.
+	noise := mrand.NewChaCha8([32]byte{1})
 	for i := range 100 {
 		data := make([]byte, 8192)
-		_, _ = rand.Read(data)
+		_, _ = noise.Read(data)
 		f.write("2026-11-04", fmt.Sprintf("docs/%03d.txt", i), data)
 	}
 	f.write("2026-11-04", "docs/HOW_TO_DECRYPT.txt", []byte("pay"))
