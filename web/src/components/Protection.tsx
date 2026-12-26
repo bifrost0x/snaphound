@@ -510,7 +510,7 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
         <Link to={`/snapshots/${i.first_id}`}>
           <DateTime value={i.first_at} />
         </Link>{' '}
-        is the first with {i.first_verdict === 'infected' ? 'malware' : w.deletion ? 'many missing files' : 'signs of encryption'}
+        is the first with {i.first_verdict === 'infected' ? 'malware' : w.deletion ? 'many missing files' : w.canary ? 'a canary file that changed or is gone' : 'signs of encryption'}
         {i.affected > 0 && (
           <>
             , and {plural(i.affected, w.kind === 'image' ? 'block' : 'file')} in the newest one {i.affected === 1 ? 'is' : 'are'} affected
@@ -545,7 +545,7 @@ export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDe
         )}
         {!w.deletion && !told && (
           <li>
-            <strong>Take the machine off the network</strong> if you find {what} you cannot explain. Restoring onto it while the attacker
+            <strong>Take the machine off the network</strong> if you find {w.canary ? 'a change' : what} you cannot explain. Restoring onto it while the attacker
             still has access does not help.
           </li>
         )}

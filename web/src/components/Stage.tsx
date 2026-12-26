@@ -27,6 +27,13 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
     ? `Go back to ${when(best)}. It is the last clean backup of ${name}.`
     : 'There is no clean one among the backups scanned so far.';
 
+  if ((w.latest_id === null || !newest) && w.unscanned?.state === 'skipped') {
+    return {
+      tone: 'none',
+      title: `${short} is listed, not read`,
+      text: `Snaphound cannot read the backups of ${name}. It still tells you when one is missing or of an unusual size.`,
+    };
+  }
   if (w.latest_id === null || !newest) {
     return { tone: 'none', title: `${short} is not scanned yet`, text: `The verdict on ${name} follows after the first scan.` };
   }
@@ -35,7 +42,7 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
     while (start > 0 && scanned[start - 1]!.look !== 'clean' && scanned[start - 1]!.look !== 'best') start--;
     while (start < scanned.length && !isBad(scanned[start]!.look)) start++;
     // Without an earlier backup in view the beginning is not known.
-    const since = start > 0 && scanned[start] ? ` ${w.deletion ? 'on' : 'since'} ${when(scanned[start]!)}` : '';
+    const since = start > 0 && scanned[start] ? ` ${w.deletion || w.canary ? 'on' : 'since'} ${when(scanned[start]!)}` : '';
     const infected = w.verdict === 'infected';
     const what = infected
       ? short === name
@@ -45,7 +52,9 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
         ? `${short} lost many files`
         : w.told
           ? `${short} is reported as compromised`
-          : `${short} looks encrypted`;
+          : w.canary
+            ? `A canary file of ${short === name ? name : 'this machine'} was touched`
+            : `${short} looks encrypted`;
     return { tone: 'bad', title: `${what}${since}`, text: back };
   }
   if (w.verdict === 'unknown') {

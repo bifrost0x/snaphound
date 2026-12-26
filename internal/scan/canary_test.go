@@ -39,6 +39,9 @@ func TestACanaryFileThatChangesOrGoesIsAnAlarm(t *testing.T) {
 	src.snaps = append(src.snaps, changedRest, with(other), with(other), with(whole), rest)
 	f.scanAll()
 	f.expect("clean", "clean", "suspicious", "suspicious", "clean", "suspicious")
+	if sums, err := f.st.WorkloadSummaries(ctx, 0); err != nil || len(sums) != 1 || !sums[0].Canary || sums[0].Deletion {
+		t.Errorf("the cause of the verdict: %+v %v", sums, err)
+	}
 
 	found, _, err := f.st.Findings(ctx, store.FindingFilter{Kind: store.KindAnomaly}, store.Page{})
 	if err != nil || len(found) != 2 {

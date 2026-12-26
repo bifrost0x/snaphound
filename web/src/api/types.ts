@@ -77,6 +77,8 @@ export interface Workload {
   deletion: boolean;
   /** The verdict rests on a report from outside alone. */
   told: boolean;
+  /** The verdict is about canary files alone. */
+  canary: boolean;
   open_findings: number;
   recent: Verdict[];
   /** Whether missing backups are reported. */
@@ -123,6 +125,8 @@ export interface Night {
   deletion: boolean;
   /** The verdict rests on a report from outside alone. */
   told: boolean;
+  /** The verdict is about canary files alone. */
+  canary: boolean;
 }
 
 export interface DrillCase {

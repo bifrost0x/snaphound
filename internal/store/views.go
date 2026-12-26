@@ -33,7 +33,9 @@ type WorkloadSummary struct {
 	// not about encryption.
 	Deletion bool `json:"deletion"`
 	// Told is set when the verdict rests on a report from outside alone.
-	Told         bool `json:"told"`
+	Told bool `json:"told"`
+	// Canary is set when the verdict is about canary files alone.
+	Canary       bool `json:"canary"`
 	OpenFindings int  `json:"open_findings"`
 	// Recent holds the verdicts of the newest scanned snapshots, oldest
 	// first, for the timeline strip.
@@ -72,7 +74,8 @@ SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, so.name, so.kind,
      SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL
        AND sn.seq > w.head_seq - 30 ORDER BY sn.seq)), ''),
   u.id, u.taken_at, u.state, u.error,
-  (SELECT CASE WHEN count(*) = 0 THEN 2 WHEN sum(f.rule <> 'mass-deletion') = 0 THEN 1 ELSE 0 END
+  (SELECT CASE WHEN count(*) = 0 THEN 2 WHEN sum(f.rule <> 'mass-deletion') = 0 THEN 1
+     WHEN sum(f.rule <> 'canary-file') = 0 THEN 3 ELSE 0 END
    FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id
    WHERE f.workload_id = w.id AND f.kind = 'anomaly' AND f.status <> 'false_positive'
      AND sn.seq > coalesce((SELECT max(c.seq) FROM snapshots c WHERE c.workload_id = w.id AND c.verdict = 'clean'), 0))
@@ -99,6 +102,7 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	}
 	w.Deletion = cause == causeDeletion && w.Verdict == VerdictSuspicious
 	w.Told = cause == causeTold && w.Verdict == VerdictSuspicious
+	w.Canary = cause == causeCanary && w.Verdict == VerdictSuspicious
 	if openID.Valid {
 		w.Unscanned = &Unscanned{ID: openID.Int64, TakenAt: unix(openAt.Int64), State: openState.String, Error: openError.String}
 	}

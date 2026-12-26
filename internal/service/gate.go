@@ -133,6 +133,8 @@ func judgeGate(w store.WorkloadSummary, opt GateOptions) GateMachine {
 		m.Reason = "many files disappeared"
 	case w.Told:
 		m.Reason = "the machine is reported as compromised"
+	case w.Canary:
+		m.Reason = "a canary file was changed or is gone"
 	default:
 		m.Reason = "signs of encryption"
 	}
