@@ -166,8 +166,8 @@ runuser -u snaphound -- snaphound reset-password admin <<< 'new password'
 Every user can turn on a second factor under *Settings → Account*: signing in then asks for the password and a code
 of six digits from an authenticator app (TOTP). Snaphound shows the key once, as text and as a link for the phone that
 holds the app; it does not draw a QR code. The key is stored encrypted with `master.key`. A code works once, and wrong
-codes count against the same limit as wrong passwords. API tokens are not affected, so keep them as carefully as
-before.
+codes count against the same limit as wrong passwords. Turning it on signs the user out everywhere else. API tokens
+are not affected, so keep them as carefully as before.
 
 The clocks of the server and the phone have to agree to within half a minute. Without the phone, an administrator
 removes the second factor of a user under *Settings → Users*. For the last administrator:

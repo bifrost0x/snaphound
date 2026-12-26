@@ -169,6 +169,12 @@ func (s *Store) UseTOTPStep(ctx context.Context, id, step int64) (bool, error) {
 	return n == 1, nil
 }
 
+// EndOtherSessions signs a user out everywhere but in the session given.
+func (s *Store) EndOtherSessions(ctx context.Context, id int64, keep []byte) error {
+	_, err := s.w.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, id, keep)
+	return err
+}
+
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	return mapErr(s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)

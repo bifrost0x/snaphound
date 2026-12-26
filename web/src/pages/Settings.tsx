@@ -775,7 +775,7 @@ function SecondFactor() {
     setMade(null);
     setCode('');
     await refresh();
-    toast('Second factor turned on');
+    toast('Second factor turned on. Other sessions were signed out.');
   });
 
   if (made && !user.second_factor) {

@@ -20,6 +20,9 @@ const (
 	zipTail = 22 + 65535
 	// maxInflate bounds what is unpacked of one file to see that it ends well.
 	maxInflate = 8 << 30
+	// zstdWindow bounds the memory a zstd file may ask for. A file that wants
+	// more is not judged.
+	zstdWindow = 128 << 20
 )
 
 // Incomplete says what is wrong with a file that should be whole.
@@ -115,7 +118,7 @@ func (c *Checker) unpack() {
 			r = bzip2.NewReader(pr)
 		default:
 			var d *zstd.Decoder
-			if d, err = zstd.NewReader(pr, zstd.WithDecoderConcurrency(1)); err == nil {
+			if d, err = zstd.NewReader(pr, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(zstdWindow)); err == nil {
 				defer d.Close()
 				r = d
 			}

@@ -857,7 +857,9 @@ func TestSecondFactor(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Until the first code it does not count.
-	if status, _ := login(""); status != 200 {
+	jar, _ := cookiejar.New(nil)
+	other := &env{t: t, url: e.url, client: &http.Client{Jar: jar}}
+	if status := other.do("POST", "/api/v1/login", map[string]string{"username": "admin", "password": "correct horse 1"}, nil); status != 200 {
 		t.Fatalf("sign-in before the first code: %d", status)
 	}
 	if code := e.do("PUT", "/api/v1/account/second-factor", map[string]string{"code": "000000"}, nil); code != 400 {
@@ -876,6 +878,9 @@ func TestSecondFactor(t *testing.T) {
 		t.Fatalf("session: %d %+v", code, sess)
 	}
 
+	if code := other.do("GET", "/api/v1/session", nil, nil); code != 401 {
+		t.Errorf("a session opened with the password alone survived: %d", code)
+	}
 	if status, asked := login(""); status != 401 || !asked {
 		t.Errorf("sign-in without a code: %d %v", status, asked)
 	}

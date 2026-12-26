@@ -377,6 +377,10 @@ func (s *Server) confirmTOTP(w http.ResponseWriter, r *http.Request, p *principa
 		return bad("wrong code; check the clock of your phone and try the next one")
 	}
 	s.logins.reset(key)
+	// A session somebody else holds was opened with the password alone.
+	if err := s.Store.EndOtherSessions(r.Context(), u.ID, p.sessionHash); err != nil {
+		return err
+	}
 	s.audit(r, p, "second_factor.on", "user:"+u.Username, "")
 	s.writeJSON(w, http.StatusNoContent, nil)
 	return nil
