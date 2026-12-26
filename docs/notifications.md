@@ -14,6 +14,8 @@ the service took the message; only your phone can tell whether it arrived.
 | Snapshot could not be scanned completely | high |
 | Snapshot is incomplete because files in it could not be read | high |
 | Read test found files that are damaged or cannot be read | high |
+| The backup server's own check found damaged data in a backup | high |
+| The storage of a source is nearly full or will be within two weeks | high |
 | Regular report, on Monday or the first of the month at 08:00 server time | sent whatever the severity |
 
 A message that is refused is tried again with growing pauses. The overview shows when a channel does not get through.

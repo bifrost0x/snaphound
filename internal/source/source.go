@@ -36,6 +36,9 @@ type Snapshot struct {
 	Time         time.Time
 	// Size is the logical size in bytes, 0 when unknown.
 	Size int64
+	// Verify is what the backup server's own check found, "" where there is
+	// no such check.
+	Verify string
 }
 
 // Entry is one regular file (or one block of a disk image) in a snapshot.

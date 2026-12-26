@@ -2127,3 +2127,22 @@ progress::-moz-progress-bar {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* Storage of a source */
+
+.source-usage {
+  display: grid;
+  gap: 6px;
+}
+
+.source-usage progress {
+  max-width: 22rem;
+}
+
+.source-usage progress.low::-webkit-progress-value {
+  background: var(--suspicious-fill);
+}
+
+.source-usage progress.low::-moz-progress-bar {
+  background: var(--suspicious-fill);
+}

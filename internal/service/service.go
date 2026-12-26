@@ -482,6 +482,12 @@ func (s *Service) sync(ctx context.Context, src store.Source) (store.SyncResult,
 	if err := s.Store.SetSourceAccess(ctx, src.ID, access); err != nil {
 		return store.SyncResult{}, err
 	}
+	used, total, err := source.Usage(ctx, a, src.Config)
+	if err != nil {
+		s.Log.Warn("read how full the storage is", "source", src.Name, "error", err)
+	} else if err := s.Store.SetSourceUsage(ctx, src.ID, used, total); err != nil {
+		return store.SyncResult{}, err
+	}
 	s.mu.Lock()
 	current := s.sources[src.ID] == a
 	s.mu.Unlock()
@@ -492,7 +498,7 @@ func (s *Service) sync(ctx context.Context, src store.Source) (store.SyncResult,
 	for _, sn := range snaps {
 		found = append(found, store.DiscoveredSnapshot{
 			WorkloadKey: sn.Workload, WorkloadName: sn.WorkloadName, WorkloadKind: sn.Kind,
-			NativeID: sn.ID, Label: sn.Label, TakenAt: sn.Time, Size: sn.Size,
+			NativeID: sn.ID, Label: sn.Label, TakenAt: sn.Time, Size: sn.Size, Verify: sn.Verify,
 		})
 	}
 	return s.Store.SyncSnapshots(ctx, src.ID, src.Backfill, found)
@@ -830,6 +836,12 @@ func (s *Service) alertLoop(ctx context.Context) {
 		}
 		if err := s.announceExpiry(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look for clean backups that expire", "error", err)
+		}
+		if err := s.announceFailedChecks(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look for backups the server found damaged", "error", err)
+		}
+		if err := s.announceStorage(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look for storage that runs full", "error", err)
 		}
 		if err := s.queueReports(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			s.Log.Error("write report", "error", err)

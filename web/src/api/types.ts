@@ -185,6 +185,8 @@ export interface Snapshot {
   gone: boolean;
   discovered_at: string;
   scanned_at: string | null;
+  /** The backup server's own check: passed, failed, never run, or no such check. */
+  verify: 'ok' | 'failed' | 'none' | '';
 }
 
 export interface SnapshotDetail {
@@ -378,6 +380,10 @@ export interface Source {
   last_error: string;
   /** Whether the credentials could delete backups; empty while unknown. */
   can_delete: '' | 'yes' | 'no';
+  /** How full the storage is; null where that cannot be told. */
+  usage: { used: number; total: number; full_in_days: number | null; low: boolean } | null;
+  /** Backups by the result of the backup server's own check; null where there is none. */
+  checks: { ok?: number; failed?: number; none?: number } | null;
 }
 
 export interface SourceInput {

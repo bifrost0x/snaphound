@@ -573,6 +573,11 @@ type sourceView struct {
 	// SecretSet names the secret fields that hold a value. The values
 	// themselves never leave the server.
 	SecretSet []string `json:"secret_set"`
+	// Usage is how full the storage is, nil where that cannot be told.
+	Usage *store.Usage `json:"usage"`
+	// Checks counts the backups by what the backup server's own check found:
+	// "ok", "failed" and "none". Nil where there is no such check.
+	Checks map[string]int `json:"checks"`
 }
 
 func (s *Server) viewSource(src store.Source) sourceView {
@@ -591,9 +596,22 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, _ *principa
 	if err != nil {
 		return err
 	}
+	usage, err := s.Store.SourceUsage(r.Context())
+	if err != nil {
+		return err
+	}
+	checks, err := s.Store.CheckCounts(r.Context())
+	if err != nil {
+		return err
+	}
 	out := make([]sourceView, 0, len(list))
 	for _, src := range list {
-		out = append(out, s.viewSource(src))
+		v := s.viewSource(src)
+		if u, ok := usage[src.ID]; ok {
+			v.Usage = &u
+		}
+		v.Checks = checks[src.ID]
+		out = append(out, v)
 	}
 	s.writeJSON(w, http.StatusOK, out)
 	return nil

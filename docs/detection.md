@@ -73,6 +73,23 @@ Files flagged as infected or encrypted are left out. Each file is compared with 
 different is listed in `SNAPHOUND-INCOMPLETE.txt` in the archive. Owners, permissions and links are not kept; use the
 command of the backup program for those. Every download is in the audit log.
 
+## The backup server's own check
+
+Proxmox Backup Server can verify its backups: it reads every chunk and compares checksums. Snaphound reads the result
+with each sync. A backup whose check failed is *Incomplete* instead of *Clean*, whatever Snaphound itself found, and
+raises one alert. If a later check passes, the verdict follows. The source on *Machines → Connected backups* says how
+many backups were checked, and tells you when none were, which means that no verify job is set up on the server.
+Snaphound never starts a check itself. restic, Kopia and Borg keep no such result that could be read without writing
+to the repository; for them the [read test](#read-test) is what there is.
+
+## Storage that runs full
+
+A backup that finds no room fails or is cut short. With each sync Snaphound reads how full the storage of a source is:
+the datastore of a Proxmox Backup Server, or the file system of a local repository or snapshot directory. One reading a
+day is kept. From the readings of the last two weeks it estimates when the storage is full, once they span three days.
+An alert goes out when less than a tenth is free or the storage will be full within two weeks, and again only after it
+had room in between. For repositories at a cloud provider or behind SFTP nothing is read.
+
 ## Missing backups
 
 After four backups at different times Snaphound knows the usual interval. The next backup is overdue after twice that
