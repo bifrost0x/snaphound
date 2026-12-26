@@ -9,9 +9,11 @@ looked at the newest backups.
 ```sh
 curl -sS --fail-with-body -X POST --retry 90 --retry-delay 60 --retry-connrefused \
   -H "Authorization: Bearer $(cat /root/snaphound.token)" \
-  http://snaphound.lan:8484/api/v1/sources/1/gate \
-  && your-copy-command
+  http://snaphound.lan:8484/api/v1/sources/1/gate
 ```
+
+The command succeeds only when the newest backups are clean. Join your copy command to it with `&&`, or let the script
+stop when it fails.
 
 *Sources → Copy only clean backups* shows this command with the right address. Create a token with the role Viewer under
 *Settings → API tokens* and store it in a file that only the user of the script can read (`chmod 600`).

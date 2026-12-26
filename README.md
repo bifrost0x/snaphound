@@ -89,7 +89,8 @@ docker compose up -d
 docker compose exec snaphound snaphound setup-code
 ```
 
-Open <http://127.0.0.1:8484>, enter the setup code and create the administrator. The port is bound to the
+Open <http://127.0.0.1:8484>, enter the setup code and create the administrator. The last command needs the folder of
+`compose.yaml`; the page shows one that runs from anywhere on the Docker host. The port is bound to the
 loopback address until you change `SNAPHOUND_BIND`.
 
 *Connect a backup* lists what was found in the folder from `SNAPHOUND_BACKUPS`; the rest asks for an address and a

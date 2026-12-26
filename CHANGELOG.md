@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Home leads a new administrator through the first steps: connect a backup, wait for the first scan, add a channel
+  for messages.
+- The setup page shows the command that prints the setup code, with the ID of the container, so that it runs from any
+  directory on the Docker host.
+- Proxmox Backup Server: machines show the name of the guest next to the ID, taken from the notes of the backups.
+- Proxmox Backup Server: the commands for a read-only token take the name of the datastore, check that it exists, can be
+  run again and print the token ID and secret.
+
+### Fixed
+
+- Proxmox Backup Server: a token without rights for a datastore is reported as such, with the commands that grant
+  them, instead of "Something went wrong".
+- A failed test of a new backup shows the reason instead of "Something went wrong".
+- The command for copying only clean backups no longer ends in a placeholder that fails when pasted.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

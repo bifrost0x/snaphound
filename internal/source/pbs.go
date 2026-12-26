@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/klauspost/compress/zstd"
 
@@ -283,6 +284,10 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 		if err := s.getJSON(ctx, "snapshots", s.nsQuery(ns), &list); err != nil {
 			return nil, err
 		}
+		guests, err := s.guestNames(ctx, ns, list)
+		if err != nil {
+			return nil, err
+		}
 		for _, p := range list {
 			if !pbsID.MatchString(p.ID) || (p.Type != "vm" && p.Type != "ct" && p.Type != "host") || p.Time <= 0 {
 				continue
@@ -309,6 +314,10 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 			if ns != "" {
 				name = ns + ": " + name
 			}
+			files := name + " (files)"
+			if guest := guests[group]; guest != "" {
+				name, files = name+NameSep+guest, files+NameSep+guest
+			}
 			t := time.Unix(p.Time, 0).UTC()
 			snap := Snapshot{
 				ID:           group + "/" + t.Format("2006-01-02T15:04:05Z"),
@@ -321,12 +330,64 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 			}
 			snaps = append(snaps, snap)
 			if s.vmFiles && p.Type == "vm" && kind == KindImage {
-				snap.Workload, snap.WorkloadName, snap.Kind = key+filesSuffix, name+" (files)", KindFiles
+				snap.Workload, snap.WorkloadName, snap.Kind = key+filesSuffix, files, KindFiles
 				snaps = append(snaps, snap)
 			}
 		}
 	}
 	return snaps, nil
+}
+
+// NameSep stands between the ID of a machine and the name people know it
+// by. What is in front of it is the name the machine has without one.
+const NameSep = " · "
+
+// guestNames tells what the machines of a namespace are called, by
+// "type/id". Proxmox Backup Server only knows IDs such as vm/121. The name
+// is in the notes: Proxmox VE writes the name of the guest into those of
+// every backup, and the notes of a group, where somebody wrote some, say it
+// on purpose and win.
+func (s *pbsSource) guestNames(ctx context.Context, ns string, snaps []pbsSnapshot) (map[string]string, error) {
+	var groups []struct {
+		Type    string `json:"backup-type"`
+		ID      string `json:"backup-id"`
+		Comment string `json:"comment"`
+	}
+	if err := s.getJSON(ctx, "groups", s.nsQuery(ns), &groups); err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	newest := map[string]int64{}
+	for _, p := range snaps {
+		group := p.Type + "/" + p.ID
+		if p.Time > newest[group] {
+			newest[group], names[group] = p.Time, guestName(p.Comment, p.ID)
+		}
+	}
+	for _, g := range groups {
+		if name := guestName(g.Comment, g.ID); name != "" {
+			names[g.Type+"/"+g.ID] = name
+		}
+	}
+	return names, nil
+}
+
+// guestName is the first line of a note as far as it can serve as a name.
+func guestName(note, id string) string {
+	name := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, firstLine(note))
+	name = strings.TrimSpace(strings.ReplaceAll(name, strings.TrimSpace(NameSep), " "))
+	if r := []rune(name); len(r) > 60 {
+		name = strings.TrimSpace(string(r[:60]))
+	}
+	if name == id {
+		return ""
+	}
+	return name
 }
 
 func firstLine(s string) string {

@@ -21,6 +21,9 @@ docker compose up -d
 docker compose exec snaphound snaphound setup-code
 ```
 
+The last command prints the setup code and has to run in this folder. The page that asks for the code shows a command
+that runs from any directory.
+
 This pulls `ghcr.io/bifrost0x/snaphound:latest`, the newest release. Set `SNAPHOUND_IMAGE` in `.env` to a version such
 as `ghcr.io/bifrost0x/snaphound:0.1.0` to stay on it. To update, run `docker compose pull && docker compose up -d`. To
 build the image from the source, run `make image` in a checkout of the repository and set
@@ -80,8 +83,10 @@ Dockhand deploys the compose file straight from this repository and runs the rel
 | `SNAPHOUND_UID`, `SNAPHOUND_GID` | owner of these repositories, see above. Set them before the first start |
 | `COMPOSE_PROFILES`, `SNAPHOUND_CLAMD` | `clamav` and `clamav:3310` for ClamAV |
 
-The interface is on port 8484. For the first administrator it asks for a code: open the shell of the container in
-Dockhand and run `snaphound setup-code`. Every start makes a new code until the account exists, so do this before
+The interface is on port 8484. For the first administrator it asks for a code and shows the command that prints it,
+`docker exec` with the ID of the container, which runs from any directory on the Docker host. Or open the shell of the
+container in Dockhand and run `snaphound setup-code`. `docker compose exec` does not work here, because the compose file
+is not in a folder of yours. Every start makes a new code until the account exists, so do this before
 you let others reach the port.
 
 To update, deploy the stack again or switch on scheduled sync. Accounts, settings and results are in the volume

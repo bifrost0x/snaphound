@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, RuleItem, Workload } from '../api/types';
 import { EngineNotice } from '../components/EngineStatus';
+import { FirstSteps } from '../components/FirstSteps';
 import { IconCheck, IconPlus, IconUnknown, IconWarning } from '../components/icons';
 import { Hound } from '../components/Hound';
 import { Dots } from '../components/Trail';
@@ -184,7 +185,7 @@ export function Overview() {
                     <h1 className="stage-title">Show me your backups</h1>
                     <p className="stage-lead">
                       Snaphound reads each one, without changing it, and tells you which was the last clean one.
-                      {!isAdmin && ' An administrator has to connect them first.'}
+                      {isAdmin ? ' Three steps get you there.' : ' An administrator has to connect them first.'}
                     </p>
                   </div>
                   {isAdmin && (
@@ -200,6 +201,7 @@ export function Overview() {
                   <Hound className="hound-stage" />
                 </div>
               </Scene>
+              {isAdmin && <FirstSteps overview={overview.data!} />}
             </section>
           ) : (
             <div className="stack-lg">
@@ -223,6 +225,7 @@ export function Overview() {
                   Nothing has been found in the <Link to="/sources">connected backups</Link> yet. Snaphound keeps looking.
                 </Empty>
               )}
+              {isAdmin && <FirstSteps overview={overview.data!} />}
               <div className="overview-columns">
                 <Panel title="Recent scans" flush>
                   {activity.length > 0 ? (

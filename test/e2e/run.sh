@@ -28,7 +28,7 @@ hostpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "
 cleanup() {
   docker rm -f "$pbs" "$remote" >/dev/null 2>&1 || true
   if [ -n "${LOG:-}" ]; then docker logs "$name" > "$LOG" 2>&1 || true; fi
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$name" "$name-named" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   [ -n "${KEEP:-}" ] || docker volume rm "$fixtures" >/dev/null 2>&1 || true
 }
@@ -75,6 +75,26 @@ start() {
 
 status=0
 start
+# The page shows a command for the setup code that is built from this answer.
+# It has to print the code from any directory, and nothing may be told for a
+# container with a host name of its own.
+shown=$(curl -fsS "http://127.0.0.1:$port/api/v1/setup" | sed -n 's/.*"container":"\([0-9a-f]*\)".*/\1/p')
+if [ -z "$shown" ] || [ "$(cd / && docker exec "$shown" snaphound setup-code)" != "$SNAPHOUND_E2E_SETUP_CODE" ]; then
+  echo "FAIL: 'docker exec ${shown:-?} snaphound setup-code' does not print the setup code" >&2
+  exit 1
+fi
+docker run -d --name "$name-named" --hostname backup-host --tmpfs /run/snaphound:mode=0700,uid=10001,gid=10001 \
+  --tmpfs /var/lib/snaphound:mode=0700,uid=10001,gid=10001 "${mounts[@]}" "$image" serve >/dev/null
+named=
+for _ in $(seq 1 50); do
+  if named=$(docker exec "$name-named" wget -qO- http://127.0.0.1:8484/api/v1/setup 2>/dev/null); then break; fi
+  sleep 0.2
+done
+docker rm -f "$name-named" >/dev/null
+case "$named" in
+  *'"container":""'*'"in_container":true'*) ;;
+  *) echo "FAIL: setup state with a host name of its own: $named" >&2; exit 1 ;;
+esac
 SNAPHOUND_E2E_URL="http://127.0.0.1:$port" go test -tags e2e -count=1 -timeout 30m -run TestEndToEnd ./test/e2e/ "$@" || status=$?
 
 if [ -n "${BROWSER:-}" ] && [ "$status" -eq 0 ]; then
@@ -110,6 +130,14 @@ if [ -n "${PBS:-}" ] && [ "$status" -eq 0 ]; then
     SNAPHOUND_E2E_PBS_TOKEN_ID='snaphound@pbs!scan' SNAPHOUND_E2E_PBS_TOKEN="$token" \
     SNAPHOUND_E2E_PBS_FINGERPRINT="$fingerprint" SNAPHOUND_E2E_PBS_KEY="$key" \
     go test -tags e2e -count=1 -timeout 30m -run TestProxmoxBackupServer ./test/e2e/ "$@" || status=$?
+  if [ -n "${BROWSER:-}" ] && [ "$status" -eq 0 ]; then
+    # A second datastore, and a token that may read nothing yet.
+    bare=$(docker exec "$pbs" sh -c 'mkdir /second && proxmox-backup-manager datastore create second /second >/dev/null 2>&1 &&
+      proxmox-backup-manager user create bare@pbs && proxmox-backup-manager user generate-token bare@pbs t' |
+      sed -n 's/.*"value": *"\([^"]*\)".*/\1/p')
+    SNAPHOUND_E2E_URL="http://127.0.0.1:$port" SNAPHOUND_E2E_PBS="$pbs:8007" SNAPHOUND_E2E_PBS_CONTAINER="$pbs" \
+      SNAPHOUND_E2E_PBS_BARE="bare@pbs!t $bare" node web/test/pbs.mjs || status=$?
+  fi
 fi
 
 after=$(digest)

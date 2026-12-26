@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
+	"github.com/bifrost0x/snaphound/internal/source"
 	"github.com/bifrost0x/snaphound/internal/store"
 )
 
@@ -72,16 +74,8 @@ func (s *Service) CheckGate(ctx context.Context, src store.Source, opt GateOptio
 		wanted[m] = false
 	}
 	for _, w := range list {
-		_, byName := wanted[w.Name]
-		_, byKey := wanted[w.Key]
-		if len(wanted) > 0 && !byName && !byKey {
+		if len(wanted) > 0 && !asked(wanted, w.Name, w.Key) {
 			continue
-		}
-		if byName {
-			wanted[w.Name] = true
-		}
-		if byKey {
-			wanted[w.Key] = true
 		}
 		if !present[w.ID] {
 			continue // nothing left to copy
@@ -104,6 +98,20 @@ func (s *Service) CheckGate(ctx context.Context, src store.Source, opt GateOptio
 		}
 	}
 	return g, nil
+}
+
+// asked marks the names a machine was asked for by and tells whether there
+// was one. Besides its name and its key that is the name without what its
+// backups carry in their notes, as it was called before that was shown.
+func asked(wanted map[string]bool, name, key string) bool {
+	plain, _, _ := strings.Cut(name, source.NameSep)
+	found := false
+	for _, n := range []string{name, plain, key} {
+		if _, ok := wanted[n]; ok {
+			wanted[n], found = true, true
+		}
+	}
+	return found
 }
 
 func judgeGate(w store.WorkloadSummary, opt GateOptions) GateMachine {
