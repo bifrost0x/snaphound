@@ -1,6 +1,7 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Builds the same history in a restic, a Borg and a Kopia repository and as
-# plain snapshot directories. Runs inside the Snaphound image, as root.
+# plain snapshot directories. Runs inside the Snaphound image, as root, where
+# the shell is the one of BusyBox.
 #
 #   step 1      baseline
 #   step 2-3    ordinary edits
@@ -18,7 +19,7 @@ export HOME=/tmp/e2e-home KOPIA_CHECK_FOR_UPDATES=false
 export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes BORG_RELOCATED_REPO_ACCESS_IS_OK=yes
 
 rm -rf "$data" "$HOME" "${out:?}"/*
-mkdir -p "$data"/{docs,scans,photos,downloads} "$HOME" "$out/dir"
+mkdir -p "$data/docs" "$data/scans" "$data/photos" "$data/downloads" "$HOME" "$out/dir"
 
 text() { awk -v s="$1" -v n="${2:-300}" 'BEGIN { for (i = 0; i < n; i++) print s " quarterly report with ordinary words in ordinary order" }'; }
 
@@ -36,11 +37,10 @@ borg init --encryption=repokey "$out/borg"
 kopia repository create filesystem --path "$out/kopia" --password "$pass" >/dev/null 2>&1
 
 snapshot() {
-  local n=$1
   restic -q -r "$out/restic" backup --host nas "$data"
-  (cd "$data" && borg create "$out/borg::nas-$n" .)
+  (cd "$data" && borg create "$out/borg::nas-$1" .)
   kopia snapshot create "$data" >/dev/null 2>&1
-  cp -a "$data" "$out/dir/daily-2026-11-0$n"
+  cp -a "$data" "$out/dir/daily-2026-11-0$1"
   sleep 2
 }
 

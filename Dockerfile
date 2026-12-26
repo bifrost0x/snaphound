@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/snaphound ./cmd/snaphound
 
 # restic and Kopia are taken from their upstream releases, pinned by digest.
-# Borg, YARA and the SSH client come from Debian.
+# Borg, YARA and the SSH client come from Alpine.
 FROM debian:trixie-slim AS tools
 ARG TARGETARCH
 ARG RESTIC_VERSION=0.20.0
@@ -50,12 +50,13 @@ RUN set -eu; mkdir -p /out/licenses/restic /out/licenses/kopia; \
     tar -xzf kopia.tgz --strip-components=1 -C /out/licenses/kopia "kopia-${KOPIA_VERSION}-linux-${karch}/LICENSE"; \
     chmod 0755 /out/restic /out/kopia
 
-FROM debian:trixie-slim AS runtime-base
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates borgbackup yara openssh-client \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 10001 snaphound \
-    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /var/lib/snaphound --shell /usr/sbin/nologin snaphound \
+# Alpine ships newer releases of these than Debian and fixes them sooner. The
+# upgrade takes fixes that are newer than the base image.
+FROM alpine:3.24 AS runtime-base
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates borgbackup yara openssh-client-default \
+    && addgroup -g 10001 snaphound \
+    && adduser -u 10001 -G snaphound -H -h /var/lib/snaphound -s /sbin/nologin -D snaphound \
     && install -d -o snaphound -g snaphound -m 0700 /var/lib/snaphound /run/snaphound \
     && install -d -m 0755 /backups
 COPY --from=tools /out/restic /out/kopia /usr/local/bin/

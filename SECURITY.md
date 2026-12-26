@@ -36,6 +36,8 @@ switches the public YARA rules on, the service fetches them from github.com once
   `SNAPHOUND_MASTER_KEY` from a secret store to separate the two.
 - restic, Kopia, Borg, YARA and ClamAV parse untrusted data in memory-unsafe or complex code. They run in the same
   container as the service, without privileges, but not in a sandbox of their own.
+- restic and Kopia are included as their projects release them. A flaw in a library they were built with stays until
+  their next release; the weekly scan lists those.
 - Administrators can point sources and webhooks at any address the service can reach.
 - Alerts name workloads, snapshots and up to a few reasons. ntfy.sh, Telegram, Meta and mail providers can read them.
   Use a self-hosted service if they must not.
