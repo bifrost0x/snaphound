@@ -7,7 +7,7 @@ interface.
 | --- | --- | --- |
 | `SNAPHOUND_LISTEN` | `:8484` | address of the web interface |
 | `SNAPHOUND_DATA_DIR` | `/var/lib/snaphound` | database, key, tool caches |
-| `SNAPHOUND_RUN_DIR` | `/run/snaphound` | files under scan and credentials that a tool needs as a file; use volatile storage. Its contents are deleted on start |
+| `SNAPHOUND_RUN_DIR` | `/run/snaphound`, in the image `/run/snaphound/work` | files under scan and credentials that a tool needs as a file; use volatile storage. Its contents are deleted on start |
 | `SNAPHOUND_ALLOWED_ROOTS` | `/backups` | directories local repositories may be in, separated by `:` |
 | `SNAPHOUND_MASTER_KEY` | | base64 key that encrypts stored credentials; replaces the key file |
 | `SNAPHOUND_MASTER_KEY_FILE` | `<data>/master.key` | key file, created on first start |

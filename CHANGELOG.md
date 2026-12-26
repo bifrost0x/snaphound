@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The container no longer restarts in a loop when `/run/snaphound` is a tmpfs without options, as in a compose file
+  exported from a running container. The service keeps its volatile files in a private directory inside it.
+- A data or run directory that the service user cannot write to is named in the error, with the user and the fix.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
