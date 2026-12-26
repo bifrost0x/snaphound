@@ -279,24 +279,10 @@ export function ProtectionPage() {
           return (
             <Async state={rules}>
               {(r) => {
-                const [ransomware, malware, , missing, messages, self] = guards(o, r).map((g) => g.state);
+                const [missing, messages, self, ransomware, malware] = guards(o, r).map((g) => g.state);
                 return (
                   <div className="stack-lg">
                     <ul className="guards">
-                      <Guard
-                        state={ransomware!}
-                        title="Ransomware"
-                        action={blind[0] && <ButtonLink to={`/workloads/${blind[0].id}`}>Show</ButtonLink>}
-                      >
-                        Compares every backup with the one before and raises the alarm when many files were encrypted or disappeared.
-                        {blind.length > 0
-                          ? ` The weekly practice attack went unnoticed in ${blind.length === 1 ? visibleText(blind[0]?.name ?? '') : plural(blind.length, 'machine')}.`
-                          : Number.isFinite(smallest)
-                            ? ` The weekly practice attack was noticed from ${plural(smallest, 'file')} on.`
-                            : ' A practice attack tests this every week.'}
-                      </Guard>
-                      <MalwareGuard state={malware!} overview={o} rules={r} onChanged={reload} />
-                      <ClamGuard overview={o} />
                       <Guard
                         state={missing!}
                         title="Missing backups"
@@ -336,6 +322,20 @@ export function ProtectionPage() {
                               : `${alerts.proven} of ${plural(alerts.channels, 'channel')} accepted the last message.`}
                       </Guard>
                       <SelfGuard state={self!} beat={o.heartbeat} onChanged={overview.reload} />
+                      <Guard
+                        state={ransomware!}
+                        title="Ransomware"
+                        action={blind[0] && <ButtonLink to={`/workloads/${blind[0].id}`}>Show</ButtonLink>}
+                      >
+                        Compares every backup with the one before and raises the alarm when many files were encrypted or disappeared.
+                        {blind.length > 0
+                          ? ` The weekly practice attack went unnoticed in ${blind.length === 1 ? visibleText(blind[0]?.name ?? '') : plural(blind.length, 'machine')}.`
+                          : Number.isFinite(smallest)
+                            ? ` The weekly practice attack was noticed from ${plural(smallest, 'file')} on.`
+                            : ' A practice attack tests this every week.'}
+                      </Guard>
+                      <MalwareGuard state={malware!} overview={o} rules={r} onChanged={reload} />
+                      <ClamGuard overview={o} />
                     </ul>
                     <ul className="choices">
                       {' '}
