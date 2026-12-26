@@ -58,7 +58,7 @@ type Unscanned struct {
 }
 
 const workloadSummarySelect = `
-SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, so.name, so.kind,
+SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, w.holds_malware, so.name, so.kind,
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state IN ('pending', 'scanning') AND sn.gone = 0),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state = 'failed'),
@@ -69,7 +69,7 @@ SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, so.name, so.kind,
      ORDER BY sn.seq DESC LIMIT 1),
   (SELECT sn.taken_at FROM snapshots sn WHERE sn.workload_id = w.id AND sn.verdict = 'clean' AND sn.seq IS NOT NULL AND sn.gone = 0
      ORDER BY sn.seq DESC LIMIT 1),
-  (SELECT count(*) FROM findings f WHERE f.workload_id = w.id AND f.status = 'open' AND f.kind <> 'sensitive'),
+  (SELECT count(*) FROM findings f WHERE f.workload_id = w.id AND f.status = 'open' AND f.kind <> 'sensitive' AND NOT ` + weakMatch + `),
   coalesce((SELECT group_concat(verdict) FROM (
      SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL
        AND sn.seq > w.head_seq - 30 ORDER BY sn.seq)), ''),
@@ -94,7 +94,7 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	var openID, openAt sql.NullInt64
 	var openState, openError sql.NullString
 	var cause int
-	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.SourceName, &w.SourceKind,
+	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware, &w.SourceName, &w.SourceKind,
 		&w.Snapshots, &w.Pending, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
 		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &cause)
 	if err != nil {
@@ -255,7 +255,7 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 	}
 
 	rows, err = s.r.QueryContext(ctx,
-		`SELECT severity, count(*) FROM findings WHERE status = 'open' AND kind <> 'sensitive' GROUP BY severity`)
+		`SELECT severity, count(*) FROM findings f WHERE status = 'open' AND kind <> 'sensitive' AND NOT `+weakMatch+` GROUP BY severity`)
 	if err != nil {
 		return o, err
 	}

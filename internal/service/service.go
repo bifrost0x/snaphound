@@ -179,7 +179,7 @@ func (s *Service) Start(ctx context.Context) error {
 		s.Log.Error("signature rules could not be loaded; scans wait until this is fixed", "error", err)
 	}
 	s.lastPass.Store(time.Now().Unix())
-	s.wg.Add(7 + s.cfg.ScanWorkers)
+	s.wg.Add(8 + s.cfg.ScanWorkers)
 	go s.heartbeatLoop(ctx)
 	go s.feedLoop(ctx)
 	go s.drillLoop(ctx)
@@ -187,6 +187,7 @@ func (s *Service) Start(ctx context.Context) error {
 	go s.alertLoop(ctx)
 	go s.syncLoop(ctx)
 	go s.huntLoop(ctx)
+	go s.recheckLoop(ctx)
 	for i := 0; i < s.cfg.ScanWorkers; i++ {
 		go s.scanLoop(ctx)
 	}

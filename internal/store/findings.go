@@ -158,6 +158,23 @@ type Finding struct {
 	// file version; nil LastSeq means it is still present.
 	FirstSeq *int64 `json:"first_seq"`
 	LastSeq  *int64 `json:"last_seq"`
+	// Evidence is set for findings of YARA, ClamAV and hash lists.
+	Evidence *Evidence `json:"evidence"`
+}
+
+// Evidence is what else speaks for a signature finding. Without any of it the
+// finding rests on one rule of one engine.
+type Evidence struct {
+	// Confirmed is set when a second source agrees.
+	Confirmed bool `json:"confirmed"`
+	// HashList is an enabled hash list that holds the content.
+	HashList string `json:"hash_list"`
+	// BothEngines is set when YARA and ClamAV both flagged the content.
+	BothEngines bool `json:"both_engines"`
+	// Unusual is set when the same backup has a finding about unusual changes.
+	Unusual bool `json:"unusual"`
+	// ReadAgain is when the file was last read again and a rule still matched.
+	ReadAgain *time.Time `json:"read_again"`
 }
 
 // FindingFilter narrows a findings query. Zero values do not filter.
@@ -171,7 +188,14 @@ type FindingFilter struct {
 	// ExcludeSensitive hides sensitive-data findings, which are an
 	// inventory rather than alerts.
 	ExcludeSensitive bool
+	// Weak narrows to the matches of weak rules ("only") or leaves them out
+	// ("none"). They are hints that change no verdict and raise no alert.
+	Weak string
 }
+
+// weakMatch selects the matches of weak YARA rules: rules that only call
+// something unusual, or that recognise a tool administrators use as well.
+const weakMatch = `(f.kind = 'indicator' AND f.engine = 'yara')`
 
 func (f FindingFilter) where() (string, []any) {
 	var conds []string
@@ -195,6 +219,12 @@ func (f FindingFilter) where() (string, []any) {
 	if f.ExcludeSensitive {
 		add("f.kind <> 'sensitive'")
 	}
+	switch f.Weak {
+	case "only":
+		add(weakMatch)
+	case "none":
+		add("NOT " + weakMatch)
+	}
 	if f.Query != "" {
 		q := "%" + escapeLike(f.Query) + "%"
 		add(`(f.path LIKE ? ESCAPE '\' OR f.rule LIKE ? ESCAPE '\' OR f.sha256 LIKE ? ESCAPE '\')`, q, q, q)
@@ -207,7 +237,13 @@ func (f FindingFilter) where() (string, []any) {
 
 const findingSelect = `SELECT f.id, f.workload_id, w.name, f.snapshot_id, sn.taken_at, f.kind, f.severity,
 	f.engine, f.rule, f.path, f.sha256, f.detail, f.status, f.status_by, f.status_at, f.created_at,
-	v.first_seq, v.last_seq
+	v.first_seq, v.last_seq,
+	coalesce((SELECT r.name FROM ioc_hashes i JOIN rules r ON r.id = i.rule_id AND r.enabled = 1
+	          WHERE f.sha256 <> '' AND i.sha256 = f.sha256 LIMIT 1), ''),
+	(SELECT count(DISTINCT o.engine) FROM findings o
+	 WHERE f.sha256 <> '' AND o.sha256 = f.sha256 AND o.engine IN ('yara', 'clamav') AND o.kind = 'malware'),
+	EXISTS (SELECT 1 FROM findings a WHERE a.snapshot_id = f.snapshot_id AND a.kind = 'anomaly' AND a.status <> 'false_positive'),
+	f.recheck_at
 	FROM findings f
 	JOIN workloads w ON w.id = f.workload_id
 	JOIN snapshots sn ON sn.id = f.snapshot_id
@@ -218,11 +254,24 @@ func scanFinding(row interface{ Scan(...any) error }) (Finding, error) {
 	var taken, created int64
 	var statusAt, first, last sql.NullInt64
 	var detail string
+	var ev Evidence
+	var engines int
+	var readAgain int64
 	err := row.Scan(&f.ID, &f.WorkloadID, &f.WorkloadName, &f.SnapshotID, &taken, &f.Kind, &f.Severity,
 		&f.Engine, &f.Rule, &f.Path, &f.SHA256, &detail, &f.Status, &f.StatusBy, &statusAt, &created,
-		&first, &last)
+		&first, &last, &ev.HashList, &engines, &ev.Unusual, &readAgain)
 	if err != nil {
 		return f, mapErr(err)
+	}
+	switch f.Engine {
+	case "yara", "clamav", "hashlist":
+		ev.BothEngines = engines > 1
+		ev.Confirmed = ev.HashList != "" || ev.BothEngines || ev.Unusual
+		if readAgain > 0 {
+			t := unix(readAgain)
+			ev.ReadAgain = &t
+		}
+		f.Evidence = &ev
 	}
 	f.SnapshotTime, f.CreatedAt, f.StatusAt = unix(taken), unix(created), nullUnix(statusAt)
 	f.Detail = json.RawMessage(detail)
@@ -304,6 +353,8 @@ func (s *Store) AddFindings(ctx context.Context, items []VersionFinding) (int, e
 	added := 0
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		touched := map[int64]struct{}{}
+		// The newest backup of each machine that got a finding of malware.
+		newest := map[int64][2]int64{} // workload -> seq, snapshot
 		n := now()
 		for _, it := range items {
 			var workloadID, firstSeq int64
@@ -346,6 +397,12 @@ func (s *Store) AddFindings(ctx context.Context, items []VersionFinding) (int, e
 			}
 			added++
 			touched[workloadID] = struct{}{}
+			if (it.Kind == KindMalware || it.Kind == KindIOC) && firstSeq >= newest[workloadID][0] {
+				newest[workloadID] = [2]int64{firstSeq, snapshotID}
+			}
+		}
+		if err := applyHeld(ctx, tx, 0); err != nil {
+			return err
 		}
 		for id := range touched {
 			if err := recomputeVerdicts(ctx, tx, id); err != nil {
@@ -353,9 +410,29 @@ func (s *Store) AddFindings(ctx context.Context, items []VersionFinding) (int, e
 			}
 		}
 		// A hash list may have reached content that the list of known files had settled.
-		return applyKnownFiles(ctx, tx, 0)
+		if err := applyKnownFiles(ctx, tx, 0); err != nil {
+			return err
+		}
+		// Malware that turns up in a backup scanned long ago is news as well:
+		// one message per machine, unless the finding was ruled out at once.
+		for _, at := range newest {
+			if err := alertLater(ctx, tx, at[1]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return added, err
+}
+
+// alertLater has the alert loop report a scanned snapshot again, if it holds
+// an open finding of malware.
+func alertLater(ctx context.Context, tx *sql.Tx, snapshotID int64) error {
+	_, err := tx.ExecContext(ctx,
+		`UPDATE snapshots SET alert = 'verdict' WHERE id = ? AND alert = '' AND state = 'scanned' AND EXISTS (
+		   SELECT 1 FROM findings f WHERE f.snapshot_id = snapshots.id AND f.status = 'open' AND f.kind IN ('malware', 'ioc'))`,
+		snapshotID)
+	return err
 }
 
 // VersionFinding is a finding against an already indexed file version.

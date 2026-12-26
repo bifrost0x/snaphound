@@ -20,6 +20,10 @@ export interface Session {
   user: User;
   csrf: string;
   version: string;
+  /** An administrator requires a second factor of everybody. */
+  require_second_factor: boolean;
+  /** This user has to set one up before anything else. */
+  must_set_second_factor: boolean;
 }
 
 export interface SetupState {
@@ -59,6 +63,8 @@ export interface Workload {
   name: string;
   kind: 'files' | 'image';
   head_seq: number;
+  /** The machine keeps malware on purpose; its signature findings are ruled out. */
+  holds_malware: boolean;
   source_name: string;
   source_kind: string;
   snapshots: number;
@@ -350,6 +356,20 @@ export interface Finding {
   created_at: string;
   first_seq: number | null;
   last_seq: number | null;
+  /** Set for findings of YARA, ClamAV and hash lists. */
+  evidence: Evidence | null;
+}
+
+/** What else speaks for a signature finding. */
+export interface Evidence {
+  confirmed: boolean;
+  /** An enabled hash list that holds the content. */
+  hash_list: string;
+  both_engines: boolean;
+  /** The same backup has a finding about unusual changes. */
+  unusual: boolean;
+  /** When the file was last read again and a rule still matched. */
+  read_again: string | null;
 }
 
 export interface FieldSpec {

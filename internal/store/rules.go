@@ -75,6 +75,9 @@ func ParseHashList(body string) ([]IOC, error) {
 
 var errNoHash = errors.New("not a SHA-256 hash")
 
+// shorterHash is an MD5 or SHA-1, which a list may hold next to SHA-256.
+var shorterHash = regexp.MustCompile(`^([0-9a-fA-F]{32}|[0-9a-fA-F]{40})$`)
+
 // parseHashLine reads one line of a hash list. ok is false for a line that
 // holds nothing.
 func parseHashLine(line string) (ioc IOC, ok bool, err error) {
@@ -83,14 +86,27 @@ func parseHashLine(line string) (ioc IOC, ok bool, err error) {
 		return IOC{}, false, nil
 	}
 	fields := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' || r == ',' || r == ';' })
-	if len(fields) == 0 || !sha256Hex.MatchString(strings.Trim(fields[0], `"`)) {
+	// Public lists put a date in front of the hash, or mix in MD5 and SHA-1.
+	at, other := -1, false
+	for i, f := range fields {
+		f = strings.Trim(f, `"`)
+		if sha256Hex.MatchString(f) {
+			at = i
+			break
+		}
+		other = other || shorterHash.MatchString(f)
+	}
+	if at < 0 {
+		if other {
+			return IOC{}, false, nil
+		}
 		return IOC{}, false, errNoHash
 	}
-	label := strings.Trim(strings.TrimSpace(strings.Join(fields[1:], " ")), `"`)
+	label := strings.TrimSpace(strings.ReplaceAll(strings.Join(fields[at+1:], " "), `"`, ""))
 	if len(label) > 200 {
 		label = label[:200]
 	}
-	return IOC{SHA256: strings.ToLower(strings.Trim(fields[0], `"`)), Label: label}, true, nil
+	return IOC{SHA256: strings.ToLower(strings.Trim(fields[at], `"`)), Label: label}, true, nil
 }
 
 // packed marks the text of a rule that packBody has encoded.
@@ -236,6 +252,28 @@ func (s *Store) EnabledYara(ctx context.Context) (own, feeds []string, err error
 		}
 	}
 	return own, feeds, rows.Err()
+}
+
+// DisabledYara returns the texts of the YARA rules that are switched off.
+func (s *Store) DisabledYara(ctx context.Context) ([]string, error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT body FROM rules WHERE kind = 'yara' AND enabled = 0 ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		b, err := unpackBody(raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }
 
 // SaveRule inserts (ID 0) or updates a rule. For hash lists the indicator

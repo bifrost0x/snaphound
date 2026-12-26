@@ -730,10 +730,7 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 		if _, err := tx.ExecContext(ctx, `DELETE FROM stage_manifest WHERE snapshot_id = ?`, snapshotID); err != nil {
 			return err
 		}
-		if err := applyKnownFiles(ctx, tx, workloadID); err != nil {
-			return err
-		}
-		return recomputeVerdicts(ctx, tx, workloadID)
+		return settle(ctx, tx, workloadID)
 	})
 }
 

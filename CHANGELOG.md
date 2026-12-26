@@ -30,7 +30,8 @@ All notable changes to this project are documented here. The format follows
   (`.tar`, `.tar.gz`, `.tar.zst`) are read file by file. Archives of virtual machines are listed, so that a missing
   backup or one of an unusual size is noticed; their disks are not read.
 - A second factor for the sign-in: a code from an authenticator app (TOTP), turned on by each user under
-  *Settings → Account*. `snaphound reset-second-factor <user>` removes it for a lost phone.
+  *Settings → Account*. `snaphound reset-second-factor <user>` removes it for a lost phone. An administrator can
+  require it of everybody under *Settings → Users*; a user without one then sets it up before anything else.
 - A hash list can be loaded from an `https://` address instead of typed in, with a request header for addresses that
   want a key. It is fetched once a day and all backups are checked against it.
 - A machine can be reported as compromised from a given time on, on its page or by a program through
@@ -44,6 +45,17 @@ All notable changes to this project are documented here. The format follows
 - A list of known files. A harmless file that a YARA rule or ClamAV keeps matching is put on it once, by its SHA-256,
   from the finding or under *Own rules*. Its findings stay listed as false positives in every machine and in later
   backups. The path never excuses a file, and a hash on one of your hash lists is not excused.
+- A second check of every finding of YARA, ClamAV and the hash lists. A finding says whether a second source confirms
+  it: its hash on one of your hash lists, both engines, or unusual changes in the same backup. Its file is read from the
+  backup again whenever the rules change; when no rule of today matches the same content any more, the finding is
+  ruled out, and it is open again if a later rule set matches.
+- The second check covers the findings that are already stored, also the ones of earlier versions. A finding of YARA
+  takes the rank its rule has today, as a hint or as malware.
+- *Findings → Ruled out* lists the findings that do not count, with the reason. The list of alerts holds the rest.
+- A machine can be marked as holding malware on purpose, for a honeypot or a collection of samples. What YARA, ClamAV
+  and the hash lists find there is ruled out; unusual changes and canary files count as before.
+- Hash lists from public collections: the address of the list of signature-base can be filled in with one click, and
+  lists with a date before the hash or with MD5 and SHA-1 lines next to the SHA-256 are read.
 - Home leads a new administrator through the first steps: connect a backup, wait for the first scan, add a channel
   for messages.
 - The setup page shows the command that prints the setup code, with the ID of the container, so that it runs from any
@@ -60,6 +72,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Matches of weak rules, such as the ones for `socat` or `nmap`, have a list of their own under *Findings → Weak
+  matches*. They are no longer counted as open findings, also not in the metric `snaphound_open_findings`. They never
+  changed a verdict or raised an alert.
 - The image `latest` now follows the main branch: it is published after every merge once the tests passed. Releases
   publish their version numbers only. Pin `SNAPHOUND_IMAGE` to a version to stay on a release.
 - README, site and sign-in page start with what goes wrong most often: a backup that is missing, half empty or
@@ -68,6 +83,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Malware that a hash list or a hunt finds in a backup scanned earlier raises an alert, once per machine. Before, the
+  verdict changed without a message.
 - Proxmox Backup Server: a token without rights for a datastore is reported as such, with the commands that grant
   them, instead of "Something went wrong".
 - A failed test of a new backup shows the reason instead of "Something went wrong".

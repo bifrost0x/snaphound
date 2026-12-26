@@ -64,6 +64,17 @@ var (
 	commonTool = regexp.MustCompile(`(?i)(?:^|_)(?:socat|nping|nmap|nbtscan|microsocks|chisel|gost|frp|ngrok|processhacker|advancedrun)(?:_|$)`)
 )
 
+// RuleNames lists the rules that a text of YARA rules defines.
+func RuleNames(body string) []string {
+	var out []string
+	for line := range strings.Lines(body) {
+		if m := ruleName.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
 // weakRules lists the weak rules of a feed.
 func weakRules(feed string) map[string]bool {
 	weak := map[string]bool{}
@@ -403,6 +414,19 @@ func (m *Manager) ClamChanged(ctx context.Context) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return (err == nil) != m.st.ClamAvailable || v != m.st.ClamVersion
+}
+
+// Runs reports whether the Set scans with the engine of that name.
+func (s *Set) Runs(engine string) bool {
+	switch {
+	case s == nil:
+		return false
+	case engine == "yara":
+		return len(s.yaraRules) > 0
+	case engine == "clamav":
+		return s.clamAddr != ""
+	}
+	return false
 }
 
 // Active reports whether the Set has any engine to run.

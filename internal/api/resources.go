@@ -33,6 +33,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/account/second-factor", s.guard(anyRole, s.startTOTP))
 	m.HandleFunc("PUT "+v+"/account/second-factor", s.guard(anyRole, s.confirmTOTP))
 	m.HandleFunc("DELETE "+v+"/account/second-factor", s.guard(anyRole, s.removeTOTP))
+	m.HandleFunc("PUT "+v+"/second-factor-policy", s.guard(admin, s.setFactorPolicy))
+	// The same with POST: some proxies drop the body of a DELETE.
+	m.HandleFunc("POST "+v+"/account/second-factor/off", s.guard(anyRole, s.removeTOTP))
 
 	m.HandleFunc("GET "+v+"/overview", s.guard(anyRole, s.overview))
 	m.HandleFunc("GET "+v+"/system", s.guard(anyRole, s.system))
@@ -46,6 +49,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}/canaries", s.guard(anyRole, s.listCanaries))
 	m.HandleFunc("PUT "+v+"/workloads/{id}/canaries", s.guard(admin, s.setCanaries))
 	m.HandleFunc("GET "+v+"/workloads/{id}/incident-report", s.guard(anyRole, s.incidentReport))
+	m.HandleFunc("PUT "+v+"/workloads/{id}/holds-malware", s.guard(admin, s.setHoldsMalware))
 	m.HandleFunc("PUT "+v+"/workloads/{id}/reported", s.guard(admin, s.report))
 	m.HandleFunc("DELETE "+v+"/workloads/{id}/reported", s.guard(admin, s.withdrawReport))
 	m.HandleFunc("POST "+v+"/reported", s.guard(admin, s.reportByName))
@@ -386,6 +390,27 @@ func (s *Server) setCanaries(w http.ResponseWriter, r *http.Request, p *principa
 	return s.listCanaries(w, r, p)
 }
 
+// setHoldsMalware marks a machine that keeps malware on purpose, such as a
+// honeypot, or takes the mark away.
+func (s *Server) setHoldsMalware(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := s.Store.SetHoldsMalware(r.Context(), id, in.On); err != nil {
+		return err
+	}
+	s.audit(r, p, "workload.holds_malware", "workload:"+strconv.FormatInt(id, 10), strconv.FormatBool(in.On))
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 // reportInput is what somebody outside knows about a compromised machine.
 type reportInput struct {
 	// Machine is the name of the machine, where the address does not say it.
@@ -638,6 +663,12 @@ func (s *Server) listFindings(w http.ResponseWriter, r *http.Request, _ *princip
 		WorkloadID: queryInt(r, "workload"), SnapshotID: queryInt(r, "snapshot"),
 		Kind: q.Get("kind"), Status: q.Get("status"), Severity: q.Get("severity"), Query: q.Get("q"),
 		ExcludeSensitive: q.Get("kind") == "" && q.Get("sensitive") != "1",
+	}
+	switch q.Get("weak") {
+	case "1":
+		f.Weak = "only"
+	case "0":
+		f.Weak = "none"
 	}
 	list, total, err := s.Store.Findings(r.Context(), f, page(r))
 	if err != nil {

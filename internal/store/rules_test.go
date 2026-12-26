@@ -63,3 +63,29 @@ func TestRulesAreNotStoredInPlainText(t *testing.T) {
 		}
 	}
 }
+
+func TestHashListsOfPublicCollectionsAreRead(t *testing.T) {
+	const a = "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"
+	lines := map[string]string{
+		a + ";Some campaign report": "Some campaign report",
+		`"2026-12-01 10:00:00", "` + a + `", "0123456789abcdef0123456789abcdef", "exe"`: "0123456789abcdef0123456789abcdef exe",
+		a: "",
+	}
+	for line, label := range lines {
+		ioc, ok, err := parseHashLine(line)
+		if err != nil || !ok || ioc.SHA256 != a || ioc.Label != label {
+			t.Errorf("%q: %+v %v %v", line, ioc, ok, err)
+		}
+	}
+	// An MD5 or SHA-1 next to the others is left out, anything else is an error.
+	for _, line := range []string{"0123456789abcdef0123456789abcdef;old sample", "0123456789abcdef0123456789abcdef01234567 x"} {
+		if _, ok, err := parseHashLine(line); ok || err != nil {
+			t.Errorf("%q: %v %v", line, ok, err)
+		}
+	}
+	for _, line := range []string{"<html>", "sha256_hash,md5_hash", a[:63]} {
+		if _, _, err := parseHashLine(line); err == nil {
+			t.Errorf("%q was taken for a line of a hash list", line)
+		}
+	}
+}

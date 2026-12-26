@@ -19,14 +19,15 @@ func TestAMachineOnTheListWithoutABackupAlertsOnce(t *testing.T) {
 	}
 	if _, err := svc.Store.SyncSnapshots(ctx, src[0].ID, 100, []store.DiscoveredSnapshot{
 		{WorkloadKey: "vm/121", WorkloadName: "vm/121 · webserver", WorkloadKind: "image", NativeID: "x", TakenAt: src[0].CreatedAt},
+		{WorkloadKey: "lab\x1fct/7\x1fimages", WorkloadName: "lab: ct/7 (disk images) · proxy", WorkloadKind: "image", NativeID: "y", TakenAt: src[0].CreatedAt},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SetExpected(ctx, []string{" NAS ", "nas", "Webserver", "vm/121", "db01", ""}); err != nil {
+	if err := svc.SetExpected(ctx, []string{" NAS ", "nas", "Webserver", "vm/121", "db01", "", "ct/7", "lab: ct/7"}); err != nil {
 		t.Fatal(err)
 	}
 	list, err := svc.Expected(ctx)
-	if err != nil || len(list) != 4 {
+	if err != nil || len(list) != 6 {
 		t.Fatalf("%+v %v", list, err)
 	}
 	for _, e := range list {

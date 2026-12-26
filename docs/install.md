@@ -182,6 +182,11 @@ Without Docker, as root:
 runuser -u snaphound -- snaphound reset-second-factor admin
 ```
 
+An administrator who has a second factor can require it of everybody under *Settings → Users*. A user without one
+then sees only the page that sets it up, and the API answers `403` to that session for
+everything else. API tokens keep working. Removing the second factor of a user leads them to the same page at their
+next click.
+
 A version of Snaphound older than this feature does not know the second factor: after a rollback to it, the password
 alone signs in.
 

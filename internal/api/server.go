@@ -109,6 +109,8 @@ type principal struct {
 	viaToken    bool
 	sessionHash []byte
 	csrf        string
+	// secondFactor tells whether the user signs in with one.
+	secondFactor bool
 }
 
 func (p *principal) admin() bool { return p.Role == store.RoleAdmin }
@@ -287,7 +289,7 @@ func (s *Server) authenticate(r *http.Request) (*principal, error) {
 			s.Log.Warn("touch session", "error", err)
 		}
 	}
-	return &principal{Name: u.Username, Role: u.Role, UserID: u.ID, sessionHash: hash, csrf: se.CSRF}, nil
+	return &principal{Name: u.Username, Role: u.Role, UserID: u.ID, sessionHash: hash, csrf: se.CSRF, secondFactor: u.SecondFactor}, nil
 }
 
 // sameOrigin reports whether a browser-supplied Origin header names this
@@ -335,6 +337,14 @@ func (s *Server) guard(role string, h handler) http.HandlerFunc {
 				return
 			}
 		}
+		if must, err := s.mustSetFactor(r, p); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if must && !accountPath(r.URL.Path) {
+			s.writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "set up the second factor first; an administrator requires it", "second_factor_required": true})
+			return
+		}
 		if role == admin && !p.admin() {
 			s.fail(w, r, errForbidden)
 			return
@@ -343,6 +353,26 @@ func (s *Server) guard(role string, h handler) http.HandlerFunc {
 			s.fail(w, r, err)
 		}
 	}
+}
+
+const requireFactorSetting = "require_second_factor"
+
+// mustSetFactor tells whether the caller has to set up a second factor
+// before anything else. Tokens are not people and have none.
+func (s *Server) mustSetFactor(r *http.Request, p *principal) (bool, error) {
+	if p.viaToken || p.secondFactor {
+		return false, nil
+	}
+	v, err := s.Store.Setting(r.Context(), requireFactorSetting)
+	return v == "1", err
+}
+
+// accountPath tells whether a request is one that a user without the
+// required second factor still needs: to see who they are, to set it up and
+// to sign out.
+func accountPath(p string) bool {
+	p = strings.TrimPrefix(p, "/api/v1")
+	return p == "/session" || p == "/logout" || strings.HasPrefix(p, "/account/")
 }
 
 // open wraps a handler that needs no authentication.

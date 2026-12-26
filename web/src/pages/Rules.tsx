@@ -305,6 +305,9 @@ const placeholder = {
     '# one SHA-256 per line, an optional label after it\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty file',
 };
 
+/** Hashes from published reports; MD5 and SHA-1 lines in it are left out. */
+const signatureBase = 'https://raw.githubusercontent.com/Neo23x0/signature-base/master/iocs/hash-iocs.txt';
+
 function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
   const navigate = useNavigate();
   const isAdmin = useIsAdmin();
@@ -346,6 +349,22 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
         <TextField label="Name" required maxLength={80} readOnly={!isAdmin} value={name} onChange={(e) => setName(e.target.value)} />
         <TextField label="Note" optional maxLength={500} readOnly={!isAdmin} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
+      {kind === 'hashes' && !rule && isAdmin && !loaded && body === '' && (
+        <p className="muted">
+          A public list to start with: hashes of malware from published reports, kept by the signature-base project.{' '}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setName(name || 'signature-base');
+              setFeedUrl(signatureBase);
+            }}
+          >
+            Fill in its address
+          </button>
+          . Snaphound then asks GitHub for it once a day.
+        </p>
+      )}
       {kind === 'hashes' && (
         <div className="field-row">
           <TextField
@@ -380,7 +399,7 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
           {rule?.feed_url === feedUrl.trim() && rule.entries > 0
             ? `${plural(rule.entries, 'hash', 'hashes')} loaded from there.`
             : 'The hashes are loaded when you save.'}{' '}
-          One SHA-256 per line; text after the hash is its label, lines starting with # are ignored.
+          One SHA-256 per line; text after the hash is its label, lines starting with # are ignored, and so are lines with an MD5 or SHA-1.
         </p>
       ) : (
       <TextArea

@@ -510,8 +510,17 @@ function UserDialog({ user, onClose, onSaved }: { user?: User; onClose: () => vo
 }
 
 function Users() {
-  const { user: me } = useSession();
+  const { user: me, require_second_factor: required } = useSession();
+  const { refresh } = useSessionStatus();
   const { confirm, toast } = useFeedback();
+  const requireFactor = async (on: boolean) => {
+    try {
+      await api.put('/second-factor-policy', { required: on });
+      await refresh();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  };
   const users = useApi<User[]>('/users');
   const [editing, setEditing] = useState<User | 'new' | null>(null);
 
@@ -545,6 +554,10 @@ function Users() {
         }
       >
         Administrators manage everything, viewers have read-only access.
+      </SectionHead>
+      <SectionHead action={<Switch label="Everybody needs a second factor" checked={required} onChange={(on) => void requireFactor(on)} />}>
+        Everybody needs a second factor. Who has none sets it up at the next click. API tokens are not affected. You need one yourself
+        before you can turn this on.
       </SectionHead>
       <Async state={users}>
         {(list) => (
@@ -752,7 +765,7 @@ function Tokens() {
 }
 
 /** The code of an authenticator app as a second step of the sign-in. */
-function SecondFactor() {
+export function SecondFactor() {
   const { user } = useSession();
   const { refresh } = useSessionStatus();
   const { toast } = useFeedback();
@@ -762,7 +775,7 @@ function SecondFactor() {
 
   const change = useSubmit(async () => {
     if (user.second_factor) {
-      await api.del('/account/second-factor', { password });
+      await api.post('/account/second-factor/off', { password });
       await refresh();
       toast('Second factor turned off');
     } else {

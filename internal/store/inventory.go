@@ -170,6 +170,8 @@ type Workload struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
 	HeadSeq  int64  `json:"head_seq"`
+	// HoldsMalware marks a machine that keeps malware on purpose.
+	HoldsMalware bool `json:"holds_malware"`
 }
 
 type Snapshot struct {
@@ -364,8 +366,11 @@ func (s *Store) SyncSnapshots(ctx context.Context, sourceID int64, backfill int,
 					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					 ON CONFLICT (workload_id, native_id) DO UPDATE SET gone = 0, label = excluded.label, verify = excluded.verify,
 					   owner = excluded.owner, crypt = excluded.crypt,
-					   state = CASE WHEN error IN (?, ?) THEN excluded.state ELSE state END,
-					   error = CASE WHEN error IN (?, ?) THEN excluded.error ELSE error END`,
+					   state = CASE WHEN error IN (?, ?) THEN excluded.state WHEN `+rewritten+` THEN 'pending' ELSE state END,
+					   error = CASE WHEN error IN (?, ?) THEN excluded.error WHEN `+rewritten+` THEN '' ELSE error END,
+					   attempts = CASE WHEN `+rewritten+` THEN 0 ELSE attempts END,
+					   retry_at = CASE WHEN `+rewritten+` THEN 0 ELSE retry_at END,
+					   size = CASE WHEN `+rewritten+` THEN excluded.size ELSE size END`,
 					w.id, d.NativeID, d.Label, taken, d.Size, state, errText, n, d.Verify, d.Owner, d.Crypt,
 					errVanished, errFuture, errVanished, errFuture)
 				if err != nil {
@@ -447,8 +452,8 @@ func sortDiscovered(list []DiscoveredSnapshot) {
 func (s *Store) Workload(ctx context.Context, id int64) (Workload, error) {
 	var w Workload
 	err := s.r.QueryRowContext(ctx,
-		`SELECT id, source_id, key, name, kind, head_seq FROM workloads WHERE id = ?`, id).
-		Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq)
+		`SELECT id, source_id, key, name, kind, head_seq, holds_malware FROM workloads WHERE id = ?`, id).
+		Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware)
 	return w, mapErr(err)
 }
 
@@ -525,6 +530,10 @@ func (s *Store) ClaimNextScan(ctx context.Context) (Snapshot, bool, error) {
 	})
 	return sn, found, err
 }
+
+// rewritten is true in a sync for a backup whose scan failed and whose size
+// is another now: it was still being copied, and is read again.
+const rewritten = `(state = 'failed' AND excluded.size > 0 AND excluded.size <> size)`
 
 // FailScan records a failed scan. The snapshot is retried until maxAttempts
 // is reached, then left failed so later snapshots can proceed. Every attempt

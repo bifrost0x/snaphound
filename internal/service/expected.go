@@ -80,9 +80,17 @@ func (s *Service) Expected(ctx context.Context) ([]Expected, error) {
 		}
 		name := strings.ToLower(w.Name)
 		have[name] = true
-		if id, guest, ok := strings.Cut(name, strings.ToLower(source.NameSep)); ok {
+		id, guest, ok := strings.Cut(name, strings.ToLower(source.NameSep))
+		if ok {
 			have[id], have[guest] = true, true
-			have[strings.TrimSuffix(id, " (files)")] = true
+		}
+		// "ns: vm/100 (disk images)" is found as "vm/100" too.
+		for _, suffix := range []string{" (files)", " (disk images)"} {
+			id = strings.TrimSuffix(id, suffix)
+		}
+		have[id] = true
+		if _, group, ok := strings.Cut(id, ": "); ok {
+			have[group] = true
 		}
 	}
 	for _, n := range names {
