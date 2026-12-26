@@ -3,6 +3,7 @@ package auth
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPasswordRoundTrip(t *testing.T) {
@@ -58,5 +59,41 @@ func TestTokens(t *testing.T) {
 	}
 	if string(HashToken(a)) == string(HashToken(b)) {
 		t.Fatal("token hashes collide")
+	}
+}
+
+func TestTOTP(t *testing.T) {
+	// The test vectors of RFC 6238 for SHA-1, cut to six digits.
+	secret := []byte("12345678901234567890")
+	for at, want := range map[int64]string{59: "287082", 1111111109: "081804", 1234567890: "005924", 20000000000: "353130"} {
+		if got := totpCode(secret, at/30); got != want {
+			t.Errorf("code at %d: %s, want %s", at, got, want)
+		}
+	}
+	now := time.Unix(1111111109, 0)
+	step := now.Unix() / 30
+	if got := TOTPStep(secret, " 081 804 ", now, 0); got != step {
+		t.Errorf("the code of now: step %d, want %d", got, step)
+	}
+	if got := TOTPStep(secret, "081804", now.Add(30*time.Second), 0); got != step {
+		t.Errorf("the code of the period before: %d", got)
+	}
+	if got := TOTPStep(secret, "081804", now.Add(90*time.Second), 0); got != 0 {
+		t.Errorf("an old code was taken: %d", got)
+	}
+	if got := TOTPStep(secret, "081804", now, step); got != 0 {
+		t.Errorf("a code was taken twice: %d", got)
+	}
+	for _, code := range []string{"", "081805", "81804", "0818040", "abcdef"} {
+		if got := TOTPStep(secret, code, now, 0); got != 0 {
+			t.Errorf("%q was taken", code)
+		}
+	}
+	s, err := NewTOTPSecret()
+	if err != nil || len(s) != 20 || len(TOTPText(s)) != 32 {
+		t.Fatalf("secret: %v %v", s, err)
+	}
+	if link := TOTPLink(secret, "ad min"); link != "otpauth://totp/Snaphound:ad%20min?issuer=Snaphound&secret="+TOTPText(secret) {
+		t.Errorf("link: %s", link)
 	}
 }

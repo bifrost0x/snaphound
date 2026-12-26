@@ -19,17 +19,22 @@ type User struct {
 	Role         string    `json:"role"`
 	Disabled     bool      `json:"disabled"`
 	CreatedAt    time.Time `json:"created_at"`
+	// TOTP is the sealed secret of the second factor. It counts for the
+	// sign-in once SecondFactor is set.
+	TOTP         []byte `json:"-"`
+	TOTPStep     int64  `json:"-"`
+	SecondFactor bool   `json:"second_factor"`
 }
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var created int64
-	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &created)
+	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &created, &u.TOTP, &u.TOTPStep, &u.SecondFactor)
 	u.CreatedAt = unix(created)
 	return u, mapErr(err)
 }
 
-const userCols = `id, username, password_hash, role, disabled, created_at`
+const userCols = `id, username, password_hash, role, disabled, created_at, totp, totp_step, totp_on`
 
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	var n int
@@ -135,6 +140,33 @@ func (s *Store) SetPassword(ctx context.Context, id int64, hash string, keepSess
 			`DELETE FROM sessions WHERE user_id = ? AND (? OR token_hash <> ?)`, id, keepSession == nil, keepSession)
 		return err
 	}))
+}
+
+// SetTOTP stores the sealed secret of a user's second factor, and whether it
+// counts for the sign-in already. A nil secret removes the second factor.
+func (s *Store) SetTOTP(ctx context.Context, id int64, sealed []byte, on bool) error {
+	res, err := s.w.ExecContext(ctx, `UPDATE users SET totp = ?, totp_on = ?, totp_step = 0 WHERE id = ?`,
+		sealed, b2i(on && sealed != nil), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UseTOTPStep records that a code of this period was taken, and turns the
+// second factor on. It reports false if a code of this period or a later one
+// was taken before.
+func (s *Store) UseTOTPStep(ctx context.Context, id, step int64) (bool, error) {
+	res, err := s.w.ExecContext(ctx,
+		`UPDATE users SET totp_step = ?, totp_on = 1 WHERE id = ? AND totp IS NOT NULL AND totp_step < ?`, step, id, step)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {

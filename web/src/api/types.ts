@@ -12,6 +12,8 @@ export interface User {
   role: Role;
   disabled: boolean;
   created_at: string;
+  /** The sign-in asks for a code from an authenticator app. */
+  second_factor: boolean;
 }
 
 export interface Session {

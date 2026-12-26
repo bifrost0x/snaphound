@@ -30,6 +30,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/logout", s.guard(anyRole, s.logout))
 	m.HandleFunc("GET "+v+"/session", s.guard(anyRole, s.session))
 	m.HandleFunc("POST "+v+"/account/password", s.guard(anyRole, s.changePassword))
+	m.HandleFunc("POST "+v+"/account/second-factor", s.guard(anyRole, s.startTOTP))
+	m.HandleFunc("PUT "+v+"/account/second-factor", s.guard(anyRole, s.confirmTOTP))
+	m.HandleFunc("DELETE "+v+"/account/second-factor", s.guard(anyRole, s.removeTOTP))
 
 	m.HandleFunc("GET "+v+"/overview", s.guard(anyRole, s.overview))
 	m.HandleFunc("GET "+v+"/system", s.guard(anyRole, s.system))

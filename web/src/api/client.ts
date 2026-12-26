@@ -1,10 +1,13 @@
 export class ApiError extends Error {
   readonly status: number;
+  /** What the server sent along with the error. */
+  readonly data: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, data?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -55,7 +58,7 @@ async function request<T>(method: Method, path: string, body?: unknown, signal?:
     const message = typeof reported === 'string' && reported ? reported : `Request failed (HTTP ${res.status}).`;
     // A 401 from the login form means wrong credentials, not a lost session.
     if (res.status === 401 && path !== '/login') sessionLost();
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, data);
   }
   return data as T;
 }
@@ -64,7 +67,7 @@ export const api = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal),
   post: <T = void>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T = void>(path: string, body: unknown) => request<T>('PUT', path, body),
-  del: (path: string) => request<void>('DELETE', path),
+  del: (path: string, body?: unknown) => request<void>('DELETE', path, body),
 };
 
 /** Builds a query string, leaving out empty values. */

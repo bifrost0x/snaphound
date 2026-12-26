@@ -161,6 +161,30 @@ Without Docker, as root:
 runuser -u snaphound -- snaphound reset-password admin <<< 'new password'
 ```
 
+## Second factor
+
+Every user can turn on a second factor under *Settings → Account*: signing in then asks for the password and a code
+of six digits from an authenticator app (TOTP). Snaphound shows the key once, as text and as a link for the phone that
+holds the app; it does not draw a QR code. The key is stored encrypted with `master.key`. A code works once, and wrong
+codes count against the same limit as wrong passwords. API tokens are not affected, so keep them as carefully as
+before.
+
+The clocks of the server and the phone have to agree to within half a minute. Without the phone, an administrator
+removes the second factor of a user under *Settings → Users*. For the last administrator:
+
+```sh
+docker compose exec -T snaphound snaphound reset-second-factor admin
+```
+
+Without Docker, as root:
+
+```sh
+runuser -u snaphound -- snaphound reset-second-factor admin
+```
+
+A version of Snaphound older than this feature does not know the second factor: after a rollback to it, the password
+alone signs in.
+
 ## If Snaphound is lost
 
 Snaphound only reads. Your backups do not need it, and a restore works without it. What it knows about them it can

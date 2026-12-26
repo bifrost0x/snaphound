@@ -38,11 +38,12 @@ var version = "dev"
 const usage = `Usage: snaphound <command>
 
 Commands:
-  serve                    run the service (default)
-  setup-code               show the code that creating the first administrator asks for
-  reset-password <user>    set a user's password; the new password is read from standard input
-  healthcheck              exit 0 when the local service answers
-  version                  print the version
+  serve                       run the service (default)
+  setup-code                  show the code that creating the first administrator asks for
+  reset-password <user>       set a user's password; the new password is read from standard input
+  reset-second-factor <user>  remove a user's second factor, for a lost phone
+  healthcheck                 exit 0 when the local service answers
+  version                     print the version
 
 Configuration is read from SNAPHOUND_* environment variables; see docs/configuration.md.
 `
@@ -58,6 +59,8 @@ func main() {
 		err = serve()
 	case "reset-password":
 		err = resetPassword(os.Args[2:])
+	case "reset-second-factor":
+		err = resetSecondFactor(os.Args[2:])
 	case "setup-code":
 		err = showSetupCode()
 	case "healthcheck":
@@ -431,6 +434,34 @@ func resetPassword(args []string) error {
 	}
 	_ = st.Audit(ctx, "console", "password.reset", "user:"+u.Username, "", "")
 	fmt.Fprintln(os.Stderr, "Password updated; all sessions of the user were ended.")
+	return nil
+}
+
+// resetSecondFactor is the recovery path for a lost phone, with the same
+// trust as resetPassword.
+func resetSecondFactor(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: snaphound reset-second-factor <user>")
+	}
+	c, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	st, err := openStore(ctx, c)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	u, err := st.UserByName(ctx, args[0])
+	if err != nil {
+		return fmt.Errorf("user %q: %w", args[0], err)
+	}
+	if err := st.SetTOTP(ctx, u.ID, nil, false); err != nil {
+		return err
+	}
+	_ = st.Audit(ctx, "console", "second_factor.reset", "user:"+u.Username, "", "")
+	fmt.Fprintln(os.Stderr, "Second factor removed; the user signs in with the password alone.")
 	return nil
 }
 

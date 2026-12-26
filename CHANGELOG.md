@@ -26,6 +26,8 @@ All notable changes to this project are documented here. The format follows
   any more, when backups wait for the verification for more than two weeks, and when a backup, prune, sync, verify or
   garbage collection task failed. The last one needs the role `Audit` on `/system/tasks` for the token; the commands
   of the page set it.
+- A second factor for the sign-in: a code from an authenticator app (TOTP), turned on by each user under
+  *Settings → Account*. `snaphound reset-second-factor <user>` removes it for a lost phone.
 - A hash list can be loaded from an `https://` address instead of typed in, with a request header for addresses that
   want a key. It is fetched once a day and all backups are checked against it.
 - A machine can be reported as compromised from a given time on, on its page or by a program through

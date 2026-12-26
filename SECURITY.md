@@ -19,7 +19,7 @@ unless you use HTTPS.
 | Child processes | argument vectors, no shell, minimal environment, output limits, timeouts |
 | Remote servers | TLS verification, pinned PBS fingerprint, mandatory SSH host keys; no option to switch them off |
 | First start | the administrator can only be created with a one-time code readable on the server |
-| Sign-in | argon2id, limited attempts, `HttpOnly` and `SameSite` cookies, CSRF token and origin check |
+| Sign-in | argon2id, an optional second factor (a code from an authenticator app, RFC 6238, each code taken once), limited attempts, `HttpOnly` and `SameSite` cookies, CSRF token and origin check |
 | Roles | administrator and viewer, enforced on the server; changes are written to an audit log |
 | Browser | strict content security policy, no third-party requests |
 | Disks of virtual machines | written by the guests and parsed without mounting, in a child process without credentials, with 1 GiB of memory; on kernels with Landlock it cannot open files (Linux 5.13) or TCP connections (6.7) |

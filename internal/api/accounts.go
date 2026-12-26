@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -22,6 +23,21 @@ var dummyHash, _ = auth.HashPassword("snaphound-placeholder-password")
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+}
+
+func totpContext(userID int64) string { return "totp:" + strconv.FormatInt(userID, 10) }
+
+// secondFactor checks a code of the user's authenticator app and uses it up.
+func (s *Server) secondFactor(r *http.Request, u store.User, code string) (bool, error) {
+	secret, err := s.Svc.Box.Open(u.TOTP, totpContext(u.ID))
+	if err != nil {
+		return false, fmt.Errorf("open second factor of %s: %w", u.Username, err)
+	}
+	step := auth.TOTPStep(secret, code, time.Now(), u.TOTPStep)
+	if step == 0 {
+		return false, nil
+	}
+	return s.Store.UseTOTPStep(r.Context(), u.ID, step)
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u store.User) (string, error) {
@@ -150,7 +166,10 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
-	var in credentials
+	var in struct {
+		credentials
+		Code string `json:"code"`
+	}
 	if err := decode(w, r, bodyLimit, &in); err != nil {
 		return err
 	}
@@ -179,6 +198,27 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if !found || !ok || u.Disabled {
 		s.audit(r, nil, "login.failed", "user:"+name, "")
 		return &httpError{http.StatusUnauthorized, "wrong user name or password"}
+	}
+	if u.SecondFactor {
+		if in.Code == "" {
+			// Asking for the code is not an attempt. Wrong codes are: they
+			// count against the same limit as wrong passwords.
+			s.logins.refund(ip)
+			s.logins.refund("user:" + name)
+			s.writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error": "enter the code from your authenticator app", "second_factor": true})
+			return nil
+		}
+		ok, err := s.secondFactor(r, u, in.Code)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			s.audit(r, nil, "login.failed", "user:"+name, "wrong code")
+			s.writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error": "wrong code; wait for the next one if you used this one already", "second_factor": true})
+			return nil
+		}
 	}
 	s.logins.reset("user:" + name)
 	s.logins.refund(ip)
@@ -255,6 +295,112 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, p *princ
 	return nil
 }
 
+// confirmPassword checks the password of the signed-in user before a change
+// to how they sign in, with the limit of the password change.
+func (s *Server) confirmPassword(r *http.Request, p *principal, password string) (store.User, error) {
+	if p.viaToken {
+		return store.User{}, bad("API tokens have no second factor")
+	}
+	key := "pw:" + strconv.FormatInt(p.UserID, 10)
+	if s.logins.take(key) > 0 {
+		return store.User{}, &httpError{http.StatusTooManyRequests, "too many failed attempts; try again later"}
+	}
+	u, err := s.Store.User(r.Context(), p.UserID)
+	if err != nil {
+		return store.User{}, err
+	}
+	if ok, _ := auth.VerifyPassword(u.PasswordHash, password); !ok {
+		return store.User{}, bad("the password is wrong")
+	}
+	s.logins.reset(key)
+	return u, nil
+}
+
+// startTOTP makes the secret of a second factor and shows it once. It counts
+// for the sign-in only after confirmTOTP saw a code made from it.
+func (s *Server) startTOTP(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Password string `json:"password"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	u, err := s.confirmPassword(r, p, in.Password)
+	if err != nil {
+		return err
+	}
+	if u.SecondFactor {
+		return bad("the second factor is on already; turn it off first")
+	}
+	secret, err := auth.NewTOTPSecret()
+	if err != nil {
+		return err
+	}
+	sealed, err := s.Svc.Box.Seal(secret, totpContext(u.ID))
+	if err != nil {
+		return err
+	}
+	if err := s.Store.SetTOTP(r.Context(), u.ID, sealed, false); err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{
+		"secret": auth.TOTPText(secret), "link": auth.TOTPLink(secret, u.Username)})
+	return nil
+}
+
+func (s *Server) confirmTOTP(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if p.viaToken {
+		return bad("API tokens have no second factor")
+	}
+	key := "pw:" + strconv.FormatInt(p.UserID, 10)
+	if s.logins.take(key) > 0 {
+		return &httpError{http.StatusTooManyRequests, "too many failed attempts; try again later"}
+	}
+	u, err := s.Store.User(r.Context(), p.UserID)
+	if err != nil {
+		return err
+	}
+	if u.TOTP == nil || u.SecondFactor {
+		return bad("there is no second factor waiting for its first code")
+	}
+	ok, err := s.secondFactor(r, u, in.Code)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return bad("wrong code; check the clock of your phone and try the next one")
+	}
+	s.logins.reset(key)
+	s.audit(r, p, "second_factor.on", "user:"+u.Username, "")
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) removeTOTP(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Password string `json:"password"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	u, err := s.confirmPassword(r, p, in.Password)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.SetTOTP(r.Context(), u.ID, nil, false); err != nil {
+		return err
+	}
+	s.audit(r, p, "second_factor.off", "user:"+u.Username, "")
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, _ *principal) error {
 	users, err := s.Store.Users(r.Context())
 	if err != nil {
@@ -305,6 +451,8 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, p *principal
 		Role     string `json:"role"`
 		Disabled bool   `json:"disabled"`
 		Password string `json:"password"`
+		// DropSecondFactor is for a user who lost the phone.
+		DropSecondFactor bool `json:"drop_second_factor"`
 	}
 	if err := decode(w, r, bodyLimit, &in); err != nil {
 		return err
@@ -341,6 +489,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, p *principal
 			return err
 		}
 		detail += ", password reset"
+	}
+	if in.DropSecondFactor {
+		if err := s.Store.SetTOTP(r.Context(), id, nil, false); err != nil {
+			return err
+		}
+		detail += ", second factor removed"
 	}
 	s.audit(r, p, "user.update", "user:"+u.Username, detail)
 	s.writeJSON(w, http.StatusNoContent, nil)
