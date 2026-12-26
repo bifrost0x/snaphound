@@ -41,6 +41,8 @@ type WorkloadSummary struct {
 	Freshness
 	Drill    *Drill `json:"drill"`
 	ReadTest *Drill `json:"read_test"`
+	// Size is set once enough backups tell what size is usual.
+	Size *SizeTrend `json:"size"`
 	// Reported is set while somebody outside calls the machine compromised.
 	Reported *Reported `json:"reported"`
 }
@@ -169,8 +171,15 @@ func (s *Store) annotate(ctx context.Context, list []WorkloadSummary) error {
 	if err != nil {
 		return err
 	}
+	sizes, err := s.SizeTrends(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range list {
 		list[i].Reported = reported[list[i].ID]
+		if t, ok := sizes[list[i].ID]; ok {
+			list[i].Size = &t
+		}
 		if t, ok := reads[list[i].ID]; ok {
 			list[i].ReadTest = &t
 		}

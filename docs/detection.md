@@ -137,6 +137,15 @@ other connected backups. It is meant for a ticket, an insurer or whoever restore
 `GET /api/v1/workloads/{id}/incident-report` for any machine. It holds file names from the backups; characters that
 could change its layout are replaced by `?`.
 
+## Backups of an unusual size
+
+The page of a machine compares the size of its newest backup with the median of up to seven before it, once there are
+at least three. A backup of less than half the usual size raises an alert of the severity high: a drive may not have
+been mounted, or the job left something out. One of more than twice the size raises an alert of the severity medium.
+Differences below 64 MiB do not count, and a backup that is suspicious already keeps its own alert. For repositories
+that do not tell the size of a backup, Snaphound adds up the files when it scans, so the comparison starts with the
+backups scanned from this version on.
+
 ## Missing backups
 
 After four backups at different times Snaphound knows the usual interval. The next backup is overdue after twice that

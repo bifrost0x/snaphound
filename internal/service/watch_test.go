@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bifrost0x/snaphound/internal/store"
 )
@@ -104,5 +107,43 @@ func TestStorageThatRunsFullAlertsOncePerOccasion(t *testing.T) {
 	if got := storageText(store.Usage{Used: 97 << 30, Total: 100 << 30, FullInDays: &days}); got !=
 		"97 % of 100.0 GiB are in use. At the pace of the last two weeks it is full in about 9 days." {
 		t.Errorf("message: %s", got)
+	}
+}
+
+func TestABackupOfHalfTheSizeAlertsOnce(t *testing.T) {
+	svc, h, snaps := setup(t)
+	ctx := context.Background()
+	big := strings.Repeat("0123456789abcdef", 1<<16) // 1 MiB of text
+	for d := 1; d <= 5; d++ {
+		day := time.Now().AddDate(0, 0, -d).Format("2006-01-02")
+		for i := range 160 {
+			put(t, filepath.Join(snaps, day, fmt.Sprintf("data/%03d.txt", i)), big)
+		}
+		// The newest one lacks most of it, but not so many files that the scan calls it a deletion.
+	}
+	run(t, svc)
+	today := time.Now().Format("2006-01-02")
+	for i := range 160 {
+		body := "x"
+		if i < 40 {
+			body = big
+		}
+		put(t, filepath.Join(snaps, today, fmt.Sprintf("data/%03d.txt", i)), body)
+	}
+	run(t, svc)
+	list, err := svc.Store.WorkloadSummaries(ctx, 0)
+	if err != nil || len(list) != 1 || list[0].Size == nil || list[0].Size.Unusual != "smaller" || list[0].Verdict != store.VerdictClean {
+		t.Fatalf("%+v %v", list, err)
+	}
+	for range 3 {
+		if err := svc.announceSizes(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := pump(svc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := strings.Count(h.got(), "much smaller than usual"); n != 1 {
+		t.Errorf("%d alerts: %s", n, h.got())
 	}
 }

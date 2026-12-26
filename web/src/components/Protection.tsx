@@ -240,6 +240,20 @@ export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDe
           Usually {formatRhythm(w.every_sec)}. You are told when none has arrived by {w.due_at && <DateTime value={w.due_at} />}.
         </p>
       )}
+      {w.size &&
+        (w.size.unusual ? (
+          <p className="text-warning">
+            The newest backup holds {formatBytes(w.size.newest)}, the ones before it about {formatBytes(w.size.usual)}.{' '}
+            {w.size.unusual === 'smaller'
+              ? 'A drive may not have been mounted, or the backup job left something out.'
+              : 'If nothing large was added on purpose, look at what changed.'}{' '}
+            <Link to={`/snapshots/${w.size.snapshot_id}`}>Open it</Link>
+          </p>
+        ) : (
+          <p className="muted">
+            The newest backup holds {formatBytes(w.size.newest)}, about as much as the ones before it ({formatBytes(w.size.usual)}).
+          </p>
+        ))}
       <RecordLine record={w.record} />
     </Panel>
   );

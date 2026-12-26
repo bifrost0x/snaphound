@@ -7,6 +7,7 @@ the service took the message; only your phone can tell whether it arrived.
 | --- | --- |
 | Malware or an indicator from a hash list | critical |
 | Signs of encryption | high |
+| A canary file changed or is gone | critical |
 | Many files disappeared | high, critical from 90 % |
 | The last clean backup of a machine with a finding will soon be deleted | critical |
 | No new backup when one was due | high |
@@ -16,6 +17,8 @@ the service took the message; only your phone can tell whether it arrived.
 | Read test found files that are damaged or cannot be read | high |
 | The backup server's own check found damaged data in a backup | high |
 | The storage of a source is nearly full or will be within two weeks | high |
+| The newest backup of a machine is less than half the usual size | high |
+| The newest backup of a machine is more than twice the usual size | medium |
 | Regular report, on Monday or the first of the month at 08:00 server time | sent whatever the severity |
 
 A message that is refused is tried again with growing pauses. The overview shows when a channel does not get through.

@@ -81,6 +81,8 @@ export interface Workload {
   judged: boolean;
   drill: Drill | null;
   read_test: ReadTest | null;
+  /** How the size of the newest backup compares, once enough backups tell what is usual. */
+  size: { snapshot_id: number; newest: number; usual: number; unusual: '' | 'larger' | 'smaller' } | null;
   /** Set while somebody outside calls the machine compromised. */
   reported: Reported | null;
 }

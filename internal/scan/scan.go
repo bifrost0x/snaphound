@@ -111,7 +111,7 @@ func (sc *Scanner) Scan(ctx context.Context, src source.Source, wl store.Workloa
 	findings = append(findings, sensitive...)
 
 	stats.DurationMS = time.Since(start).Milliseconds()
-	return sc.Store.ApplyScan(ctx, sn.ID, wl.ID, store.ScanOutcome{Stats: stats, Score: score, Findings: findings})
+	return sc.Store.ApplyScan(ctx, sn.ID, wl.ID, store.ScanOutcome{Stats: stats, Score: score, Findings: findings, Size: snap.Size})
 }
 
 // judge decides from the staged and analysed files whether the snapshot looks

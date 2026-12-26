@@ -843,6 +843,9 @@ func (s *Service) alertLoop(ctx context.Context) {
 		if err := s.announceStorage(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look for storage that runs full", "error", err)
 		}
+		if err := s.announceSizes(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look for backups of an unusual size", "error", err)
+		}
 		if err := s.queueReports(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			s.Log.Error("write report", "error", err)
 		}

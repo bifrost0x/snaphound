@@ -137,3 +137,53 @@ func bytesText(n int64) string {
 	}
 	return strconv.FormatFloat(f, 'f', 1, 64) + " " + units[i]
 }
+
+// announceSizes alerts once about a backup that is far smaller or larger than
+// those before it. A backup of half the size is often a broken one.
+func (s *Service) announceSizes(ctx context.Context) error {
+	list, err := s.Store.WorkloadSummaries(ctx, 0)
+	if err != nil {
+		return err
+	}
+	for _, w := range list {
+		// A backup that is suspicious already has its alert, with the reason.
+		if w.Size == nil || w.Size.Unusual == "" || w.Verdict == store.VerdictSuspicious || w.Verdict == store.VerdictInfected {
+			continue
+		}
+		key := "size:" + strconv.FormatInt(w.Size.SnapshotID, 10)
+		if done, err := s.Store.Announced(ctx, key); err != nil || done {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		ev := notify.Event{
+			Type: "backup_size", Severity: "medium", Time: time.Now().UTC(), Workload: w.Name,
+			Title: fmt.Sprintf("The newest backup of %s is much larger than usual", w.Name),
+			Message: fmt.Sprintf("It holds %s, the ones before it about %s. If nothing large was added on purpose, look at what changed.",
+				bytesText(w.Size.Newest), bytesText(w.Size.Usual)),
+			URL: s.link("/snapshots/" + strconv.FormatInt(w.Size.SnapshotID, 10)),
+		}
+		if w.Size.Unusual == "smaller" {
+			ev.Severity = "high"
+			ev.Title = fmt.Sprintf("The newest backup of %s is much smaller than usual", w.Name)
+			ev.Message = fmt.Sprintf("It holds %s, the ones before it about %s. A drive may not have been mounted, or the backup job left something out.",
+				bytesText(w.Size.Newest), bytesText(w.Size.Usual))
+		}
+		channels, err := s.receivers(ctx, ev.Severity)
+		if err != nil {
+			return err
+		}
+		if len(channels) == 0 {
+			continue // reported once somebody listens
+		}
+		body, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		if err := s.Store.QueueOnce(ctx, channels, string(body), key); err != nil {
+			return err
+		}
+	}
+	return nil
+}

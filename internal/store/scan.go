@@ -613,6 +613,8 @@ type ScanOutcome struct {
 	Stats    any
 	Score    float64
 	Findings []NewFinding
+	// Size is the sum of the files. It is kept where the source gave none.
+	Size int64
 }
 
 // ApplyScan commits a finished scan: the staged manifest becomes the
@@ -717,8 +719,9 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 		}
 
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE snapshots SET state = 'scanned', seq = ?, score = ?, stats = ?, scanned_at = ?, error = '', alert = 'verdict'
-			 WHERE id = ?`, seq, out.Score, string(stats), n, snapshotID); err != nil {
+			`UPDATE snapshots SET state = 'scanned', seq = ?, score = ?, stats = ?, scanned_at = ?, error = '', alert = 'verdict',
+			   size = CASE WHEN size = 0 THEN ? ELSE size END
+			 WHERE id = ?`, seq, out.Score, string(stats), n, out.Size, snapshotID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE workloads SET head_seq = ? WHERE id = ?`, seq, workloadID); err != nil {

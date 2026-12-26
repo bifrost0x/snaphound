@@ -29,3 +29,25 @@ func TestForecastTellsWhenTheStorageIsFull(t *testing.T) {
 		}
 	}
 }
+
+func TestSizeTrend(t *testing.T) {
+	const gb = 1 << 30
+	for _, c := range []struct {
+		name  string
+		sizes []int64
+		ok    bool
+		want  string
+	}{
+		{"too few to know", []int64{9 * gb, gb, gb}, false, ""},
+		{"as ever", []int64{11 * gb, 10 * gb, 10 * gb, 9 * gb}, true, ""},
+		{"more than twice", []int64{25 * gb, 10 * gb, 12 * gb, 9 * gb}, true, "larger"},
+		{"less than half", []int64{4 * gb, 10 * gb, 12 * gb, 9 * gb}, true, "smaller"},
+		{"one odd backup before does not move the usual", []int64{10 * gb, 90 * gb, 10 * gb, 10 * gb}, true, ""},
+		{"small backups double for nothing", []int64{3 << 20, 1 << 20, 1 << 20, 1 << 20}, true, ""},
+	} {
+		got, ok := sizeTrend(c.sizes)
+		if ok != c.ok || got.Unusual != c.want {
+			t.Errorf("%s: %+v %v", c.name, got, ok)
+		}
+	}
+}
