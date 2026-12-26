@@ -142,28 +142,28 @@ func (s *Store) ClassifyStage(ctx context.Context, snapshotID, workloadID int64,
 // they were scanned, as opposed to files left out for their size.
 const unreadVersion = `v.flags & 5 = 0`
 
-// StageWanted returns the files whose content still has to be read: changed
-// ones, those to recheck, and with retryUnread also unchanged ones that an
-// earlier scan could not read.
-func (s *Store) StageWanted(ctx context.Context, snapshotID, workloadID int64, retryUnread bool) ([]StagedFile, error) {
+// StageWanted calls fn for the files whose content still has to be read:
+// changed ones, those to recheck, and with retryUnread also unchanged ones that
+// an earlier scan could not read. The first scan of a machine wants all of
+// them, which may be millions.
+func (s *Store) StageWanted(ctx context.Context, snapshotID, workloadID int64, retryUnread bool, fn func(StagedFile)) error {
 	rows, err := s.r.QueryContext(ctx,
 		`SELECT path, size, mtime, content_id, ref FROM stage_manifest
 		 WHERE snapshot_id = ? AND flags = 0 AND (change <> '' OR recheck = 1 OR (? AND EXISTS (
 		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path AND `+unreadVersion+`)))`,
 		snapshotID, retryUnread, workloadID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	var out []StagedFile
 	for rows.Next() {
 		var f StagedFile
 		if err := rows.Scan(&f.Path, &f.Size, &f.MTime, &f.ContentID, &f.Ref); err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, f)
+		fn(f)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // StageCount returns the number of staged files and how many of them changed.

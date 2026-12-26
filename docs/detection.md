@@ -125,7 +125,8 @@ backup. Marking it as a false positive removes it from the verdict.
 - Files that were random to begin with (archives, media, encrypted containers) cannot lose structure. They are
   recognised as encrypted only by renames, extensions, or a lost file header.
 - A deletion spread over many days, or of less than 30 % of the files, raises no alarm. Snapshots scanned before this check
-  existed are not judged again. How often it is wrong has not been measured.
+  existed are not judged again. How often it is wrong
+  on private files is not known; [public project histories](measurements.md#files-that-disappear) gave one alarm in 22,490 days.
 - The first snapshot of a machine has nothing to compare with. If it was taken after the attack, only signatures
   can tell.
 - Files above `SNAPHOUND_MAX_FILE_SIZE` are not read, and files above `SNAPHOUND_ENGINE_MAX_SIZE` are not passed to

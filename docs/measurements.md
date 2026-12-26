@@ -36,6 +36,20 @@ therefore a decision about what deserves an alert, not a better recognition. [De
 The Debian set was also read without root, as the user of the image. 44 to 60 files such as `/etc/shadow` were out of
 reach. That gave one message about an incomplete backup, and no snapshot was called clean.
 
+## Files that disappear
+
+Private file collections with a long history are not public. As a stand-in the rule was applied to the file counts of 15
+public Git repositories over six years, among them Linux, WordPress, Nextcloud and Django
+([histories.py](../hack/measure/histories.py)): one snapshot for each day with a change on the main line.
+
+| Step | Compared | Alarms |
+| --- | --- | --- |
+| each day with changes | 22,490 | 1 |
+| at least a week apart | 4,093 | 1 |
+
+Both are the same event: Home Assistant went from 30,531 to 12,525 files in February 2023. That is the kind of event the
+rule is for. Projects delete less at once than somebody who tidies up a home directory, so expect more on private files.
+
 ## Attacks
 
 One night with an attack after ten ordinary days, in both document sets. The numbers are files hit in that night.
@@ -108,7 +122,22 @@ would take about 2 to 3½ hours with YARA and 7 to 11 hours with ClamAV as well.
 It holds for a server on the same machine with fast disks. A gigabit network carries no more than about 120 MB/s, and
 hard disks, many small files or a small processor make it longer too. Files above 64 MB are not passed to the engines
 and go faster. Every older snapshot that is included adds the time for what changed in it. By default one machine is
-scanned after the other. Memory was measured with 100,000 files; how it grows with millions is not known.
+scanned after the other.
+
+### Two million files
+
+A directory with two million text files of about 170 bytes, no rules, the container without swap:
+
+| | First scan | Peak memory |
+| --- | --- | --- |
+| Before, limit 1 GB | 3:47 min | 909 MB |
+| Before, limit 700 MB | killed | |
+| After, limit 700 MB | 4:34 min | 483 MB |
+
+Before, intermediate results of the database were kept in memory, and the collector of unused memory did not know the
+limit of the container. Three more snapshots with few changes took 1:01 to 2:21 min each (before the change, limit 1 GB).
+The database had 0.5 GB and its write-ahead log 1.1 GB after the first scan. Killing the container in the middle of a
+scan cost only that scan; it started again by itself.
 
 ## What this does not show
 

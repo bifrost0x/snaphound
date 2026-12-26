@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -96,6 +97,24 @@ type config struct {
 	EngineMax    int64
 	Sensitive    bool
 	LogLevel     slog.Level
+}
+
+// limitMemory tells the garbage collector about the limit of the container.
+// Without that it lets the heap double, and a scan of millions of files ends
+// with the container being killed. An explicit GOMEMLIMIT wins.
+func limitMemory(file string) {
+	if os.Getenv("GOMEMLIMIT") != "" {
+		return
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	// The content is "max" without a limit. The rest is for the database and
+	// the programs that read the repositories.
+	if limit, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil {
+		debug.SetMemoryLimit(limit / 10 * 7)
+	}
 }
 
 func env(key, def string) string {
@@ -247,6 +266,7 @@ func showSetupCode() error {
 }
 
 func serve() error {
+	limitMemory("/sys/fs/cgroup/memory.max")
 	self, err := os.Executable()
 	if err != nil {
 		return err

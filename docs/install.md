@@ -1,7 +1,8 @@
 # Install
 
 Snaphound needs one process, one data directory and read access to your backups. 1 GB of memory is enough for
-file backups with YARA; ClamAV needs about 2 GB on top.
+file backups with YARA, tested with two million files in one snapshot; ClamAV needs about 2 GB on top. For every
+million files plan about 1 GB in the data directory.
 
 ## Where to run it
 
