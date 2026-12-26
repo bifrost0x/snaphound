@@ -92,6 +92,10 @@ you let others reach the port.
 To update, deploy the stack again or switch on scheduled sync. Accounts, settings and results are in the volume
 `snaphound_data` and stay. Keep a copy of `master.key` from it; without it stored credentials cannot be read.
 
+Deploy from Git as described. A compose file exported from the running container loses the options of the `tmpfs`
+lines, among them the owner and `noexec`. Snaphound still starts with a bare `- /run/snaphound`, but keep the lines as
+they are in `compose.yaml`.
+
 ## Proxmox VE
 
 `deploy/proxmox-lxc.sh` runs on the Proxmox VE host. It creates an unprivileged Debian 13 container and runs

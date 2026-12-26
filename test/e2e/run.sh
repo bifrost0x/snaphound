@@ -73,6 +73,34 @@ start() {
   export SNAPHOUND_E2E_SETUP_CODE
 }
 
+# The service has to come up however its volatile directory is mounted: as in
+# compose.yaml, as a tmpfs without options (which then belongs to root), and
+# for another user.
+plain_start() {
+  local what=$1 user=$2 run=$3
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" --restart on-failure:3 \
+    --read-only --cap-drop ALL --security-opt no-new-privileges --init --user "$user:$user" \
+    --tmpfs "$run" --tmpfs "/var/lib/snaphound:mode=0700,uid=$user,gid=$user" --tmpfs /tmp \
+    "${mounts[@]}" "$image" serve >/dev/null
+  local code=
+  for _ in $(seq 1 50); do
+    if code=$(docker exec "$name" snaphound setup-code 2>/dev/null); then break; fi
+    sleep 0.2
+  done
+  local mode restarts
+  mode=$(docker exec "$name" stat -c '%a %u' /run/snaphound/work 2>/dev/null || true)
+  restarts=$(docker inspect -f '{{.RestartCount}}' "$name")
+  if [ -z "$code" ] || [ "$restarts" != 0 ] || [ "$mode" != "700 $user" ] || ! docker exec "$name" snaphound healthcheck; then
+    echo "FAIL: start with $what: code '${code:+set}', restarts $restarts, work directory '$mode'" >&2
+    docker logs --tail 20 "$name" >&2 || true
+    exit 1
+  fi
+}
+plain_start "the tmpfs of compose.yaml" 10001 /run/snaphound:size=512m,mode=0700,noexec,nosuid,nodev,uid=10001,gid=10001
+plain_start "a tmpfs without options" 10001 /run/snaphound
+plain_start "another user" 12345 /run/snaphound:size=512m,mode=0700,noexec,nosuid,nodev,uid=12345,gid=12345
+
 status=0
 start
 # The page shows a command for the setup code that is built from this answer.

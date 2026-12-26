@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
   them, instead of "Something went wrong".
 - A failed test of a new backup shows the reason instead of "Something went wrong".
 - The command for copying only clean backups no longer ends in a placeholder that fails when pasted.
+- The container no longer restarts in a loop when `/run/snaphound` is a tmpfs without options, as in a compose file
+  exported from a running container. The service keeps its volatile files in a private directory inside it.
+- A data or run directory that the service user cannot write to is named in the error, with the user and the fix.
 
 ## [0.1.0] - 2026-12-26
 

@@ -115,6 +115,10 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 	if err := os.MkdirAll(cfg.RunDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create run directory: %w", err)
 	}
+	// MkdirAll keeps a directory that is already there, whatever its mode.
+	if err := os.Chmod(cfg.RunDir, 0o700); err != nil {
+		return nil, fmt.Errorf("make run directory private: %w", err)
+	}
 	if err := clearDir(cfg.RunDir); err != nil {
 		return nil, fmt.Errorf("clear run directory: %w", err)
 	}
