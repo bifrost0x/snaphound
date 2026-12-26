@@ -25,4 +25,10 @@ func TestLimitMemory(t *testing.T) {
 			t.Errorf("%q: %d, want %d", c.content, got, c.want)
 		}
 	}
+	// Without the first file the second one counts.
+	debug.SetMemoryLimit(math.MaxInt64)
+	limitMemory(filepath.Join(t.TempDir(), "absent"), file)
+	if got := debug.SetMemoryLimit(-1); got != 700 {
+		t.Errorf("second file: %d, want 700", got)
+	}
 }

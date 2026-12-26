@@ -102,18 +102,21 @@ type config struct {
 // limitMemory tells the garbage collector about the limit of the container.
 // Without that it lets the heap double, and a scan of millions of files ends
 // with the container being killed. An explicit GOMEMLIMIT wins.
-func limitMemory(file string) {
+func limitMemory(files ...string) {
 	if os.Getenv("GOMEMLIMIT") != "" {
 		return
 	}
-	raw, err := os.ReadFile(file)
-	if err != nil {
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		// The content is "max" without a limit. The rest is for the database
+		// and the programs that read the repositories.
+		if limit, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil {
+			debug.SetMemoryLimit(limit / 10 * 7)
+		}
 		return
-	}
-	// The content is "max" without a limit. The rest is for the database and
-	// the programs that read the repositories.
-	if limit, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil {
-		debug.SetMemoryLimit(limit / 10 * 7)
 	}
 }
 
@@ -266,7 +269,8 @@ func showSetupCode() error {
 }
 
 func serve() error {
-	limitMemory("/sys/fs/cgroup/memory.max")
+	// The second file is where hosts with the older cgroup layout keep the limit.
+	limitMemory("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
 	self, err := os.Executable()
 	if err != nil {
 		return err
