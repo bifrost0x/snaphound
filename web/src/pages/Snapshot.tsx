@@ -515,6 +515,14 @@ export function SnapshotPage() {
           reported={workload.data?.reported && sn.taken_at >= workload.data.reported.since ? workload.data.reported : null}
           onRetry={isAdmin ? retry : undefined}
         />
+        {(sn.owner || sn.crypt) && (
+          <p className="muted">
+            On the backup server:{sn.owner && <> owned by <span className="name">{visible(sn.owner)}</span></>}
+            {sn.owner && sn.crypt && ','}
+            {sn.crypt === 'none' ? ' not encrypted' : sn.crypt && <> encrypted with the key <span className="mono">{visible(sn.crypt.slice(0, 23))}…</span></>}
+            . An alert follows when a backup differs in this from the one before it.
+          </p>
+        )}
         {scanned && (
           <div className="stack">
             <StatStrip snapshot={sn} image={w.kind === 'image'} />

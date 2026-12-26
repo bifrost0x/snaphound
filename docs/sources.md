@@ -31,8 +31,14 @@ proxmox-backup-manager user create snaphound@pbs
 proxmox-backup-manager user generate-token snaphound@pbs read
 proxmox-backup-manager acl update /datastore/main DatastoreReader --auth-id 'snaphound@pbs'
 proxmox-backup-manager acl update /datastore/main DatastoreReader --auth-id 'snaphound@pbs!read'
+proxmox-backup-manager acl update /system/tasks Audit --auth-id 'snaphound@pbs'
+proxmox-backup-manager acl update /system/tasks Audit --auth-id 'snaphound@pbs!read'
 proxmox-backup-manager cert info | grep Fingerprint
 ```
+
+The two lines with `/system/tasks` are optional and read-only as well. With them Snaphound sees the tasks of the server
+and reports a backup, prune, sync, verify or garbage collection that failed. Without them it reports none, and nothing
+else changes. A token set up with an earlier version lacks this right; run the two lines once to add it.
 
 The address and the token are all you enter. Snaphound fetches the certificate and shows its fingerprint, which you
 compare with the one from the last command or from *Dashboard → Show Fingerprint*. The token is sent only after that. The

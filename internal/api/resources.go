@@ -746,6 +746,10 @@ type sourceView struct {
 	// Checks counts the backups by what the backup server's own check found:
 	// "ok", "failed" and "none". Nil where there is no such check.
 	Checks map[string]int `json:"checks"`
+	// Stale counts the backups that wait for that check for more than two
+	// weeks, and Tasks lists the tasks of the server that failed lately.
+	Stale int                `json:"stale"`
+	Tasks []store.SourceTask `json:"tasks"`
 }
 
 func (s *Server) viewSource(src store.Source) sourceView {
@@ -772,6 +776,14 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, _ *principa
 	if err != nil {
 		return err
 	}
+	stale, err := s.Store.StaleChecks(r.Context())
+	if err != nil {
+		return err
+	}
+	tasks, err := s.Store.SourceTasks(r.Context())
+	if err != nil {
+		return err
+	}
 	out := make([]sourceView, 0, len(list))
 	for _, src := range list {
 		v := s.viewSource(src)
@@ -779,6 +791,8 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, _ *principa
 			v.Usage = &u
 		}
 		v.Checks = checks[src.ID]
+		v.Stale = stale[src.ID]
+		v.Tasks = append([]store.SourceTask{}, tasks[src.ID]...)
 		out = append(out, v)
 	}
 	s.writeJSON(w, http.StatusOK, out)

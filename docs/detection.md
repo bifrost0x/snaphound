@@ -93,6 +93,21 @@ many backups were checked, and tells you when none were, which means that no ver
 Snaphound never starts a check itself. restic, Kopia and Borg keep no such result that could be read without writing
 to the repository; for them the [read test](#read-test) is what there is.
 
+## What else the backup server tells
+
+Besides its check, a Proxmox Backup Server tells three more things with each sync. All three raise one alert of the
+severity high and show on the page of the connected backup.
+
+- **A backup that changed hands.** Each backup carries its owner and the fingerprint of the key it was encrypted with.
+  A backup that is not encrypted after encrypted ones, that uses another key, or that belongs to another owner than
+  the one before it, was not written by the job that wrote the others. That is what somebody does who got hold of the
+  backup server, and also what a changed backup job does; the alert cannot tell the two apart. Changes older than a
+  week are not reported.
+- **Backups nobody checked.** Where the server has verified some backups, those that wait for their check for more
+  than 14 days are counted. The verify job may have stopped or may not cover them.
+- **Tasks that failed.** Backup, prune, sync, verify and garbage collection tasks about the datastore that ended with
+  an error in the last 7 days. This needs the right to see tasks; see [sources.md](sources.md#proxmox-backup-server).
+
 ## Storage that runs full
 
 A backup that finds no room fails or is cut short. With each sync Snaphound reads how full the storage of a source is:

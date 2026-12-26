@@ -187,3 +187,129 @@ func (s *Service) announceSizes(ctx context.Context) error {
 	}
 	return nil
 }
+
+// taskDays is how far back failed tasks of a backup server are shown.
+const taskDays = 7
+
+// announceServer alerts once about what a backup server tells beyond the
+// backups themselves: a backup that changed owner or key, backups that wait
+// for their check, and tasks that failed.
+func (s *Service) announceServer(ctx context.Context) error {
+	channels, err := s.receivers(ctx, "high")
+	if err != nil || len(channels) == 0 {
+		return err // reported once somebody listens
+	}
+	once := func(ev notify.Event, keys ...string) error {
+		ev.Severity, ev.Time = "high", time.Now().UTC()
+		body, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		return s.Store.QueueOnce(ctx, channels, string(body), keys...)
+	}
+
+	// Older changes were there before anybody could be told.
+	hands, err := s.Store.ChangedHands(ctx, time.Now().Add(-taskDays*24*time.Hour))
+	if err != nil {
+		return err
+	}
+	for _, c := range hands {
+		if done, err := s.Store.Announced(ctx, c.Key()); err != nil {
+			return err
+		} else if done || c.What() == "" {
+			continue
+		}
+		if err := once(notify.Event{
+			Type: "backup_changed_hands", Workload: c.WorkloadName,
+			Title:   "A backup of " + c.WorkloadName + " differs from the ones before it",
+			Message: "In the backup of " + stamp(c.TakenAt) + " on " + c.SourceName + ", " + c.What() + ". If nobody changed the backup job, somebody else wrote this backup.",
+			URL:     s.link("/snapshots/" + strconv.FormatInt(c.SnapshotID, 10)),
+		}, c.Key()); err != nil {
+			return err
+		}
+	}
+
+	sources, err := s.Store.Sources(ctx)
+	if err != nil {
+		return err
+	}
+	stale, err := s.Store.StaleChecks(ctx)
+	if err != nil {
+		return err
+	}
+	tasks, err := s.Store.SourceTasks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, src := range sources {
+		key := "verify-stale:" + strconv.FormatInt(src.ID, 10)
+		done, err := s.Store.Announced(ctx, key)
+		if err != nil {
+			return err
+		}
+		switch n := stale[src.ID]; {
+		case n == 0 && done:
+			if err := s.Store.Forget(ctx, key); err != nil {
+				return err
+			}
+		case n > 0 && !done:
+			if err := once(notify.Event{
+				Type:  "backup_unchecked",
+				Title: fmt.Sprintf("%s has not checked %s for two weeks", src.Name, plural(n, "backup")),
+				Message: "The backup server verified other backups, but these wait for their check for more than 14 days. " +
+					"Look whether the verify job still runs and covers them.",
+				URL: s.link("/sources"),
+			}, key); err != nil {
+				return err
+			}
+		}
+
+		var fresh []store.SourceTask
+		var keys []string
+		for _, t := range tasks[src.ID] {
+			k := "task:" + t.ID
+			if done, err := s.Store.Announced(ctx, k); err != nil {
+				return err
+			} else if !done {
+				fresh, keys = append(fresh, t), append(keys, k)
+			}
+		}
+		if len(fresh) == 0 {
+			continue
+		}
+		ev := notify.Event{
+			Type:    "server_task_failed",
+			Title:   fmt.Sprintf("%s failed on %s", plural(len(fresh), "task"), src.Name),
+			Message: "The backup server reports tasks that ended with an error. A failed backup, prune, sync or garbage collection leaves backups missing or the storage filling up.",
+			URL:     s.link("/sources"),
+		}
+		for i, t := range fresh {
+			if i == 10 {
+				ev.Reasons = append(ev.Reasons, fmt.Sprintf("and %d more", len(fresh)-10))
+				break
+			}
+			ev.Reasons = append(ev.Reasons, fmt.Sprintf("%s %s, %s: %s", taskName(t.Kind), t.Target, stamp(t.At), t.Status))
+		}
+		if err := once(ev, keys...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// taskName turns the name the backup server has for a kind of task into words.
+func taskName(kind string) string {
+	switch kind {
+	case "backup":
+		return "Backup"
+	case "prunejob", "prune":
+		return "Prune"
+	case "syncjob", "sync":
+		return "Sync"
+	case "verificationjob", "verify", "verify_group", "verify_snapshot":
+		return "Verify"
+	case "garbage_collection":
+		return "Garbage collection"
+	}
+	return kind
+}

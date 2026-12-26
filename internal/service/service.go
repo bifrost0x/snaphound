@@ -488,6 +488,18 @@ func (s *Service) sync(ctx context.Context, src store.Source) (store.SyncResult,
 	} else if err := s.Store.SetSourceUsage(ctx, src.ID, used, total); err != nil {
 		return store.SyncResult{}, err
 	}
+	tasks, err := source.FailedTasks(ctx, a, time.Now().Add(-taskDays*24*time.Hour))
+	if err != nil {
+		s.Log.Warn("read the failed tasks of the backup server", "source", src.Name, "error", err)
+	} else {
+		list := make([]store.SourceTask, 0, len(tasks))
+		for _, t := range tasks {
+			list = append(list, store.SourceTask{ID: t.ID, Kind: t.Kind, Target: t.Target, Status: t.Status, At: t.At})
+		}
+		if err := s.Store.SetSourceTasks(ctx, src.ID, list); err != nil {
+			return store.SyncResult{}, err
+		}
+	}
 	s.mu.Lock()
 	current := s.sources[src.ID] == a
 	s.mu.Unlock()
@@ -498,7 +510,7 @@ func (s *Service) sync(ctx context.Context, src store.Source) (store.SyncResult,
 	for _, sn := range snaps {
 		found = append(found, store.DiscoveredSnapshot{
 			WorkloadKey: sn.Workload, WorkloadName: sn.WorkloadName, WorkloadKind: sn.Kind,
-			NativeID: sn.ID, Label: sn.Label, TakenAt: sn.Time, Size: sn.Size, Verify: sn.Verify,
+			NativeID: sn.ID, Label: sn.Label, TakenAt: sn.Time, Size: sn.Size, Verify: sn.Verify, Owner: sn.Owner, Crypt: sn.Crypt,
 		})
 	}
 	return s.Store.SyncSnapshots(ctx, src.ID, src.Backfill, found)
@@ -842,6 +854,9 @@ func (s *Service) alertLoop(ctx context.Context) {
 		}
 		if err := s.announceStorage(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look for storage that runs full", "error", err)
+		}
+		if err := s.announceServer(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look at what the backup server tells", "error", err)
 		}
 		if err := s.announceSizes(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look for backups of an unusual size", "error", err)

@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Source, SourceInput, SourceKind, SyncResult } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconPlus, IconSync } from '../components/icons';
-import { Async, Button, ButtonLink, CodeBox, Empty, Notice, PageHeader, RelativeTime, Switch } from '../components/ui';
+import { Async, Button, ButtonLink, CodeBox, DateTime, Empty, Notice, PageHeader, RelativeTime, Switch } from '../components/ui';
 import { formatBytes, formatInterval, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
@@ -158,6 +158,23 @@ function SourceCard({
               ? 'The backup server has not checked any of these backups. Set up a verify job there to learn about damaged data.'
               : `The backup server checked ${s.checks.ok} of ${plural((s.checks.ok ?? 0) + (s.checks.none ?? 0), 'backup')} and found them intact.`}
         </p>
+      )}
+      {s.stale > 0 && (
+        <Notice tone="warning" title={`${plural(s.stale, 'backup')} ${s.stale === 1 ? 'waits' : 'wait'} for the check of the backup server for more than two weeks`}>
+          Look whether the verify job there still runs and covers them.
+        </Notice>
+      )}
+      {s.tasks.length > 0 && (
+        <Notice tone="warning" title={`${plural(s.tasks.length, 'task')} failed on the backup server in the last 7 days`}>
+          <ul className="incident-files">
+            {s.tasks.slice(0, 5).map((t) => (
+              <li key={`${t.kind} ${t.target} ${t.at}`}>
+                <DateTime value={t.at} /> <span className="name">{visible(`${t.kind} ${t.target}`)}</span>: {visible(t.status)}
+              </li>
+            ))}
+          </ul>
+          {s.tasks.length > 5 && <p className="muted">and {s.tasks.length - 5} more</p>}
+        </Notice>
       )}
       {kind && !kind.available && (
         <Notice tone="warning">

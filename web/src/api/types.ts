@@ -209,6 +209,10 @@ export interface Snapshot {
   scanned_at: string | null;
   /** The backup server's own check: passed, failed, never run, or no such check. */
   verify: 'ok' | 'failed' | 'none' | '';
+  /** Who the backup belongs to on the backup server, '' where that is not told. */
+  owner: string;
+  /** The fingerprint of the key the backup was encrypted with, 'none' or ''. */
+  crypt: string;
 }
 
 export interface SnapshotDetail {
@@ -406,6 +410,10 @@ export interface Source {
   usage: { used: number; total: number; full_in_days: number | null; low: boolean } | null;
   /** Backups by the result of the backup server's own check; null where there is none. */
   checks: { ok?: number; failed?: number; none?: number } | null;
+  /** Backups that wait for that check for more than two weeks. */
+  stale: number;
+  /** Tasks of the backup server that failed in the last days. */
+  tasks: { kind: string; target: string; status: string; at: string }[];
 }
 
 export interface SourceInput {

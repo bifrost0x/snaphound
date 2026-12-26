@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
   gone is suspicious, even when too few files changed for the change analysis.
 - The size of the newest backup of each machine is compared with the ones before it. A backup of less than half or
   more than twice the usual size is shown and raises an alert.
+- Proxmox Backup Server: an alert when a backup has another owner or key than the one before it or is not encrypted
+  any more, when backups wait for the verification for more than two weeks, and when a backup, prune, sync, verify or
+  garbage collection task failed. The last one needs the role `Audit` on `/system/tasks` for the token; the commands
+  of the page set it.
 - A hash list can be loaded from an `https://` address instead of typed in, with a request header for addresses that
   want a key. It is fetched once a day and all backups are checked against it.
 - A machine can be reported as compromised from a given time on, on its page or by a program through

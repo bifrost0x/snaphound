@@ -147,3 +147,73 @@ func TestABackupOfHalfTheSizeAlertsOnce(t *testing.T) {
 		t.Errorf("%d alerts: %s", n, h.got())
 	}
 }
+
+func TestWhatTheBackupServerTellsIsAnnouncedOnce(t *testing.T) {
+	svc, h, _ := setup(t)
+	ctx := context.Background()
+	src, err := svc.Store.Sources(ctx)
+	if err != nil || len(src) != 1 {
+		t.Fatalf("%v %v", src, err)
+	}
+	at := func(days int) time.Time { return time.Now().AddDate(0, 0, -days).Truncate(time.Second) }
+	snap := func(id string, days int, verify, owner, crypt string) store.DiscoveredSnapshot {
+		return store.DiscoveredSnapshot{WorkloadKey: "host/h1", WorkloadName: "h1", WorkloadKind: "files", NativeID: id,
+			TakenAt: at(days), Verify: verify, Owner: owner, Crypt: crypt}
+	}
+	// An old change of the key is history. The newest backup has no key at
+	// all and another owner, and three old backups never saw the check.
+	found := []store.DiscoveredSnapshot{
+		snap("a", 40, "none", "writer@pbs", "aa:aa"), snap("b", 39, "none", "writer@pbs", "bb:bb"),
+		snap("c", 38, "none", "writer@pbs", "bb:bb"), snap("d", 3, "ok", "writer@pbs", "bb:bb"),
+		snap("e", 1, "none", "other@pbs", "none"),
+	}
+	if _, err := svc.Store.SyncSnapshots(ctx, src[0].ID, 100, found); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Store.SetSourceTasks(ctx, src[0].ID, []store.SourceTask{
+		{ID: "UPID:1", Kind: "prunejob", Target: "main:daily", Status: "ENOENT: No such file or directory", At: at(1)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := svc.announceServer(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := pump(svc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := func() string {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return strings.Join(h.titles, "|") + "|" + strings.Join(h.texts, "|")
+	}
+	got := all()
+	for want, n := range map[string]int{
+		"it is not encrypted, the one before it was": 1,
+		"encrypted with another key":                 0,
+		"has not checked 3 backups for two weeks":    1,
+		"1 task failed on nas":                       1,
+		"Prune main:daily":                           1,
+	} {
+		if c := strings.Count(got, want); c != n {
+			t.Errorf("%q %d times, want %d: %s", want, c, n, got)
+		}
+	}
+	// A new failure is news, the old one is not.
+	if err := svc.Store.SetSourceTasks(ctx, src[0].ID, []store.SourceTask{
+		{ID: "UPID:1", Kind: "prunejob", Target: "main:daily", Status: "ENOENT", At: at(1)},
+		{ID: "UPID:2", Kind: "backup", Target: "main:host/h1", Status: "connection reset", At: at(0)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.announceServer(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pump(svc); err != nil {
+		t.Fatal(err)
+	}
+	if got := all(); strings.Count(got, "Backup main:host/h1") != 1 || strings.Count(got, "Prune main:daily") != 1 {
+		t.Errorf("after a second failure: %s", got)
+	}
+}

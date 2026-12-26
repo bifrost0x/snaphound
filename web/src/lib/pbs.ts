@@ -6,7 +6,7 @@ export const tokenId = /^[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9_][A-Za-z0-9._-]*
 
 /**
  * Commands for the shell of a Proxmox Backup Server that give read access to
- * one datastore. Without a token ID they also create the user snaphound@pbs
+ * one datastore and to the list of tasks. Without a token ID they also create the user snaphound@pbs
  * and its token "read"; with one they only set the rights for that token.
  *
  * They are pasted as they are, so everything a paste can break is avoided:
@@ -56,6 +56,8 @@ export function tokenCommands(store: string, existing?: string): string {
     ...(existing === undefined ? create : []),
     'for id in "$user" "$token"; do',
     '  proxmox-backup-manager acl update "/datastore/$store" DatastoreReader --auth-id "$id"',
+    // Read-only as well: lets Snaphound report tasks of the server that failed.
+    '  proxmox-backup-manager acl update /system/tasks Audit --auth-id "$id"',
     'done',
     ...(existing === undefined ? result : ['echo "$token may now read the datastore $store."']),
     'SNAPHOUND',

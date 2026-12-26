@@ -39,7 +39,15 @@ type Snapshot struct {
 	// Verify is what the backup server's own check found, "" where there is
 	// no such check.
 	Verify string
+	// Owner is who the backup belongs to on the backup server, and Crypt the
+	// fingerprint of the key it was encrypted with or CryptNone. Both are ""
+	// where the source does not tell.
+	Owner string
+	Crypt string
 }
+
+// CryptNone marks a backup that is known not to be encrypted.
+const CryptNone = "none"
 
 // Entry is one regular file (or one block of a disk image) in a snapshot.
 type Entry struct {

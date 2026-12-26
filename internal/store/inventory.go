@@ -193,10 +193,14 @@ type Snapshot struct {
 	// Verify is what the backup server's own check found: "ok", "failed",
 	// "none" if it never ran, "" where there is no such check.
 	Verify string `json:"verify"`
+	// Owner and Crypt are what the backup server tells: who the backup
+	// belongs to and the fingerprint of its key, or "none".
+	Owner string `json:"owner"`
+	Crypt string `json:"crypt"`
 }
 
 const snapshotCols = `id, workload_id, native_id, label, taken_at, size, seq, state, verdict, score,
-	stats, attempts, error, gone, discovered_at, scanned_at, verify`
+	stats, attempts, error, gone, discovered_at, scanned_at, verify, owner, crypt`
 
 func scanSnapshot(row interface{ Scan(...any) error }) (Snapshot, error) {
 	var sn Snapshot
@@ -204,7 +208,7 @@ func scanSnapshot(row interface{ Scan(...any) error }) (Snapshot, error) {
 	var seq, scanned sql.NullInt64
 	var stats string
 	err := row.Scan(&sn.ID, &sn.WorkloadID, &sn.NativeID, &sn.Label, &taken, &sn.Size, &seq, &sn.State,
-		&sn.Verdict, &sn.Score, &stats, &sn.Attempts, &sn.Error, &sn.Gone, &disc, &scanned, &sn.Verify)
+		&sn.Verdict, &sn.Score, &stats, &sn.Attempts, &sn.Error, &sn.Gone, &disc, &scanned, &sn.Verify, &sn.Owner, &sn.Crypt)
 	if err != nil {
 		return sn, mapErr(err)
 	}
@@ -231,6 +235,8 @@ type DiscoveredSnapshot struct {
 	TakenAt      time.Time
 	Size         int64
 	Verify       string
+	Owner        string
+	Crypt        string
 }
 
 // errVanished marks a snapshot that disappeared while it waited for its scan.
@@ -354,12 +360,13 @@ func (s *Store) SyncSnapshots(ctx context.Context, sourceID int64, backfill int,
 					w.verified = true
 				}
 				_, err = tx.ExecContext(ctx,
-					`INSERT INTO snapshots (workload_id, native_id, label, taken_at, size, state, error, discovered_at, verify)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+					`INSERT INTO snapshots (workload_id, native_id, label, taken_at, size, state, error, discovered_at, verify, owner, crypt)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					 ON CONFLICT (workload_id, native_id) DO UPDATE SET gone = 0, label = excluded.label, verify = excluded.verify,
+					   owner = excluded.owner, crypt = excluded.crypt,
 					   state = CASE WHEN error IN (?, ?) THEN excluded.state ELSE state END,
 					   error = CASE WHEN error IN (?, ?) THEN excluded.error ELSE error END`,
-					w.id, d.NativeID, d.Label, taken, d.Size, state, errText, n, d.Verify,
+					w.id, d.NativeID, d.Label, taken, d.Size, state, errText, n, d.Verify, d.Owner, d.Crypt,
 					errVanished, errFuture, errVanished, errFuture)
 				if err != nil {
 					return err

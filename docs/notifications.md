@@ -16,6 +16,9 @@ the service took the message; only your phone can tell whether it arrived.
 | Snapshot is incomplete because files in it could not be read | high |
 | Read test found files that are damaged or cannot be read | high |
 | The backup server's own check found damaged data in a backup | high |
+| A backup has another owner or key than the one before it, or lost its encryption | high |
+| Backups wait for the check of the backup server for more than two weeks | high |
+| A task failed on the backup server | high |
 | The storage of a source is nearly full or will be within two weeks | high |
 | The newest backup of a machine is less than half the usual size | high |
 | The newest backup of a machine is more than twice the usual size | medium |
