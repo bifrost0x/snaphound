@@ -395,6 +395,13 @@ export type SyncResult = { ok: true; new: number; gone: number } | { ok: false; 
 
 export type RuleKind = 'yara' | 'hashes';
 
+export interface KnownFile {
+  sha256: string;
+  label: string;
+  added_by: string;
+  added_at: string;
+}
+
 export interface RuleItem {
   id: number;
   kind: RuleKind;

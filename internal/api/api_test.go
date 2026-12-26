@@ -635,3 +635,36 @@ func TestSetupStateNamesTheContainerOnlyWhilePending(t *testing.T) {
 		}
 	}
 }
+
+func TestKnownFilesAreKeptByAdministratorsOnly(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	sha := strings.Repeat("ab", 32)
+	if code := e.do("PUT", "/api/v1/known-files", map[string]string{"body": "not a hash\n"}, nil); code != 400 {
+		t.Errorf("a line that is no hash: %d", code)
+	}
+	if code := e.do("PUT", "/api/v1/known-files", map[string]string{"body": "# stub\n" + sha + "  installer stub\n"}, nil); code != 204 {
+		t.Fatalf("save: %d", code)
+	}
+	var created struct{ Token string }
+	if code := e.do("POST", "/api/v1/tokens", map[string]any{"name": "reader", "role": "viewer"}, &created); code != 201 {
+		t.Fatalf("token: %d", code)
+	}
+	viewer := &env{t: t, url: e.url, client: &http.Client{}, token: created.Token}
+	if code := viewer.do("PUT", "/api/v1/known-files", map[string]string{"body": ""}, nil); code != 403 {
+		t.Errorf("a viewer changed the list: %d", code)
+	}
+	var list []struct{ SHA256, Label, AddedBy string }
+	if code := viewer.do("GET", "/api/v1/known-files", nil, &list); code != 200 || len(list) != 1 {
+		t.Fatalf("list: %d %+v", code, list)
+	}
+	if list[0].SHA256 != sha || list[0].Label != "installer stub" {
+		t.Errorf("got %+v", list[0])
+	}
+	if code := e.do("POST", "/api/v1/findings/999/status", map[string]any{"status": "false_positive", "same_file": true}, nil); code != 404 {
+		t.Errorf("a finding that does not exist: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/findings/999/status", map[string]any{"status": "acknowledged", "same_file": true}, nil); code != 400 {
+		t.Errorf("a known file that is not a false positive: %d", code)
+	}
+}

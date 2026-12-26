@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A list of known files. A harmless file that a YARA rule or ClamAV keeps matching is put on it once, by its SHA-256,
+  from the finding or under *Own rules*. Its findings stay listed as false positives in every machine and in later
+  backups. The path never excuses a file, and a hash on one of your hash lists is not excused.
 - Home leads a new administrator through the first steps: connect a backup, wait for the first scan, add a channel
   for messages.
 - The setup page shows the command that prints the setup code, with the ID of the container, so that it runs from any

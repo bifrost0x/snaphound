@@ -70,7 +70,8 @@ to go back further; the page shows what a restore would bring and what you would
 
 - **Finds known malware in old backups.** Scans file contents with YARA rules, ClamAV and SHA-256 lists. About 5,000
   public YARA rules can be switched on with one click. A hash list added today is matched against every snapshot
-  already indexed, without reading the backups again.
+  already indexed, without reading the backups again. A harmless file that a rule keeps matching goes on a list of
+  known files once, by its hash, and is settled in every machine.
 - **Hunts.** Searches all indexed snapshots for a hash, a file name or a YARA rule and shows first and last
   occurrence.
 - **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. The kind, the

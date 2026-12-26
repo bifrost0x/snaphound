@@ -352,7 +352,8 @@ func (s *Store) AddFindings(ctx context.Context, items []VersionFinding) (int, e
 				return err
 			}
 		}
-		return nil
+		// A hash list may have reached content that the list of known files had settled.
+		return applyKnownFiles(ctx, tx, 0)
 	})
 	return added, err
 }
