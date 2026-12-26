@@ -28,8 +28,7 @@ const gateCommand = (id: number) =>
   [
     'curl -sS --fail-with-body -X POST --retry 90 --retry-delay 60 --retry-connrefused \\',
     '  -H "Authorization: Bearer $(cat /root/snaphound.token)" \\',
-    `  ${window.location.origin}/api/v1/sources/${id}/gate \\`,
-    '  && your-copy-command',
+    `  ${window.location.origin}/api/v1/sources/${id}/gate`,
   ].join('\n');
 
 function SourceCard({
@@ -173,12 +172,12 @@ function SourceCard({
       {copying && (
         <div className="stack">
           <p className="help">
-            If you copy these backups to another place, put this before the copy command. It waits up to 90 minutes for the scan of the
-            newest backups. The copy starts only if all of them are clean, so the copy elsewhere stays usable.
+            If you copy these backups to another place, run this before the copy. It waits up to 90 minutes for the scan of the newest
+            backups and succeeds only if all of them are clean, so the copy elsewhere stays usable.
           </p>
           <CodeBox text={gateCommand(s.id)} copyLabel="Copy command" />
           <p className="help">
-            Replace the last line with your own command. The token needs the role Viewer; <Link to="/settings/tokens">create one</Link> and
+            In a script, join your copy command to it with <code>&amp;&amp;</code>, or stop when it fails. The token needs the role Viewer; <Link to="/settings/tokens">create one</Link> and
             store it in a file that only the user of the script can read.
           </p>
         </div>

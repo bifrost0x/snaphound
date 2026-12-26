@@ -16,9 +16,17 @@ as skipped. The first scan reads everything, later ones only what changed.
 
 ## Proxmox Backup Server
 
-Create a user and a token. A token never has more rights than its user, so **both** need the role:
+The interface writes the commands for you once you have entered the name of the datastore: *Connect a backup →
+Proxmox Backup Server → No read-only token yet?* They check that the datastore exists, create the user `snaphound@pbs`
+and the token `read`, give both read access to that one datastore and print the token ID and the secret. A token never
+has more rights than its user, so **both** need the role. Running them again is safe; the secret of a token that exists
+is not shown a second time.
+
+By hand it is the same. The name of the datastore, here `main`, is the only thing to change; with a name that does not
+exist Proxmox Backup Server accepts the rights without a word and the token then reads nothing:
 
 ```sh
+proxmox-backup-manager datastore show main
 proxmox-backup-manager user create snaphound@pbs
 proxmox-backup-manager user generate-token snaphound@pbs read
 proxmox-backup-manager acl update /datastore/main DatastoreReader --auth-id 'snaphound@pbs'
@@ -30,6 +38,9 @@ The address and the token are all you enter. Snaphound fetches the certificate a
 compare with the one from the last command or from *Dashboard → Show Fingerprint*. The token is sent only after that. The
 datastores the token may read are then offered in a list.
 
+- A machine is listed with its ID and, behind it, its name: `vm/121 · webserver`. The name is the first line of the
+  notes of the group or, without those, of the newest backup, where Proxmox VE writes the name of the guest. The gate
+  for copies accepts the ID alone as before.
 - Container and host backups are read file by file, in both archive formats.
 - Virtual machines are listed as two machines. One compares the disks by block and reads block contents only when an unusual
   share of them changed. The other, named `vm/100 (files)`, holds the files inside the disks; see below.

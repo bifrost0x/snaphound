@@ -28,6 +28,9 @@ type Result struct {
 	HighFraction float64
 	Type         Type
 	Sensitive    map[string]int
+	// Excerpts shows, per category in Sensitive, where the first hit stands.
+	// The hit and what could be one are masked.
+	Excerpts map[string]string
 }
 
 // Analyzer is an io.Writer that accumulates a Result.
@@ -123,6 +126,12 @@ func (a *Analyzer) Finish(name string) Result {
 	}
 	if a.sensitive && r.Type.Class == ClassText {
 		r.Sensitive = FindSensitive(a.head)
+		for category := range r.Sensitive {
+			if r.Excerpts == nil {
+				r.Excerpts = map[string]string{}
+			}
+			r.Excerpts[category] = Excerpt(a.head, category)
+		}
 	}
 	return r
 }

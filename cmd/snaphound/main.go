@@ -238,10 +238,28 @@ func loadConfig() (config, error) {
 }
 
 func openStore(ctx context.Context, c config) (*store.Store, error) {
-	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create data directory: %w", err)
+	if err := ownDir(c.DataDir); err != nil {
+		return nil, fmt.Errorf("data directory: %w; give the directory or volume to that user, or run Snaphound as its owner", err)
 	}
 	return store.Open(ctx, filepath.Join(c.DataDir, "snaphound.db"))
+}
+
+// ownDir creates dir where it is missing and makes sure this process can
+// write to it. Without that check the first sign of a wrongly mounted
+// directory is a bare "permission denied" from somewhere deeper.
+func ownDir(dir string) error {
+	err := os.MkdirAll(dir, 0o700)
+	if err == nil {
+		var f *os.File
+		if f, err = os.CreateTemp(dir, ".probe-"); err == nil {
+			f.Close()
+			err = os.Remove(f.Name())
+		}
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return fmt.Errorf("user %d:%d may not write to %s", os.Getuid(), os.Getgid(), dir)
+	}
+	return err
 }
 
 func setupCodeFile(runDir string) string { return filepath.Join(runDir, "setup-code") }
@@ -291,6 +309,11 @@ func serve() error {
 	box, err := secret.Load(c.KeyEnv, c.KeyFile)
 	if err != nil {
 		return fmt.Errorf("load master key: %w", err)
+	}
+	if err := ownDir(c.RunDir); err != nil {
+		uid, gid := os.Getuid(), os.Getgid()
+		return fmt.Errorf("run directory: %w; mount a tmpfs there that belongs to user %d:%d, in Compose \"/run/snaphound:mode=0700,uid=%d,gid=%d\"",
+			err, uid, gid, uid, gid)
 	}
 	svc, err := service.New(st, box, service.Config{
 		DataDir: c.DataDir, RunDir: c.RunDir, AllowedRoots: c.AllowedRoots,

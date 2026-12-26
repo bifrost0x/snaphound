@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/secret"
+	"github.com/bifrost0x/snaphound/internal/source"
 	"github.com/bifrost0x/snaphound/internal/store"
 )
 
@@ -105,6 +106,15 @@ func TestGate(t *testing.T) {
 	run(t, svc)
 	check(GateOptions{}, GateClean, "")
 	check(GateOptions{Machines: []string{"nas"}}, GateClean, "")
+	// A machine keeps answering to the name it had before a name from the
+	// notes of its backups was added.
+	named := "vm/121" + source.NameSep + "webserver"
+	for _, name := range []string{"vm/121", named, "key"} {
+		wanted := map[string]bool{name: false, "vm/12": false}
+		if !asked(wanted, named, "key") || !wanted[name] || wanted["vm/12"] {
+			t.Errorf("asked for %q: %v", name, wanted)
+		}
+	}
 	if _, err := svc.CheckGate(ctx, source1(t, svc), GateOptions{Machines: []string{"typo"}}); !errors.Is(err, ErrUnknownMachine) {
 		t.Errorf("an unknown machine: %v", err)
 	}

@@ -52,12 +52,14 @@ function DetailValue({ name, value }: { name: string; value: unknown }) {
   }
   if (typeof value === 'object') return <DetailList detail={value} />;
   if (name === 'reasons') return <span className="verbatim">{visible(String(value))}</span>;
+  if (name === 'excerpt') return <code className="excerpt">{visible(String(value))}</code>;
   return <PathText>{String(value)}</PathText>;
 }
 
 /** Labels of known detail fields, in display order. */
 const detailLabel: Record<string, string> = {
   ...sensitiveLabel,
+  excerpt: 'Place, value masked',
   reasons: 'Reasons',
   files_before: 'Files before',
   files_now: 'Files now',
