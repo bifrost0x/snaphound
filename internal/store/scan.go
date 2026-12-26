@@ -814,7 +814,18 @@ func recomputeVerdicts(ctx context.Context, tx *sql.Tx, workloadID int64) error 
 			return fmt.Errorf("propagate anomaly: %w", err)
 		}
 	}
-	return propagateDeletions(ctx, tx, workloadID)
+	if err := propagateDeletions(ctx, tx, workloadID); err != nil {
+		return err
+	}
+	// What a scan called clean is not, once the machine is known to have been
+	// in other hands at the time.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE snapshots SET verdict = 'suspicious'
+		 WHERE workload_id = ? AND seq IS NOT NULL AND verdict = 'clean'
+		   AND taken_at >= (SELECT reported_since FROM workloads WHERE id = snapshots.workload_id)`, workloadID); err != nil {
+		return fmt.Errorf("apply the report: %w", err)
+	}
+	return nil
 }
 
 // propagateDeletions keeps the snapshots after a mass deletion suspicious

@@ -8,6 +8,7 @@ import {
   type FileVersion,
   type Finding,
   type Page,
+  type Reported,
   type Snapshot,
   type SnapshotDetail,
   type WorkloadDetail,
@@ -50,6 +51,7 @@ function VerdictBanner({
   image,
   findings,
   history,
+  reported,
   onRetry,
 }: {
   snapshot: Snapshot;
@@ -57,6 +59,8 @@ function VerdictBanner({
   findings: Finding[] | undefined;
   /** All findings of the workload, to name the event a carried-over verdict comes from. */
   history: Finding[] | undefined;
+  /** The report that calls the machine compromised, if the snapshot was taken after it. */
+  reported?: Reported | null;
   onRetry?: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -97,14 +101,22 @@ function VerdictBanner({
       .sort((a, b) => b.snapshot_time.localeCompare(a.snapshot_time))[0];
     const cause = own ? mine : origin ? [origin] : [];
     const deletion = cause.length > 0 && cause.every((f) => f.rule === 'mass-deletion');
-    title = deletion
+    const told = cause.length === 0 && findings !== undefined && !!reported;
+    title = told
+      ? 'The machine was reported as compromised when this snapshot was taken'
+      : deletion
       ? own
         ? 'Many files disappeared from this snapshot'
         : 'The files that disappeared are still missing'
       : own || findings === undefined
         ? 'This snapshot looks like files were encrypted'
         : 'This snapshot still contains files that look encrypted';
-    body = deletion ? (
+    body = told ? (
+      <p>
+        Since <DateTime value={reported.since} />, says <span className="name">{visible(reported.by)}</span>
+        {reported.note && <>: {visible(reported.note)}</>}. The scan itself found nothing in this snapshot.
+      </p>
+    ) : deletion ? (
       <p>
         {origin && !own && (
           <>
@@ -497,6 +509,7 @@ export function SnapshotPage() {
           image={w.kind === 'image'}
           findings={present}
           history={findings.data?.items}
+          reported={workload.data?.reported && sn.taken_at >= workload.data.reported.since ? workload.data.reported : null}
           onRetry={isAdmin ? retry : undefined}
         />
         {scanned && (

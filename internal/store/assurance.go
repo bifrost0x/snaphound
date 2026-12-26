@@ -157,8 +157,16 @@ type Night struct {
 	// Deletion is set when the verdict is about files that disappeared, and
 	// not about encryption.
 	Deletion bool `json:"deletion"`
-	day      string
+	// Told is set when the verdict rests on a report from outside alone.
+	Told bool `json:"told"`
+	day  string
 }
+
+// What a suspicious verdict without signs of encryption rests on.
+const (
+	causeDeletion = 1
+	causeTold     = 2
+)
 
 func (n Night) rank() int {
 	switch {
@@ -188,11 +196,12 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 			FROM snapshots WHERE taken_at <= ?2 AND (?3 = 0 OR workload_id = ?3))
 		 SELECT s.workload_id, s.id, s.taken_at, s.state, s.verdict,
 			json_extract(s.stats, '$.churn'), json_extract(s.stats, '$.files'), s.gone,
-			s.verdict = 'suspicious' AND NOT EXISTS (
-				SELECT 1 FROM findings f JOIN snapshots o ON o.id = f.snapshot_id
-				WHERE f.workload_id = s.workload_id AND f.kind = 'anomaly' AND f.rule <> 'mass-deletion' AND f.status <> 'false_positive'
+			CASE WHEN s.verdict <> 'suspicious' THEN 0 ELSE (
+				SELECT CASE WHEN count(*) = 0 THEN 2 WHEN sum(f.rule <> 'mass-deletion') = 0 THEN 1 ELSE 0 END
+				FROM findings f JOIN snapshots o ON o.id = f.snapshot_id
+				WHERE f.workload_id = s.workload_id AND f.kind = 'anomaly' AND f.status <> 'false_positive'
 				  AND o.seq <= s.seq AND o.seq > coalesce((SELECT max(c.seq) FROM snapshots c
-				    WHERE c.workload_id = s.workload_id AND c.verdict = 'clean' AND c.seq < s.seq), 0))
+				    WHERE c.workload_id = s.workload_id AND c.verdict = 'clean' AND c.seq < s.seq), 0)) END
 		 FROM d JOIN snapshots s ON s.id = d.id
 		 WHERE d.age <= ?4 ORDER BY s.workload_id, s.taken_at, s.id`,
 		offset, now()+day, workload, 2*days)
@@ -203,10 +212,12 @@ func (s *Store) Nights(ctx context.Context, workload int64, days int, zone *time
 	out := map[int64][]Night{}
 	for rows.Next() {
 		var wl, taken int64
+		var cause int
 		n := Night{Count: 1}
-		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone, &n.Deletion); err != nil {
+		if err := rows.Scan(&wl, &n.ID, &taken, &n.State, &n.Verdict, &n.Churn, &n.Files, &n.Gone, &cause); err != nil {
 			return nil, err
 		}
+		n.Deletion, n.Told = cause == causeDeletion, cause == causeTold
 		n.TakenAt = time.Unix(taken, 0).UTC()
 		n.day = n.TakenAt.In(zone).Format(time.DateOnly)
 		list := out[wl]

@@ -90,6 +90,24 @@ day is kept. From the readings of the last two weeks it estimates when the stora
 An alert goes out when less than a tenth is free or the storage will be full within two weeks, and again only after it
 had room in between. For repositories at a cloud provider or behind SFTP nothing is read.
 
+## A machine reported from outside
+
+Some attacks are found elsewhere first: by an EDR, in a log, by a user. Snaphound cannot see that in the files, so
+tell it. On the page of the machine choose *Report it* and give the time from which the machine was compromised, or
+let a program do it:
+
+```sh
+curl -fsS -H "Authorization: Bearer $SNAPHOUND_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"machine": "web01", "since": "2026-01-31T22:00:00Z", "note": "EDR case 4711"}' \
+  https://snaphound.example/api/v1/reported
+```
+
+No backup taken from that time on counts as clean, whatever the scan found, and the last clean backup is the newest one
+before it. The answer names that backup for every machine with this name; the name is the one Snaphound shows, and a
+machine that is backed up to two places is reported in both. Backups are scanned as before and real findings keep
+their alerts. The report sends no alert of its own. An administrator withdraws it on the page of the machine, and the
+verdicts are what the scans said again. The token needs the administrator role.
+
 ## Missing backups
 
 After four backups at different times Snaphound knows the usual interval. The next backup is overdue after twice that

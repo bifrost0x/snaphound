@@ -131,6 +131,8 @@ func judgeGate(w store.WorkloadSummary, opt GateOptions) GateMachine {
 		m.Reason = "malware was found"
 	case w.Deletion:
 		m.Reason = "many files disappeared"
+	case w.Told:
+		m.Reason = "the machine is reported as compromised"
 	default:
 		m.Reason = "signs of encryption"
 	}

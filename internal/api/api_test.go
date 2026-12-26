@@ -340,6 +340,46 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 	if code := e.do("GET", "/api/v1/workloads/1?tz=9999999", nil, &detail); code != 200 || len(detail.Nights) == 0 {
 		t.Fatalf("workload with nights: %d %+v", code, detail)
 	}
+
+	// Somebody outside reports the machine, by the name it has here.
+	var machine struct {
+		Name     string
+		Verdict  string
+		Reported *struct{ By, Note string }
+	}
+	e.do("GET", "/api/v1/workloads/1", nil, &machine)
+	for name, in := range map[string]map[string]any{
+		"no time":        {"machine": machine.Name},
+		"a time to come": {"machine": machine.Name, "since": time.Now().Add(48 * time.Hour)},
+		"no machine":     {"since": time.Now()},
+	} {
+		if code := e.do("POST", "/api/v1/reported", in, nil); code != 400 {
+			t.Errorf("report with %s: %d", name, code)
+		}
+	}
+	if code := e.do("POST", "/api/v1/reported", map[string]any{"machine": "nobody", "since": time.Now()}, nil); code != 404 {
+		t.Errorf("report for an unknown machine: %d", code)
+	}
+	var told []struct {
+		ID        int64
+		LastClean *int64 `json:"last_clean_id"`
+	}
+	if code := e.do("POST", "/api/v1/reported", map[string]any{"machine": strings.ToUpper(machine.Name),
+		"since": time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), "note": "EDR case 4711"}, &told); code != 200 ||
+		len(told) != 1 || told[0].ID != 1 || told[0].LastClean != nil {
+		t.Fatalf("report: %d %+v", code, told)
+	}
+	if e.do("GET", "/api/v1/workloads/1", nil, &machine); machine.Verdict != "suspicious" || machine.Reported == nil ||
+		machine.Reported.By != "admin" || machine.Reported.Note != "EDR case 4711" {
+		t.Errorf("after the report: %+v", machine)
+	}
+	if code := e.do("DELETE", "/api/v1/workloads/1/reported", nil, nil); code != 204 {
+		t.Fatalf("withdraw: %d", code)
+	}
+	machine.Reported = nil
+	if e.do("GET", "/api/v1/workloads/1", nil, &machine); machine.Verdict != "clean" || machine.Reported != nil {
+		t.Errorf("after the report was withdrawn: %+v", machine)
+	}
 	if code := e.do("DELETE", "/api/v1/sources/1", nil, nil); code != 204 {
 		t.Fatalf("delete source: %d", code)
 	}

@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { DrillPanel, IncidentPanel, ReadTestPanel, SchedulePanel } from '../components/Protection';
+import { DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
 import type { Tone } from '../components/Scene';
@@ -142,11 +142,14 @@ const PAGE = 100;
 function SnapshotRow({
   snapshot: sn,
   carried,
+  reportedSince,
   isAdmin,
   onRetry,
 }: {
   snapshot: Snapshot;
   carried: Snapshot | null | undefined;
+  /** Since when the machine is reported as compromised. */
+  reportedSince?: string;
   isAdmin: boolean;
   onRetry: (sn: Snapshot) => Promise<void>;
 }) {
@@ -173,7 +176,13 @@ function SnapshotRow({
       <td data-label="Verdict">
         <SnapshotBadge state={sn.state} verdict={sn.verdict} />
         {carried !== undefined && (
-          <span className="sub">carried over from {carried ? formatDayShort(carried.taken_at) : 'an earlier one'}</span>
+          <span className="sub">
+            {carried
+              ? `carried over from ${formatDayShort(carried.taken_at)}`
+              : reportedSince && sn.taken_at >= reportedSince
+                ? 'reported as compromised'
+                : 'carried over from an earlier one'}
+          </span>
         )}
       </td>
       {scanned ? (
@@ -270,6 +279,7 @@ export function WorkloadPage() {
                   </p>
                 </Notice>
               )}
+              {wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
               <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
               {wl.kind === 'image' && <ImageScopeNote />}
               <div className="panel-pair">
@@ -277,6 +287,7 @@ export function WorkloadPage() {
                 <SchedulePanel workload={wl} onChanged={workload.reload} />
                 <ReadTestPanel workload={wl} onChanged={workload.reload} />
               </div>
+              {!wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
             </div>
           )}
         </Async>
@@ -311,7 +322,7 @@ export function WorkloadPage() {
                         </thead>
                         <tbody>
                           {list.map((sn, i) => (
-                            <SnapshotRow key={sn.id} snapshot={sn} carried={carriedFrom(list, i)} isAdmin={isAdmin} onRetry={retry} />
+                            <SnapshotRow key={sn.id} snapshot={sn} carried={carriedFrom(list, i)} reportedSince={w?.reported?.since} isAdmin={isAdmin} onRetry={retry} />
                           ))}
                         </tbody>
                       </table>

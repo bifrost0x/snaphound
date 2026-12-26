@@ -40,6 +40,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
 	m.HandleFunc("PUT "+v+"/workloads/{id}", s.guard(admin, s.updateWorkload))
 	m.HandleFunc("POST "+v+"/workloads/{id}/drill", s.guard(admin, s.requestDrill))
+	m.HandleFunc("PUT "+v+"/workloads/{id}/reported", s.guard(admin, s.report))
+	m.HandleFunc("DELETE "+v+"/workloads/{id}/reported", s.guard(admin, s.withdrawReport))
+	m.HandleFunc("POST "+v+"/reported", s.guard(admin, s.reportByName))
 	m.HandleFunc("POST "+v+"/workloads/{id}/read-test", s.guard(admin, s.requestReadTest))
 	m.HandleFunc("GET "+v+"/workloads/{id}/snapshots", s.guard(anyRole, s.listSnapshots))
 	m.HandleFunc("GET "+v+"/snapshots/{id}", s.guard(anyRole, s.getSnapshot))
@@ -323,6 +326,119 @@ func (s *Server) updateWorkload(w http.ResponseWriter, r *http.Request, p *princ
 	}
 	s.audit(r, p, "workload.watch", "workload:"+strconv.FormatInt(id, 10), strconv.FormatBool(*in.Watch))
 	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+// reportInput is what somebody outside knows about a compromised machine.
+type reportInput struct {
+	// Machine is the name of the machine, where the address does not say it.
+	Machine string    `json:"machine"`
+	Since   time.Time `json:"since"`
+	Note    string    `json:"note"`
+}
+
+func (in *reportInput) check() error {
+	in.Note = strings.TrimSpace(in.Note)
+	if in.Since.IsZero() {
+		return bad("since is required: the time from which the machine was compromised, like 2026-01-31T22:00:00Z")
+	}
+	if in.Since.After(time.Now().Add(time.Hour)) {
+		return bad("since lies in the future")
+	}
+	if len(in.Note) > 500 {
+		return bad("the note is longer than 500 characters")
+	}
+	return nil
+}
+
+// reportResult tells the caller where to go back to.
+type reportResult struct {
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	SourceName  string     `json:"source_name"`
+	LastCleanID *int64     `json:"last_clean_id"`
+	LastCleanAt *time.Time `json:"last_clean_at"`
+}
+
+func (s *Server) setReported(r *http.Request, p *principal, id int64, in *reportInput) (reportResult, error) {
+	var rep *store.Reported
+	detail := "withdrawn"
+	if in != nil {
+		rep = &store.Reported{Since: in.Since, Note: in.Note, By: p.Name}
+		detail = "since " + in.Since.UTC().Format(time.RFC3339)
+	}
+	// Half a report would leave backups clean that are not.
+	ctx := context.WithoutCancel(r.Context())
+	if err := s.Store.SetReported(ctx, id, rep); err != nil {
+		return reportResult{}, err
+	}
+	s.audit(r, p, "workload.reported", "workload:"+strconv.FormatInt(id, 10), detail)
+	wl, err := s.Store.WorkloadSummary(ctx, id)
+	return reportResult{wl.ID, wl.Name, wl.SourceName, wl.LastCleanID, wl.LastCleanAt}, err
+}
+
+func (s *Server) report(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in reportInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := in.check(); err != nil {
+		return err
+	}
+	out, err := s.setReported(r, p, id, &in)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Server) withdrawReport(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if _, err := s.setReported(r, p, id, nil); err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+// reportByName is for programs that know a machine by its name only. The
+// same machine can be backed up to more than one place.
+func (s *Server) reportByName(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in reportInput
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := in.check(); err != nil {
+		return err
+	}
+	in.Machine = strings.TrimSpace(in.Machine)
+	if in.Machine == "" {
+		return bad("machine is required: the name of the machine as Snaphound shows it")
+	}
+	ids, err := s.Store.WorkloadsNamed(r.Context(), in.Machine)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return &httpError{http.StatusNotFound, "no machine has this name"}
+	}
+	out := make([]reportResult, 0, len(ids))
+	for _, id := range ids {
+		res, err := s.setReported(r, p, id, &in)
+		if err != nil {
+			return err
+		}
+		out = append(out, res)
+	}
+	s.writeJSON(w, http.StatusOK, out)
 	return nil
 }
 

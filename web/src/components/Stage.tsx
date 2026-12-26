@@ -43,7 +43,9 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
         : 'Malware'
       : w.deletion
         ? `${short} lost many files`
-        : `${short} looks encrypted`;
+        : w.told
+          ? `${short} is reported as compromised`
+          : `${short} looks encrypted`;
     return { tone: 'bad', title: `${what}${since}`, text: back };
   }
   if (w.verdict === 'unknown') {

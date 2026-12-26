@@ -29,6 +29,13 @@ export interface SetupState {
   container?: string;
 }
 
+/** A machine that a person or another program called compromised. */
+export interface Reported {
+  since: string;
+  note: string;
+  by: string;
+}
+
 export interface Workload {
   id: number;
   source_id: number;
@@ -52,6 +59,8 @@ export interface Workload {
   last_clean_until: string | null;
   /** The verdict is about files that disappeared, not about encryption. */
   deletion: boolean;
+  /** The verdict rests on a report from outside alone. */
+  told: boolean;
   open_findings: number;
   recent: Verdict[];
   /** Whether missing backups are reported. */
@@ -65,6 +74,8 @@ export interface Workload {
   judged: boolean;
   drill: Drill | null;
   read_test: ReadTest | null;
+  /** Set while somebody outside calls the machine compromised. */
+  reported: Reported | null;
 }
 
 /** The last time random files of the newest backup were read again. */
@@ -92,6 +103,8 @@ export interface Night {
   gone: boolean;
   /** Files disappeared; nothing was encrypted. */
   deletion: boolean;
+  /** The verdict rests on a report from outside alone. */
+  told: boolean;
 }
 
 export interface DrillCase {
