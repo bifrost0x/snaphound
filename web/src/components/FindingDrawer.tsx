@@ -23,6 +23,7 @@ export function ruleName(f: Finding): string {
   if (f.kind === 'sensitive') return sensitiveLabel[f.rule] ?? f.rule;
   if (f.engine === 'anomaly' && f.rule === 'encryption-pattern') return 'Encryption pattern';
   if (f.engine === 'anomaly' && f.rule === 'mass-deletion') return 'Many files disappeared';
+  if (f.engine === 'anomaly' && f.rule === 'canary-file') return 'Canary file touched';
   if (f.engine === 'names' && f.rule === 'ransom-note-name') return 'Named like a ransom note';
   return f.rule;
 }

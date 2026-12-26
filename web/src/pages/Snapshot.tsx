@@ -102,9 +102,12 @@ function VerdictBanner({
     const cause = own ? mine : origin ? [origin] : [];
     const deletion = cause.length > 0 && cause.every((f) => f.rule === 'mass-deletion');
     const told = cause.length === 0 && findings !== undefined && !!reported;
+    const canary = own && mine.every((f) => f.rule === 'canary-file');
     title = told
       ? 'The machine was reported as compromised when this snapshot was taken'
-      : deletion
+      : canary
+        ? 'A canary file was changed or is gone in this snapshot'
+        : deletion
       ? own
         ? 'Many files disappeared from this snapshot'
         : 'The files that disappeared are still missing'

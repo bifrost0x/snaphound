@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
   incomplete instead of clean and raises an alert; the source says how many backups were checked.
 - Storage of a source: how full the datastore or the local disk is, when it runs full at the pace of the last two
   weeks, and an alert when that is near.
+- Canary files: files of a machine that nobody has a reason to change. A backup in which one of them changed or is
+  gone is suspicious, even when too few files changed for the change analysis.
 - A hash list can be loaded from an `https://` address instead of typed in, with a request header for addresses that
   want a key. It is fetched once a day and all backups are checked against it.
 - A machine can be reported as compromised from a given time on, on its page or by a program through

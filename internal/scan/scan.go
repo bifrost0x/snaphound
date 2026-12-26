@@ -163,6 +163,20 @@ func (sc *Scanner) judge(ctx context.Context, snapshotID int64, wl store.Workloa
 			return 0, nil, err
 		}
 	}
+	if wl.Kind == source.KindFiles && !stats.First {
+		changed, gone, err := sc.Store.CanaryChanges(ctx, snapshotID, wl.ID)
+		if err != nil {
+			return 0, nil, err
+		}
+		if touched := stats.canaries(changed, gone); touched != nil {
+			score = max(score, 50)
+			findings = append(findings, *touched)
+			// Later backups that still hold the changed file inherit the verdict.
+			if err := sc.Store.MarkDestroyed(ctx, snapshotID, changed); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
 	return score, findings, nil
 }
 

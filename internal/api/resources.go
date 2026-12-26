@@ -40,6 +40,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}", s.guard(anyRole, s.getWorkload))
 	m.HandleFunc("PUT "+v+"/workloads/{id}", s.guard(admin, s.updateWorkload))
 	m.HandleFunc("POST "+v+"/workloads/{id}/drill", s.guard(admin, s.requestDrill))
+	m.HandleFunc("GET "+v+"/workloads/{id}/canaries", s.guard(anyRole, s.listCanaries))
+	m.HandleFunc("PUT "+v+"/workloads/{id}/canaries", s.guard(admin, s.setCanaries))
 	m.HandleFunc("GET "+v+"/workloads/{id}/incident-report", s.guard(anyRole, s.incidentReport))
 	m.HandleFunc("PUT "+v+"/workloads/{id}/reported", s.guard(admin, s.report))
 	m.HandleFunc("DELETE "+v+"/workloads/{id}/reported", s.guard(admin, s.withdrawReport))
@@ -328,6 +330,55 @@ func (s *Server) updateWorkload(w http.ResponseWriter, r *http.Request, p *princ
 	s.audit(r, p, "workload.watch", "workload:"+strconv.FormatInt(id, 10), strconv.FormatBool(*in.Watch))
 	s.writeJSON(w, http.StatusNoContent, nil)
 	return nil
+}
+
+func (s *Server) listCanaries(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Store.Workload(r.Context(), id); err != nil {
+		return err
+	}
+	list, err := s.Store.Canaries(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (s *Server) setCanaries(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Paths []string `json:"paths"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	wl, err := s.Store.Workload(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if wl.Kind != source.KindFiles {
+		return bad("canary files need a backup of files; this one is a disk image")
+	}
+	if len(in.Paths) > store.MaxCanaries {
+		return bad("at most %d canary files per machine", store.MaxCanaries)
+	}
+	for _, path := range in.Paths {
+		if !strings.HasPrefix(path, "/") || len(path) < 2 || len(path) > 4096 || strings.ContainsAny(path, "\x00\r\n") || strings.HasSuffix(path, "/") {
+			return bad("a canary file is given by its full path in the backup, like /srv/share/0000-do-not-touch.docx")
+		}
+	}
+	if err := s.Store.SetCanaries(r.Context(), id, in.Paths); err != nil {
+		return err
+	}
+	s.audit(r, p, "workload.canaries", "workload:"+strconv.FormatInt(id, 10), strconv.Itoa(len(in.Paths)))
+	return s.listCanaries(w, r, p)
 }
 
 // reportInput is what somebody outside knows about a compromised machine.

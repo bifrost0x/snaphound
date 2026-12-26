@@ -341,6 +341,23 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 		t.Fatalf("workload with nights: %d %+v", code, detail)
 	}
 
+	for name, paths := range map[string][]string{"a relative path": {"a.txt"}, "a directory": {"/srv/"}, "two lines": {"/a\n/b"}} {
+		if code := e.do("PUT", "/api/v1/workloads/1/canaries", map[string]any{"paths": paths}, nil); code != 400 {
+			t.Errorf("canary with %s: %d", name, code)
+		}
+	}
+	var canaries []struct {
+		Path    string
+		Present bool
+	}
+	if code := e.do("PUT", "/api/v1/workloads/1/canaries", map[string]any{"paths": []string{"/docs/a.txt", "/nowhere.txt"}}, &canaries); code != 200 ||
+		len(canaries) != 2 || !canaries[0].Present || canaries[1].Present {
+		t.Errorf("canaries: %d %+v", code, canaries)
+	}
+	if code := e.do("PUT", "/api/v1/workloads/99/canaries", map[string]any{"paths": []string{"/a.txt"}}, nil); code != 404 {
+		t.Errorf("canaries of an unknown machine: %d", code)
+	}
+
 	// Somebody outside reports the machine, by the name it has here.
 	var machine struct {
 		Name     string

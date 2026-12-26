@@ -29,6 +29,13 @@ export interface SetupState {
   container?: string;
 }
 
+/** A file of a machine that must stay as it is. */
+export interface Canary {
+  path: string;
+  /** False while the newest scanned backup does not hold the file. */
+  present: boolean;
+}
+
 /** A machine that a person or another program called compromised. */
 export interface Reported {
   since: string;

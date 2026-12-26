@@ -40,6 +40,7 @@ without one.
 | `PUT /api/v1/heartbeat` with `{"url": "…"}` | admin | sets the address of the regular signal, an empty one turns it off; see [notifications.md](notifications.md#if-snaphound-itself-stops) |
 | `POST /api/v1/reported` with `{"machine": "…", "since": "2026-01-31T22:00:00Z", "note": "…"}` | admin | reports a machine as compromised from that time on and answers with the last clean backup of every machine of that name; `DELETE /api/v1/workloads/{id}/reported` withdraws it; see [detection.md](detection.md#a-machine-reported-from-outside) |
 | `GET /api/v1/workloads/{id}/incident-report` | any | what is known about the trouble of a machine, as a text file; see [detection.md](detection.md#the-incident-report) |
+| `GET /api/v1/workloads/{id}/canaries`, `PUT` with `{"paths": ["…"]}` | any, admin | the canary files of a machine; see [detection.md](detection.md#canary-files) |
 | `GET /api/v1/known-files`, `PUT` with `{"body": "…"}` | any, admin | the list of known files; the text is one SHA-256 per line with an optional label and replaces the list; see [detection.md](detection.md#known-files) |
 
 Alert channels are described in [notifications.md](notifications.md).

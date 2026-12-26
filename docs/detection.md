@@ -27,6 +27,17 @@ least half of the first count. Touching, copying or encrypting them again does n
 Where VM disks are compared by block there are no files to look at. There, an alarm needs both an unusual share of changed blocks and nearly all of
 them being random data.
 
+## Canary files
+
+The change analysis needs dozens of changed files before it speaks. A canary file closes that gap: a file that nobody
+has a reason to change. Put a document on each share, with a name that sorts first, because many attacks work through
+a directory in order, and name its path on the page of the machine under *Canary files*. From then on a backup in
+which the content of one of them changed, or from which it is gone, is suspicious and raises a critical alert, even if
+nothing else looks unusual. Later backups that still hold the changed file stay suspicious. Putting the file back as it
+was when Snaphound first read it is no alarm. A file that was never in a backup cannot raise one; the page says so. A
+canary that only disappeared alarms once, in the backup that first lacks it. If you change one on purpose, mark the
+finding as a false positive. Canary files work for backups of files, not for disk images.
+
 ## Files that disappear
 
 An empty backup holds nothing encrypted and nothing infected. Snaphound therefore raises an alarm of its own when a

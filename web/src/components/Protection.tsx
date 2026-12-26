@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorText } from '../api/client';
-import type { Drill, Record90, WorkloadDetail } from '../api/types';
+import type { Canary, Drill, Record90, WorkloadDetail } from '../api/types';
 import type { CopyNote } from '../lib/copies';
 import { formatBytes, formatNumber, formatRhythm, plural } from '../lib/format';
 import { useIsAdmin } from '../lib/session';
 import { Dialog, useFeedback } from './Dialog';
+import { useApi } from '../lib/useApi';
 import { IconCheck, IconUnknown, IconWarning } from './icons';
 import { visible } from './text';
-import { Button, DateTime, Notice, Panel, RelativeTime, Switch, TextField } from './ui';
+import { Button, DateTime, Notice, Panel, RelativeTime, Switch, TextArea, TextField } from './ui';
 
 type State = 'ok' | 'warn' | 'wait';
 
@@ -245,6 +246,101 @@ export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDe
 }
 
 /** Leads through the hours after a finding. */
+/**
+ * Files nobody has a reason to change. One of them changing is an alarm,
+ * where the detection otherwise needs dozens of files.
+ */
+export function CanaryPanel({ workload: w }: { workload: WorkloadDetail }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const list = useApi<Canary[]>(`/workloads/${w.id}/canaries`);
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (w.kind !== 'files') return null;
+  const canaries = list.data ?? [];
+  const missing = canaries.filter((c) => !c.present);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const paths = [...new Set((text ?? '').split('\n').map((l) => l.trim()).filter(Boolean))];
+      await api.put(`/workloads/${w.id}/canaries`, { paths });
+      await list.reload();
+      setText(null);
+      toast('Saved');
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Panel
+      title="Canary files"
+      actions={
+        isAdmin &&
+        text === null && (
+          <Button small onClick={() => setText(canaries.map((c) => c.path).join('\n'))}>
+            {canaries.length ? 'Edit' : 'Add'}
+          </Button>
+        )
+      }
+    >
+      <div className="stack">
+        <p className="help">
+          Files that nobody has a reason to change. If one of them changes or disappears, the backup is suspicious, even when nothing else
+          looks unusual. Put a document on each share, with a name that sorts first, and name it here.
+        </p>
+        {text !== null ? (
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <TextArea
+              label="Paths in the backup"
+              mono
+              rows={4}
+              spellCheck={false}
+              placeholder="/srv/share/0000-do-not-touch.docx"
+              help="One per line, as the page of a backup shows them under Changes."
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="button-row">
+              <Button variant="primary" type="submit" busy={busy}>
+                Save
+              </Button>
+              <Button onClick={() => setText(null)}>Cancel</Button>
+            </div>
+          </form>
+        ) : canaries.length === 0 ? (
+          <p className="muted">None so far.</p>
+        ) : (
+          <>
+            <ul className="incident-files">
+              {canaries.map((c) => (
+                <li key={c.path} className="path">
+                  {visible(c.path)}
+                </li>
+              ))}
+            </ul>
+            {missing.length > 0 && (
+              <p className="text-warning">
+                {missing.length === 1 ? 'One of them is' : `${missing.length} of them are`} not in the newest scanned backup:{' '}
+                <span className="path">{visible(missing[0]!.path)}</span>
+                {missing.length > 1 && ' and others'}. A file that never was in a backup cannot raise an alarm.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 /** The other places the same machine is backed up to, and whether they are as good. */
 export function CopiesPanel({ copies }: { copies: CopyNote[] }) {
   if (copies.length === 0) return null;

@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { CopiesPanel, DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
+import { CanaryPanel, CopiesPanel, DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
 import type { Tone } from '../components/Scene';
@@ -288,6 +288,7 @@ export function WorkloadPage() {
                 <DrillPanel workload={wl} onChanged={workload.reload} />
                 <SchedulePanel workload={wl} onChanged={workload.reload} />
                 <ReadTestPanel workload={wl} onChanged={workload.reload} />
+                <CanaryPanel workload={wl} />
                 <CopiesPanel copies={copiesOf(wl, all.data ?? [])} />
               </div>
               {!wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
