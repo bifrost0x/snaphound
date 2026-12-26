@@ -52,7 +52,7 @@ jobs:
       - run: docker build --pull -t snaphound:scan .
       - name: Save the image for the scanner
         run: docker save -o "$RUNNER_TEMP/image.tar" snaphound:scan
-      - name: Debian packages and Snaphound
+      - name: Alpine packages and Snaphound
         run: >
           docker run --rm -v "$RUNNER_TEMP:/work" -v trivy:/root/.cache "${TRIVY}" image
           --input /work/image.tar --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL

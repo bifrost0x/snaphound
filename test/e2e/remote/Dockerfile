@@ -4,8 +4,10 @@ FROM restic/rest-server:latest AS rest
 FROM versity/versitygw:latest AS s3
 FROM ${BASE}
 USER 0
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-server openssl \
-    && useradd --create-home --shell /bin/bash repo && install -d /run/sshd
+# sshd refuses an account without a password entry, so the new one gets "*".
+RUN apk add --no-cache bash openssh-server openssl \
+    && adduser -D -s /bin/bash repo && sed -i 's/^repo:!/repo:*/' /etc/shadow \
+    && ssh-keygen -A
 COPY --from=rest /usr/bin/rest-server /usr/local/bin/
 COPY --from=s3 /usr/local/bin/versitygw /usr/local/bin/
 COPY server.sh /usr/local/bin/server.sh

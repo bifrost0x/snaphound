@@ -38,7 +38,7 @@ docker network inspect "$network" >/dev/null 2>&1 || docker network create "$net
 
 if ! docker volume inspect "$fixtures" >/dev/null 2>&1; then
   docker volume create "$fixtures" >/dev/null
-  if ! docker run --rm --user 0 --entrypoint bash \
+  if ! docker run --rm --user 0 --entrypoint sh \
     -v "$fixtures:/fixtures" -v "$(hostpath "$PWD/test/e2e"):/e2e:ro" "$image" /e2e/fixtures.sh /fixtures; then
     docker volume rm "$fixtures" >/dev/null
     echo "FAIL: could not build the fixture repositories" >&2
