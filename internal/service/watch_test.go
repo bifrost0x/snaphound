@@ -217,3 +217,41 @@ func TestWhatTheBackupServerTellsIsAnnouncedOnce(t *testing.T) {
 		t.Errorf("after a second failure: %s", got)
 	}
 }
+
+func TestADumpThatWasCutShortAlertsOnceAndStaysClean(t *testing.T) {
+	svc, h, snaps := setup(t)
+	ctx := context.Background()
+	dump := "-- MySQL dump 10.13\n" + strings.Repeat("INSERT INTO t VALUES (1,'text');\n", 5000) + "-- Dump completed on 2026-01-31\n"
+	days := func(d int) string { return time.Now().AddDate(0, 0, -d).Format("2006-01-02") }
+	for d := 1; d >= 0; d-- {
+		for i := range 30 {
+			put(t, filepath.Join(snaps, days(d), fmt.Sprintf("data/%03d.txt", i)), fmt.Sprintf("file %d", i))
+		}
+		body := dump
+		if d == 0 {
+			body = dump[:len(dump)/2]
+		}
+		put(t, filepath.Join(snaps, days(d), "dumps/shop.sql"), body)
+	}
+	run(t, svc)
+	for range 3 {
+		if err := svc.announceDumps(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := pump(svc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, _, err := svc.Store.Findings(ctx, store.FindingFilter{Kind: store.KindIndicator}, store.Page{})
+	if err != nil || len(found) != 1 || found[0].Rule != store.RuleIncomplete || found[0].Severity != "high" ||
+		found[0].Path != "/dumps/shop.sql" || !strings.Contains(string(found[0].Detail), "MySQL dump") {
+		t.Fatalf("findings: %+v %v", found, err)
+	}
+	list, err := svc.Store.WorkloadSummaries(ctx, 0)
+	if err != nil || len(list) != 1 || list[0].Verdict != store.VerdictClean {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if n := strings.Count(h.got(), "A database dump in a backup of"); n != 1 {
+		t.Errorf("%d alerts: %s", n, h.got())
+	}
+}

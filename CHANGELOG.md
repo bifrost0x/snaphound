@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
   gone is suspicious, even when too few files changed for the change analysis.
 - A list of the machines that should have a backup, on the page *Machines*. One that no connected backup holds is
   shown there and raises an alert. The list is typed in; Snaphound does not read it from a hypervisor.
+- Database dumps, SQLite databases and archives are checked for being whole while a backup is scanned: a dump of
+  MySQL, MariaDB or PostgreSQL without its last line, an SQLite file shorter than its header says, and gzip, bzip2,
+  zstd and zip files that end early or fail their checksum. Such a file is a finding; a dump or database also raises
+  an alert. The verdict of the backup stays as it is.
 - The size of the newest backup of each machine is compared with the ones before it. A backup of less than half or
   more than twice the usual size is shown and raises an alert.
 - Proxmox Backup Server: an alert when a backup has another owner or key than the one before it or is not encrypted

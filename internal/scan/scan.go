@@ -39,6 +39,7 @@ const (
 	spoolBytes    = 64 << 20
 	maxSensitive  = 500
 	maxNotes      = 50
+	maxIncomplete = 200
 	history       = 14
 )
 
@@ -230,7 +231,9 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 		return nil, err
 	}
 	seen = nil
+	// The findings about single files: sensitive data, and files cut short.
 	var sensitive []store.NewFinding
+	var incomplete int
 	all := wanted == facts.Files
 
 	useEngines := set.Active() && kind == source.KindFiles
@@ -272,12 +275,19 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 		}
 		an := analyze.New(sc.Options.Sensitive && kind == source.KindFiles)
 		var w io.Writer = an
+		var whole *analyze.Checker
+		if kind == source.KindFiles {
+			if whole = analyze.NewChecker(e.Path); whole != nil {
+				defer whole.Close()
+				w = io.MultiWriter(an, whole)
+			}
+		}
 		var tmp *os.File
 		if sp != nil && e.Size <= sc.Options.EngineMaxSize {
 			if tmp, err = sp.create(); err != nil {
 				return err
 			}
-			w = io.MultiWriter(an, tmp)
+			w = io.MultiWriter(w, tmp)
 		}
 		in := &readerErr{r: r}
 		n, err := io.Copy(w, io.LimitReader(in, sc.Options.MaxFileSize+1))
@@ -341,6 +351,12 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 				Path: e.Path, SHA256: res.SHA256, Detail: detail,
 			})
 		}
+		if whole != nil && incomplete < maxIncomplete {
+			if bad := whole.Finish(); bad != nil {
+				incomplete++
+				sensitive = append(sensitive, incompleteFinding(e.Path, res.SHA256, bad))
+			}
+		}
 		if tmp != nil {
 			sp.add(tmp.Name(), res.SHA256, n)
 			if len(sp.files) >= spoolFiles || sp.bytes >= spoolBytes {
@@ -374,6 +390,19 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 		return nil, err
 	}
 	return sensitive, sc.Store.MarkUnchecked(ctx, snapshotID, chk.refused, chk.failed)
+}
+
+// incompleteFinding reports a dump, a database or an archive that is not
+// whole. It does not change the verdict: the file is broken, not hostile.
+func incompleteFinding(path, sha string, bad *analyze.Incomplete) store.NewFinding {
+	severity := "low"
+	if bad.Database {
+		severity = "high"
+	}
+	return store.NewFinding{
+		Kind: store.KindIndicator, Severity: severity, Engine: store.EngineIntegrity, Rule: store.RuleIncomplete,
+		Path: path, SHA256: sha, Detail: map[string]string{"format": bad.Format, "problem": bad.Problem},
+	}
 }
 
 // readerErr remembers that reading failed, as opposed to writing the copy.

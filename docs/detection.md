@@ -48,6 +48,28 @@ name that no connected backup holds is shown on the page and raises an alert, on
 backup in between and lost it. Nothing is said while a source cannot be read, because then its machines only seem to
 be missing. The list is typed in by hand: Snaphound does not ask a hypervisor which machines exist.
 
+## Dumps and archives that are not whole
+
+A backup can be flawless and still hold a database dump that stops in the middle, because the dump job ran out of
+room or the backup started before it was done. While a backup is scanned, Snaphound checks the files it reads anyway:
+
+| File | What is checked |
+| --- | --- |
+| `.sql` from mysqldump, mariadb-dump, pg_dump or pg_dumpall | the comment the program writes last is there |
+| SQLite database (`.sqlite`, `.sqlite3`, `.db`, `.db3`) | the file is as long as its header counts pages |
+| `.gz`, `.tgz`, `.bz2`, `.zst` | the packed data runs to its end and matches its checksum; a `.sql` inside is checked as above |
+| `.zip` | the list of files at the end is there and points into the file |
+
+A file that fails is a finding of the kind *Indicator* named *File is not whole*. A dump or a database also raises an
+alert, once for the backup it was first found in; an archive of anything else is only listed. The verdict of the
+backup does not change: the file is broken, not hostile.
+
+The limits: only new and changed files are read, so a file is judged in the backup that first holds it. Files above
+the size limit of the scan are not read. A dump written without comments has no last line to go by and is not judged.
+The check tells that a dump is complete, not that it restores; whether the tables in it are the right ones, only a
+test restore shows. An SQLite file copied while a program wrote to it can be of the right length and still be
+inconsistent. Disk images are not looked into.
+
 ## Files that disappear
 
 An empty backup holds nothing encrypted and nothing infected. Snaphound therefore raises an alarm of its own when a

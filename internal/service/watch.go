@@ -297,6 +297,62 @@ func (s *Service) announceServer(ctx context.Context) error {
 	return nil
 }
 
+// announceDumps alerts once about database dumps and database files that are
+// not whole, one message for each backup they were first found in.
+func (s *Service) announceDumps(ctx context.Context) error {
+	channels, err := s.receivers(ctx, "high")
+	if err != nil || len(channels) == 0 {
+		return err // reported once somebody listens
+	}
+	found, err := s.Store.BrokenDumps(ctx, time.Now().Add(-taskDays*24*time.Hour))
+	if err != nil {
+		return err
+	}
+	type group struct {
+		workload    string
+		paths, keys []string
+	}
+	groups := map[int64]*group{}
+	var order []int64
+	for _, d := range found {
+		key := "dump:" + strconv.FormatInt(d.FindingID, 10)
+		if done, err := s.Store.Announced(ctx, key); err != nil {
+			return err
+		} else if done {
+			continue
+		}
+		g := groups[d.SnapshotID]
+		if g == nil {
+			g = &group{workload: d.Workload}
+			groups[d.SnapshotID], order = g, append(order, d.SnapshotID)
+		}
+		g.paths, g.keys = append(g.paths, d.Path), append(g.keys, key)
+	}
+	for _, id := range order {
+		g := groups[id]
+		ev := notify.Event{
+			Type: "dump_incomplete", Severity: "high", Time: time.Now().UTC(), Workload: g.workload,
+			Title:   "A database dump in a backup of " + g.workload + " is not whole",
+			Message: "A dump or database file in this backup was cut short or is damaged. It cannot be restored from this backup as it is. Look whether the dump job still finishes before the backup starts.",
+			Reasons: g.paths, URL: s.link("/snapshots/" + strconv.FormatInt(id, 10)),
+		}
+		if len(g.paths) > 1 {
+			ev.Title = fmt.Sprintf("%d database dumps in a backup of %s are not whole", len(g.paths), g.workload)
+		}
+		if len(ev.Reasons) > 10 {
+			ev.Reasons = append(ev.Reasons[:10:10], fmt.Sprintf("and %d more", len(g.paths)-10))
+		}
+		body, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		if err := s.Store.QueueOnce(ctx, channels, string(body), g.keys...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // taskName turns the name the backup server has for a kind of task into words.
 func taskName(kind string) string {
 	switch kind {

@@ -864,6 +864,9 @@ func (s *Service) alertLoop(ctx context.Context) {
 		if err := s.announceSizes(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look for backups of an unusual size", "error", err)
 		}
+		if err := s.announceDumps(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look for dumps that are not whole", "error", err)
+		}
 		if err := s.queueReports(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			s.Log.Error("write report", "error", err)
 		}
