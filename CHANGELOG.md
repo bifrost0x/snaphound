@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format follows
 - Proxmox Backup Server: machines show the name of the guest next to the ID, taken from the notes of the backups.
 - Proxmox Backup Server: the commands for a read-only token take the name of the datastore, check that it exists, can be
   run again and print the token ID and secret.
+- `docs/install.md` says what to do when the installation is lost, with and without a copy of the data directory, and
+  what does not come back. Tried with restic and a Proxmox Backup Server: the verdicts after a new installation were
+  the same as before.
+
+### Changed
+
+- README, site and sign-in page start with what goes wrong most often: a backup that is missing, half empty or
+  unreadable. Protection lists *Missing backups*, *Messages to you* and *Snaphound itself* before *Ransomware*.
+- The README says what Snaphound is not: it does not test whether a system boots from a backup.
 
 ### Fixed
 

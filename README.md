@@ -1,6 +1,6 @@
 <p align="center"><img src="brand/logo.svg" alt="Snaphound" width="420"></p>
 
-<p align="center"><b>Know which backup is clean.</b><br>
+<p align="center"><b>Notices when your backups go bad.</b><br>
 Self-hosted inspection of Proxmox Backup Server, restic, Kopia, Borg and snapshot directories.</p>
 
 <p align="center">
@@ -20,9 +20,8 @@ Self-hosted inspection of Proxmox Backup Server, restic, Kopia, Borg and snapsho
   <img src="https://img.shields.io/badge/telemetry-none-2ea44f" alt="No telemetry">
 </p>
 
-A backup that runs every night also backs up the night the ransomware ran. Snaphound reads the backups you
-already have, snapshot by snapshot, and answers the question that matters on that day: which one is the last
-clean one?
+Backups fail quietly: a drive was not mounted, a folder was deleted, a file can no longer be read, or something encrypted your data.
+Snaphound reads the backups you already have, tells you when one goes bad, and names the last good one.
 
 ![The start page after an alarm](docs/screenshots/overview.png)
 
@@ -32,37 +31,62 @@ to go back further; the page shows what a restore would bring and what you would
 
 ## What it does
 
+**Is the backup there, complete and readable?**
+
+- **Notices missing backups.** Learns how often each machine is backed up and tells you when the next one does not
+  arrive.
+- **Notices deleted files.** An empty or half-empty backup raises an alarm instead of counting as clean.
+- **Notices unreadable files.** A backup with files that cannot be read is incomplete, never clean. Once a week it
+  compares random files of the newest backup with what the scan saw.
+
+**Which one is the last good one, and how do you get back to it?**
+
+- **Names the last clean snapshot** per machine, lets you download files from it and shows the native command to restore
+  all of it.
+- **Helps on the day.** After a finding the page of the machine shows where it began, which newer files a restore would
+  lose, and what to do in which order.
+
+**Are you told in time?**
+
+- **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, and sends a weekly or monthly
+  report. See [docs/notifications.md](docs/notifications.md).
+- **Warns before the last clean backup goes.** Learns how long your backup program keeps backups.
+- **Reports its own failure.** Sends a regular signal to a monitor of your choice and stops when it does not do its work.
+- **Guards the copy elsewhere.** One line in your script lets a copy start only after the newest backups were found clean.
+  See [docs/offsite.md](docs/offsite.md).
+
+**Signs of encryption**
+
 - **Finds encryption events.** Compares each snapshot with the one before it: how much changed, which files lost
   their structure and turned into random data, which were mass-renamed, whether ransom notes appeared.
+  Measured on sets of 1,000 documents: an attack is noticed from 50 encrypted files in one night on, fewer in a single night mostly not, and one that was there before the first backup never.
+  See [docs/measurements.md](docs/measurements.md).
 - **Looks into virtual machines.** Reads the files inside VM backups on Proxmox Backup Server without mounting them, also
   if they were encrypted on the client.
-- **Notices deleted files.** An empty or half-empty backup raises an alarm instead of counting as clean.
+- **Tests itself.** Once a week it simulates an attack on the index of every clean machine and shows from how many
+  encrypted files on an alarm is raised, and where none would be.
+
+**Known malware and search**
+
 - **Finds known malware in old backups.** Scans file contents with YARA rules, ClamAV and SHA-256 lists. About 5,000
   public YARA rules can be switched on with one click. A hash list added today is matched against every snapshot
   already indexed, without reading the backups again.
 - **Hunts.** Searches all indexed snapshots for a hash, a file name or a YARA rule and shows first and last
   occurrence.
-- **Names the last clean snapshot** per machine, lets you download files from it and shows the native command to restore
-  all of it.
 - **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. The kind, the
   count and a short excerpt of the place are stored, with the value and all digits around it masked.
-- **Notices missing and incomplete backups.** Learns how often each machine is backed up and tells you when the next one
-  does not arrive, or when files in it cannot be read.
-- **Reads backups back.** Once a week it compares random files of the newest backup with what the scan saw.
-- **Tests itself.** Once a week it simulates an attack on the index of every clean machine and shows from how many
-  encrypted files on an alarm is raised, and where none would be.
-- **Helps on the day.** After a finding the page of the machine shows where it began, which newer files a restore would
-  lose, and what to do in which order.
-- **Warns before the last clean backup goes.** Learns how long your backup program keeps backups.
-- **Guards the copy elsewhere.** One line in your script lets a copy start only after the newest backups were found clean.
-  See [docs/offsite.md](docs/offsite.md).
-- **Reports its own failure.** Sends a regular signal to a monitor of your choice and stops when it does not do its work.
-- **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, and sends a weekly or monthly
-  report. See [docs/notifications.md](docs/notifications.md).
 
 ![Help after a finding](docs/screenshots/workload.png)
 
-It never writes to a repository. It does not create or prune backups, and it does not restore whole machines.
+## What it is not
+
+- **Not a restore test.** It does not test whether a system boots from a backup or whether a database in it is
+  consistent. It reads files; it does not start machines.
+- **Not a guarantee.** A clean verdict means that nothing was found, with the rules loaded and within the measured
+  limits.
+- **Not a backup program.** It never writes to a repository. It does not create or prune backups, and it does not
+  restore whole machines.
+- **Not an antivirus for running systems.** It sees what reached a backup, after the backup was made.
 
 ## Supported sources
 

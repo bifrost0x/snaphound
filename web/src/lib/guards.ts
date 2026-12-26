@@ -18,12 +18,12 @@ export function guards(o: Overview, rules: RuleItem[]): { name: string; state: G
   const stale = rules.some((r) => r.feed && r.enabled && r.feed_error);
   const late = o.workloads.some((w) => w.overdue);
   return [
-    guard('Ransomware', blindSpots(o).length > 0 ? 'warn' : 'on', 'Missed a test'),
-    guard('Known malware', !engines.yara_available || engines.yara_rules === 0 ? 'off' : stale ? 'warn' : 'on', 'Not updated'),
-    guard('Virus scanner', engines.clamav_available ? 'on' : engines.clamav_address ? 'warn' : 'off', 'No answer'),
     guard('Missing backups', summary.source_errors > 0 || late ? 'warn' : 'on', summary.source_errors > 0 ? 'No answer' : 'Overdue'),
     guard('Messages to you', alerts.channels === 0 ? 'off' : alerts.failing > 0 ? 'warn' : 'on', 'Refused'),
     guard('Snaphound itself', !heartbeat.on ? 'off' : heartbeat.trouble || heartbeat.error ? 'warn' : 'on', 'No signal'),
+    guard('Ransomware', blindSpots(o).length > 0 ? 'warn' : 'on', 'Missed a test'),
+    guard('Known malware', !engines.yara_available || engines.yara_rules === 0 ? 'off' : stale ? 'warn' : 'on', 'Not updated'),
+    guard('Virus scanner', engines.clamav_available ? 'on' : engines.clamav_address ? 'warn' : 'off', 'No answer'),
   ];
 }
 
