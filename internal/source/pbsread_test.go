@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -461,5 +462,58 @@ func TestClosingWhileChunksAreFetched(t *testing.T) {
 	}
 	if err := <-failed; err == nil {
 		t.Error("the read did not fail")
+	}
+}
+
+func TestPBSMachinesCarryTheNamesFromTheNotes(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		files := `"files":[{"filename":"drive-scsi0.img.fidx"}]`
+		switch path.Base(r.URL.Path) {
+		case "namespace":
+			io.WriteString(w, `{"data":[{"ns":""}]}`)
+		case "snapshots":
+			io.WriteString(w, `{"data":[
+				{"backup-type":"vm","backup-id":"121","backup-time":200,"comment":"webserver\nsecond line",`+files+`},
+				{"backup-type":"vm","backup-id":"121","backup-time":100,"comment":"old name",`+files+`},
+				{"backup-type":"vm","backup-id":"122","backup-time":100,"comment":"from the backup",`+files+`},
+				{"backup-type":"vm","backup-id":"123","backup-time":100,`+files+`},
+				{"backup-type":"vm","backup-id":"124","backup-time":100,"comment":"a · b\u0007",`+files+`},
+				{"backup-type":"host","backup-id":"nas","backup-time":100,"comment":"nas","files":[{"filename":"root.pxar.didx"}]}]}`)
+		case "groups":
+			io.WriteString(w, `{"data":[{"backup-type":"vm","backup-id":"122","comment":"from the group"},
+				{"backup-type":"vm","backup-id":"121"}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	src, err := openPBS(Env{}, map[string]string{
+		"server": strings.TrimPrefix(srv.URL, "https://"), "datastore": "tank", "token_id": "a@pbs!b",
+		"fingerprint": hex.EncodeToString(sum[:]), "vm_files": vmFiles,
+	}, map[string]string{"token_secret": "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := src.Snapshots(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range snaps {
+		got[s.Workload] = s.WorkloadName
+	}
+	want := map[string]string{
+		"\x1fvm/121":               "vm/121 · webserver",
+		"\x1fvm/121" + filesSuffix: "vm/121 (files) · webserver",
+		"\x1fvm/122":               "vm/122 · from the group",
+		"\x1fvm/123":               "vm/123",
+		"\x1fvm/124":               "vm/124 · a   b",
+		"\x1fhost/nas":             "host/nas",
+	}
+	for key, name := range want {
+		if got[key] != name {
+			t.Errorf("%q is called %q, want %q", key, got[key], name)
+		}
 	}
 }

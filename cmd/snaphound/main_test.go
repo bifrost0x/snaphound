@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"testing"
 )
 
@@ -30,5 +31,25 @@ func TestLimitMemory(t *testing.T) {
 	limitMemory(filepath.Join(t.TempDir(), "absent"), file)
 	if got := debug.SetMemoryLimit(-1); got != 700 {
 		t.Errorf("second file: %d, want 700", got)
+	}
+}
+
+func TestOwnDir(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may write anywhere")
+	}
+	dir := filepath.Join(t.TempDir(), "a", "b")
+	if err := ownDir(dir); err != nil {
+		t.Fatalf("new directory: %v", err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("probe left %d files behind", len(left))
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := ownDir(dir)
+	if err == nil || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "user ") {
+		t.Fatalf("read-only directory: %v", err)
 	}
 }

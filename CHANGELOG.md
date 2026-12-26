@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Home leads a new administrator through the first steps: connect a backup, wait for the first scan, add a channel
+  for messages.
+- The setup page shows the command that prints the setup code, with the ID of the container, so that it runs from any
+  directory on the Docker host.
+- Home and the header of every page say when backups are being read, how far that is and which one it is now.
+- Findings of sensitive data show the place in the file, with the value and all digits around it masked, so that a
+  false alarm can be told from a real one. Older findings get it when their file is read again.
+- Proxmox Backup Server: machines show the name of the guest next to the ID, taken from the notes of the backups.
+- Proxmox Backup Server: the commands for a read-only token take the name of the datastore, check that it exists, can be
+  run again and print the token ID and secret.
+
+### Fixed
+
+- Proxmox Backup Server: a token without rights for a datastore is reported as such, with the commands that grant
+  them, instead of "Something went wrong".
+- A failed test of a new backup shows the reason instead of "Something went wrong".
+- The command for copying only clean backups no longer ends in a placeholder that fails when pasted.
+- The container no longer restarts in a loop when `/run/snaphound` is a tmpfs without options, as in a compose file
+  exported from a running container. The service keeps its volatile files in a private directory inside it.
+- A data or run directory that the service user cannot write to is named in the error, with the user and the fix.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

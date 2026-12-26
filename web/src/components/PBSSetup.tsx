@@ -1,12 +1,56 @@
 import { useState, type FormEvent } from 'react';
 import { api, errorText } from '../api/client';
 import type { SourceKind } from '../api/types';
+import { storeName, tokenCommands, tokenId } from '../lib/pbs';
 import { MoreOptions, SaveProblem, useSourceDraft } from './SourceForm';
 import { Button, CodeBox, Notice, SelectField, TextField } from './ui';
 
 const focus = (e: HTMLElement | null) => e?.focus();
 
 type Step = 'server' | 'confirm' | 'token' | 'store';
+
+/**
+ * The commands for the shell of the backup server. They are shown only for a
+ * datastore name that is valid, so what gets copied runs as it is.
+ */
+function Commands({ store, onStore, existing }: { store: string; onStore: (name: string) => void; existing?: string }) {
+  const text = tokenCommands(store, existing);
+  return (
+    <div className="stack commands">
+      <TextField
+        label="Name of the datastore"
+        help={
+          <>
+            It is listed on the left in the web interface of the backup server, and by{' '}
+            <code>proxmox-backup-manager datastore list</code>.
+          </>
+        }
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={32}
+        value={store}
+        onChange={(e) => onStore(e.target.value.trim())}
+      />
+      {text ? (
+        <>
+          <CodeBox copyLabel="Copy commands" text={text} />
+          <p className="help">
+            Paste them into the shell of the backup server as root.{' '}
+            {existing
+              ? 'They give the token and its user read access to this datastore and change nothing else.'
+              : 'They check the name, create the user and a token that can only read this datastore, and print the token ID and its secret. Running them again is safe.'}
+          </p>
+        </>
+      ) : (
+        <p className="help">
+          {store && !storeName.test(store)
+            ? 'A datastore name has 3 to 32 letters, digits, dots, dashes or underscores.'
+            : 'Enter the name to get the commands.'}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * Connects a Proxmox Backup Server in three questions. The token is entered
@@ -22,10 +66,14 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
   const [error, setError] = useState('');
   const [waiting, setWaiting] = useState(false);
   const wanted = preset?.datastore;
+  const [store, setStore] = useState(wanted && storeName.test(wanted) ? wanted : '');
+  // The server took the token, but shares no datastore with it.
+  const [noRights, setNoRights] = useState(false);
 
   const ask = async (fn: () => Promise<void>) => {
     setWaiting(true);
     setError('');
+    setNoRights(false);
     try {
       await fn();
     } catch (err) {
@@ -51,9 +99,7 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
         token_secret,
         fingerprint: values.fingerprint,
       });
-      if (datastores.length === 0) {
-        throw new Error('The token works but may not read any datastore. Run the two acl commands above for the user and the token.');
-      }
+      if (datastores.length === 0) return setNoRights(true);
       setStores(datastores);
       setValue('datastore', wanted && datastores.includes(wanted) ? wanted : (datastores[0] ?? ''));
       setStep('store');
@@ -65,7 +111,6 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
     else if (step === 'token') void list();
     else if (step === 'store') void save();
   };
-  const store = wanted ?? 'DATASTORE';
 
   return (
     <form className="form" onSubmit={submit}>
@@ -130,28 +175,12 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
 
       {(step === 'token' || step === 'store') && (
         <>
-          {step === 'token' && (
+          {step === 'token' && !noRights && (
             <details className="more" open>
               <summary>
-                No read-only token yet? <span>four commands on the backup server</span>
+                No read-only token yet? <span>create one on the backup server</span>
               </summary>
-              <div className="stack">
-                {!wanted && (
-                  <p className="help">
-                    Replace <code>DATASTORE</code> with the name of yours.
-                  </p>
-                )}
-                <CodeBox
-                  copyLabel="Copy commands"
-                  text={[
-                    'proxmox-backup-manager user create snaphound@pbs',
-                    'proxmox-backup-manager user generate-token snaphound@pbs read',
-                    `proxmox-backup-manager acl update /datastore/${store} DatastoreReader --auth-id 'snaphound@pbs'`,
-                    `proxmox-backup-manager acl update /datastore/${store} DatastoreReader --auth-id 'snaphound@pbs!read'`,
-                  ].join('\n')}
-                />
-                <p className="help">The second command prints the secret, once. With this token nothing can be changed or deleted.</p>
-              </div>
+              <Commands store={store} onStore={setStore} />
             </details>
           )}
           <TextField
@@ -197,8 +226,23 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
         </>
       )}
 
+      {noRights && (
+        <Notice tone="warning" title="The token works, but may not read a datastore">
+          <div className="stack">
+            <p>The backup server accepted the token and shares no datastore with it. Give it read access, then continue.</p>
+            {tokenId.test(values.token_id ?? '') ? (
+              <Commands store={store} onStore={setStore} existing={values.token_id} />
+            ) : (
+              <p>
+                In the web interface of the backup server: <strong>Configuration → Access Control → Permissions</strong>, path{' '}
+                <code>/datastore/NAME</code>, role <code>DatastoreReader</code>, once for the token and once for its user.
+              </p>
+            )}
+          </div>
+        </Notice>
+      )}
       {error && (
-        <Notice tone="error" title={step === 'server' ? 'The server did not answer' : 'The token was not accepted'}>
+        <Notice tone="error" title={step === 'server' || !/token/i.test(error) ? 'The server did not answer' : 'The token was not accepted'}>
           <span className="verbatim">{error}</span>
         </Notice>
       )}

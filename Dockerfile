@@ -52,12 +52,16 @@ RUN set -eu; mkdir -p /out/licenses/restic /out/licenses/kopia; \
 
 # Alpine ships newer releases of these than Debian and fixes them sooner. The
 # upgrade takes fixes that are newer than the base image.
+# A tmpfs mounted over /run/snaphound without options belongs to root and takes
+# its mode from the directory here. The service keeps its files one level
+# below, in a directory of its own that nobody else can read.
 FROM alpine:3.24 AS runtime-base
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates borgbackup yara openssh-client-default \
     && addgroup -g 10001 snaphound \
     && adduser -u 10001 -G snaphound -H -h /var/lib/snaphound -s /sbin/nologin -D snaphound \
-    && install -d -o snaphound -g snaphound -m 0700 /var/lib/snaphound /run/snaphound \
+    && install -d -o snaphound -g snaphound -m 0700 /var/lib/snaphound \
+    && install -d -m 1777 /run/snaphound \
     && install -d -m 0755 /backups
 COPY --from=tools /out/restic /out/kopia /usr/local/bin/
 COPY --from=tools /out/licenses/ /usr/share/doc/
@@ -67,7 +71,7 @@ COPY --from=build /out/snaphound /usr/local/bin/snaphound
 COPY LICENSE NOTICE web/public/third-party-licenses.txt /usr/share/doc/snaphound/
 USER 10001:10001
 ENV SNAPHOUND_DATA_DIR=/var/lib/snaphound \
-    SNAPHOUND_RUN_DIR=/run/snaphound \
+    SNAPHOUND_RUN_DIR=/run/snaphound/work \
     SNAPHOUND_ALLOWED_ROOTS=/backups \
     SNAPHOUND_LISTEN=:8484
 VOLUME /var/lib/snaphound

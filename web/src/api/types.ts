@@ -23,6 +23,10 @@ export interface Session {
 export interface SetupState {
   needed: boolean;
   version: string;
+  /** Only while the setup is pending. */
+  in_container?: boolean;
+  /** The short ID of the container, where the host name still is that. */
+  container?: string;
 }
 
 export interface Workload {
