@@ -29,6 +29,13 @@ export interface SetupState {
   container?: string;
 }
 
+/** A machine somebody said should have a backup. */
+export interface Expected {
+  name: string;
+  /** False while no connected backup holds a machine of this name. */
+  covered: boolean;
+}
+
 /** A file of a machine that must stay as it is. */
 export interface Canary {
   path: string;

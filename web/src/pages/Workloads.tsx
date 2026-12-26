@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, errorText } from '../api/client';
-import type { Snapshot, Workload, WorkloadDetail } from '../api/types';
+import type { Expected, Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { CanaryPanel, CopiesPanel, DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
@@ -22,6 +22,7 @@ import {
   Panel,
   Skeleton,
   SnapshotBadge,
+  TextArea,
   ImageScopeNote,
   WorkloadBadge,
 } from '../components/ui';
@@ -32,6 +33,84 @@ import { LastClean } from './Overview';
 import { visible } from '../components/text';
 import { carriedFrom, timezone } from '../lib/hound';
 import { copiesOf } from '../lib/copies';
+
+/**
+ * The machines that should have a backup. One that no connected backup holds
+ * is the case nothing else notices: a backup that was never set up.
+ */
+function ExpectedMachines() {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const list = useApi<Expected[]>('/expected', { poll: 60_000 });
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const names = list.data ?? [];
+  const missing = names.filter((e) => !e.covered);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put('/expected', { names: (text ?? '').split('\n') });
+      await list.reload();
+      setText(null);
+      toast('Saved');
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <>
+      {missing.length > 0 && (
+        <Notice tone="error" title={`${plural(missing.length, 'machine')} on your list ${missing.length === 1 ? 'has' : 'have'} no backup`}>
+          <span className="name">{visible(missing.map((e) => e.name).join(', '))}</span>. No connected backup holds a machine of this name.
+        </Notice>
+      )}
+      <Panel
+        title="Machines that should have a backup"
+        actions={
+          isAdmin &&
+          text === null && (
+            <Button small onClick={() => setText(names.map((e) => e.name).join('\n'))}>
+              {names.length ? 'Edit' : 'Add'}
+            </Button>
+          )
+        }
+      >
+        <div className="stack">
+          <p className="help">
+            Snaphound only knows the machines it finds in a backup. Name the ones you expect, and it tells you when one of them has no
+            backup at all. For a Proxmox machine the ID or the name will do: vm/121 or webserver.
+          </p>
+          {text !== null ? (
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void save();
+              }}
+            >
+              <TextArea label="Names" rows={6} spellCheck={false} help="One per line." value={text} onChange={(e) => setText(e.target.value)} />
+              <div className="button-row">
+                <Button variant="primary" type="submit" busy={busy}>
+                  Save
+                </Button>
+                <Button onClick={() => setText(null)}>Cancel</Button>
+              </div>
+            </form>
+          ) : names.length === 0 ? (
+            <p className="muted">No list yet.</p>
+          ) : (
+            <p className="muted">
+              {names.length - missing.length} of {plural(names.length, 'machine')} on the list {names.length - missing.length === 1 ? 'has' : 'have'} a backup.
+            </p>
+          )}
+        </div>
+      </Panel>
+    </>
+  );
+}
 
 /** The state of all machines together, as the home page shows it. */
 function toneOf(list: Workload[] | null | undefined): Tone {
@@ -130,6 +209,7 @@ export function Workloads() {
                 </table>
               </div>
               {shown.length === 0 && <p className="muted">No machine matches “{filter}”.</p>}
+              <ExpectedMachines />
             </div>
           );
         }}

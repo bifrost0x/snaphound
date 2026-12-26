@@ -38,6 +38,16 @@ was when Snaphound first read it is no alarm. A file that was never in a backup 
 canary that only disappeared alarms once, in the backup that first lacks it. If you change one on purpose, mark the
 finding as a false positive. Canary files work for backups of files, not for disk images.
 
+## Machines without any backup
+
+Snaphound only knows the machines it finds in a backup. A machine whose backup job was never set up, or was removed
+together with its backups, is in none, and no other check notices it. Name the machines you expect on the page
+*Machines* under *Machines that should have a backup*, one per line. A name matches the whole name of a machine in a
+backup, without regard to case; for a Proxmox machine the ID or the name alone will do, `vm/121` or `webserver`. A
+name that no connected backup holds is shown on the page and raises an alert, once, and again if the machine had a
+backup in between and lost it. Nothing is said while a source cannot be read, because then its machines only seem to
+be missing. The list is typed in by hand: Snaphound does not ask a hypervisor which machines exist.
+
 ## Files that disappear
 
 An empty backup holds nothing encrypted and nothing infected. Snaphound therefore raises an alarm of its own when a

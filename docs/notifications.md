@@ -11,6 +11,7 @@ the service took the message; only your phone can tell whether it arrived.
 | Many files disappeared | high, critical from 90 % |
 | The last clean backup of a machine with a finding will soon be deleted | critical |
 | No new backup when one was due | high |
+| A machine on the list of those that should have a backup has none | high |
 | Source cannot be read | high |
 | Snapshot could not be scanned completely | high |
 | Snapshot is incomplete because files in it could not be read | high |

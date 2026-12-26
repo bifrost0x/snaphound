@@ -858,6 +858,9 @@ func (s *Service) alertLoop(ctx context.Context) {
 		if err := s.announceServer(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look at what the backup server tells", "error", err)
 		}
+		if err := s.announceExpected(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Error("look for machines without a backup", "error", err)
+		}
 		if err := s.announceSizes(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("look for backups of an unusual size", "error", err)
 		}

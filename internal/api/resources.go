@@ -96,6 +96,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/channels/{id}/test", s.guard(admin, s.testChannel))
 
 	m.HandleFunc("PUT "+v+"/heartbeat", s.guard(admin, s.setHeartbeat))
+	m.HandleFunc("GET "+v+"/expected", s.guard(anyRole, s.listExpected))
+	m.HandleFunc("PUT "+v+"/expected", s.guard(admin, s.setExpected))
 
 	m.HandleFunc("GET "+v+"/users", s.guard(admin, s.listUsers))
 	m.HandleFunc("POST "+v+"/users", s.guard(admin, s.createUser))
@@ -1052,6 +1054,29 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request, _ *principal) erro
 	}
 	s.writeJSON(w, status, g)
 	return nil
+}
+
+func (s *Server) listExpected(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	list, err := s.Svc.Expected(r.Context())
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+func (s *Server) setExpected(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Names []string `json:"names"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := s.Svc.SetExpected(r.Context(), in.Names); err != nil {
+		return bad("%s", err.Error())
+	}
+	s.audit(r, p, "expected.set", "", strconv.Itoa(len(in.Names)))
+	return s.listExpected(w, r, p)
 }
 
 func (s *Server) setHeartbeat(w http.ResponseWriter, r *http.Request, p *principal) error {

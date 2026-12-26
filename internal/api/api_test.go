@@ -358,6 +358,18 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 		t.Errorf("canaries of an unknown machine: %d", code)
 	}
 
+	if code := e.do("PUT", "/api/v1/expected", map[string]any{"names": []string{"two\nlines"}}, nil); code != 400 {
+		t.Errorf("an expected machine over two lines: %d", code)
+	}
+	var expected []struct {
+		Name    string
+		Covered bool
+	}
+	if code := e.do("PUT", "/api/v1/expected", map[string]any{"names": []string{" nobody ", "Nobody", ""}}, &expected); code != 200 ||
+		len(expected) != 1 || expected[0].Name != "nobody" || expected[0].Covered {
+		t.Errorf("expected machines: %d %+v", code, expected)
+	}
+
 	// Somebody outside reports the machine, by the name it has here.
 	var machine struct {
 		Name     string
