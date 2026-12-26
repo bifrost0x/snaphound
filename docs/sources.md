@@ -75,6 +75,30 @@ kernels with Landlock it cannot open files (Linux 5.13) or TCP connections (6.7)
 
 Sources from before this option compare blocks only. Change *Virtual machines* in the source to read the files too.
 
+## Proxmox VE without a backup server
+
+Backups that Proxmox VE writes itself, with *Datacenter → Backup* or `vzdump`, are files in the `dump` directory of a
+storage. Make that directory available to Snaphound, read-only, and connect it as *Proxmox VE dump directory*; the
+search finds it by the names of the files. Every container and every virtual machine becomes a machine, `ct/101` or
+`vm/200`, with the name from the log vzdump writes beside the archive.
+
+| Archive | What Snaphound does |
+| --- | --- |
+| Container, `.tar`, `.tar.gz`, `.tar.zst` | reads it file by file, like any other backup of files |
+| Container, `.tar.lzo` | lists it; lzo is not read. Choose zstd or gzip in the backup job |
+| Virtual machine, `.vma` in any packing | lists it. The disks inside are not read |
+
+A listed backup counts for the checks that need no content: a backup that is missing when one was due, a backup of
+less than half or more than twice the usual size, and the list of machines that should have a backup. It gets no
+verdict, and the page says that it was not read. To have the disks of virtual machines checked, back them up to a
+Proxmox Backup Server.
+
+An archive is one packed stream, so every scan unpacks it once to list the files and a second time to read the ones
+that changed. Plan for the time `zstd -d` needs for the archive, twice. A container archive that ends early cannot be
+listed; its scan fails and raises the alert for a backup that could not be scanned. The time of a backup is when its
+file was last written, which is when vzdump finished it. A file that was copied without its time counts by the time in
+its name, read in the time zone of Snaphound.
+
 ## restic
 
 The location is what you would pass to `restic -r`, for example `/backups/restic`, `rest:https://nas:8000/host/`,
@@ -134,6 +158,7 @@ the fingerprints with the server's own. Unknown or changed keys are refused.
 | Kopia | local, S3 gateway, SFTP |
 | Borg | local, SSH |
 | Directories | local |
+| Proxmox VE dump directory | not in `test/e2e`; unit tests with archives made in the test, in all three packings |
 
 The other file systems are tested with images made by the systems' own tools (`hack/diskimages.sh`), not with backups of real
 machines. Not tested: B2, Azure, Google Cloud Storage, Swift, PBS namespaces against a real server.

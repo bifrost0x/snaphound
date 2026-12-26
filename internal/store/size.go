@@ -49,7 +49,7 @@ func (s *Store) SizeTrends(ctx context.Context) (out map[int64]SizeTrend, err er
 		`SELECT workload_id, id, size FROM (
 		   SELECT workload_id, id, size, taken_at,
 		          row_number() OVER (PARTITION BY workload_id ORDER BY taken_at DESC, id DESC) AS age
-		   FROM snapshots WHERE size > 0 AND state = 'scanned')
+		   FROM snapshots WHERE size > 0 AND state IN ('scanned', 'skipped'))
 		 WHERE age <= ? ORDER BY workload_id, age`, sizeSamples+1)
 	if err != nil {
 		return nil, err

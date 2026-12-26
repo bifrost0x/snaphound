@@ -1,7 +1,7 @@
 <p align="center"><img src="brand/logo.svg" alt="Snaphound" width="420"></p>
 
 <p align="center"><b>Notices when your backups go bad.</b><br>
-Self-hosted inspection of Proxmox Backup Server, restic, Kopia, Borg and snapshot directories.</p>
+Self-hosted inspection of Proxmox Backup Server, Proxmox VE dumps, restic, Kopia, Borg and snapshot directories.</p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -97,6 +97,7 @@ to go back further; the page shows what a restore would bring and what you would
 | Source | Access |
 | --- | --- |
 | Proxmox Backup Server | API with a read-only token; containers, hosts and virtual machines |
+| Proxmox VE without a backup server | the `dump` directory of a storage; containers file by file, virtual machines listed |
 | restic | local, REST server, S3, B2, SFTP; Azure, Google Cloud Storage and Swift with limits, see the docs |
 | Kopia | local, S3, B2, SFTP |
 | BorgBackup 1.x | local, SSH |
