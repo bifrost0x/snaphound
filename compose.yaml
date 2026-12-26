@@ -2,7 +2,6 @@
 #
 #   docker compose up -d                      service only
 #   docker compose --profile clamav up -d     with ClamAV as a second engine
-#   docker compose up -d --build              build the image from this checkout
 #
 # Settings go into a .env file next to this one; see .env.example.
 name: snaphound
@@ -10,7 +9,6 @@ name: snaphound
 services:
   snaphound:
     image: ${SNAPHOUND_IMAGE:-ghcr.io/bifrost0x/snaphound:latest}
-    build: .
     restart: unless-stopped
     init: true
     user: "${SNAPHOUND_UID:-10001}:${SNAPHOUND_GID:-10001}"

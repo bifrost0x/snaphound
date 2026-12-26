@@ -97,8 +97,8 @@ password or token. To look for known malware from the first scan on, turn that o
 set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with `docker compose --profile clamav up -d`.
 
 The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the newest release. To build it yourself, clone the
-repository and run `docker compose up -d --build`. Dockhand can deploy the same file straight from Git; see
-[Install](docs/install.md#dockhand).
+repository, run `make image` and set `SNAPHOUND_IMAGE=snaphound:local` in `.env`. Dockhand can deploy the same file
+straight from Git; see [Install](docs/install.md#dockhand).
 
 On Proxmox VE, `deploy/proxmox-lxc.sh` creates an unprivileged LXC container; `deploy/install.sh` installs a
 hardened systemd service on Debian 13. See [docs/install.md](docs/install.md).
