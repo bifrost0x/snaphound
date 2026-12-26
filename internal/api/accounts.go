@@ -71,6 +71,37 @@ type sessionView struct {
 	User    store.User `json:"user"`
 	CSRF    string     `json:"csrf"`
 	Version string     `json:"version"`
+	// RequireSecondFactor is the rule for everybody, MustSetSecondFactor
+	// that this user has to set one up before anything else.
+	RequireSecondFactor bool `json:"require_second_factor"`
+	MustSetSecondFactor bool `json:"must_set_second_factor"`
+}
+
+// sessionOf describes a session that was just opened or looked up.
+func (s *Server) sessionOf(r *http.Request, u store.User, csrf string) (sessionView, error) {
+	v, err := s.Store.Setting(r.Context(), requireFactorSetting)
+	required := v == "1"
+	return sessionView{User: u, CSRF: csrf, Version: s.opt.Version,
+		RequireSecondFactor: required, MustSetSecondFactor: required && !u.SecondFactor}, err
+}
+
+func (s *Server) setFactorPolicy(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Required bool `json:"required"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	value, detail := "", "optional"
+	if in.Required {
+		value, detail = "1", "required"
+	}
+	if err := s.Store.SetSetting(r.Context(), requireFactorSetting, value); err != nil {
+		return err
+	}
+	s.audit(r, p, "second_factor.policy", "", detail)
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
 }
 
 // setupState tells the interface whether the first administrator still has
@@ -227,7 +258,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.audit(r, &principal{Name: u.Username}, "login", "user:"+u.Username, "")
-	s.writeJSON(w, http.StatusOK, sessionView{User: u, CSRF: csrf, Version: s.opt.Version})
+	view, err := s.sessionOf(r, u, csrf)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, view)
 	return nil
 }
 
@@ -252,7 +287,11 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, p *principal) e
 	if err != nil {
 		return err
 	}
-	s.writeJSON(w, http.StatusOK, sessionView{User: u, CSRF: p.csrf, Version: s.opt.Version})
+	view, err := s.sessionOf(r, u, p.csrf)
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, view)
 	return nil
 }
 

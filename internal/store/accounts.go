@@ -235,11 +235,11 @@ func (s *Store) SessionUser(ctx context.Context, tokenHash []byte) (Session, Use
 	var exp, seen, created int64
 	err := s.r.QueryRowContext(ctx,
 		`SELECT s.user_id, s.csrf, s.expires_at, s.last_seen,
-		        u.id, u.username, u.password_hash, u.role, u.disabled, u.created_at
+		        u.id, u.username, u.password_hash, u.role, u.disabled, u.created_at, u.totp_on
 		 FROM sessions s JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`,
 		tokenHash, now()).Scan(&se.UserID, &se.CSRF, &exp, &seen,
-		&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &created)
+		&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &created, &u.SecondFactor)
 	if err != nil {
 		return se, u, mapErr(err)
 	}

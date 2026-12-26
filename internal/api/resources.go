@@ -33,6 +33,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/account/second-factor", s.guard(anyRole, s.startTOTP))
 	m.HandleFunc("PUT "+v+"/account/second-factor", s.guard(anyRole, s.confirmTOTP))
 	m.HandleFunc("DELETE "+v+"/account/second-factor", s.guard(anyRole, s.removeTOTP))
+	m.HandleFunc("PUT "+v+"/second-factor-policy", s.guard(admin, s.setFactorPolicy))
+	// The same with POST: some proxies drop the body of a DELETE.
+	m.HandleFunc("POST "+v+"/account/second-factor/off", s.guard(anyRole, s.removeTOTP))
 
 	m.HandleFunc("GET "+v+"/overview", s.guard(anyRole, s.overview))
 	m.HandleFunc("GET "+v+"/system", s.guard(anyRole, s.system))

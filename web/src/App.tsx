@@ -1,5 +1,5 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { Shell } from './components/Shell';
+import { Shell, Wordmark } from './components/Shell';
 import { Button, ButtonLink, Empty, PageHeader } from './components/ui';
 import { useIsAdmin, useSessionStatus } from './lib/session';
 import { Login, Setup } from './pages/Auth';
@@ -9,7 +9,7 @@ import { Overview } from './pages/Overview';
 import { RuleEditor, Rules } from './pages/Rules';
 import { ProtectionPage } from './pages/Protection';
 import { Search } from './pages/Search';
-import { Settings } from './pages/Settings';
+import { SecondFactor, Settings } from './pages/Settings';
 import { SnapshotPage } from './pages/Snapshot';
 import { SourceEdit, SourceNew } from './pages/Connect';
 import { Sources } from './pages/Sources';
@@ -44,6 +44,24 @@ function AdminOnly() {
         role.
       </Empty>
     </>
+  );
+}
+
+/** All a user sees while an administrator requires a second factor they do not have yet. */
+function FactorRequired() {
+  const { signOut } = useSessionStatus();
+  return (
+    <main className="auth">
+      <div className="auth-box">
+        <Wordmark />
+        <h1>Set up the second factor</h1>
+        <p className="muted">An administrator requires it of everybody. After that you are in.</p>
+        <SecondFactor />
+        <div className="button-row">
+          <Button onClick={() => void signOut()}>Sign out</Button>
+        </div>
+      </div>
+    </main>
   );
 }
 
@@ -88,6 +106,8 @@ export function App() {
         </Routes>
       );
   }
+
+  if (status.session.must_set_second_factor) return <FactorRequired />;
 
   return (
     <Routes>

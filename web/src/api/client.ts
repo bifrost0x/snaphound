@@ -67,7 +67,7 @@ export const api = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal),
   post: <T = void>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T = void>(path: string, body: unknown) => request<T>('PUT', path, body),
-  del: (path: string, body?: unknown) => request<void>('DELETE', path, body),
+  del: (path: string) => request<void>('DELETE', path),
 };
 
 /** Builds a query string, leaving out empty values. */

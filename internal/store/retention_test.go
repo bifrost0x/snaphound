@@ -157,3 +157,43 @@ func TestBacklog(t *testing.T) {
 	exec(`UPDATE snapshots SET state = 'scanned', scanned_at = ? WHERE native_id = '1'`, now())
 	expect("the queue moves", Backlog{})
 }
+
+func TestABackupThatGrewAfterItsScanFailedIsReadAgain(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src, err := st.CreateSource(ctx, Source{Name: "pve", Kind: "vzdump", Config: map[string]string{}, Backfill: 10, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := []DiscoveredSnapshot{{WorkloadKey: "ct/1", WorkloadName: "ct/1", WorkloadKind: "files", NativeID: "a.tar", TakenAt: time.Now().Add(-time.Hour), Size: 100}}
+	sync := func() {
+		t.Helper()
+		if _, err := st.SyncSnapshots(ctx, src, 10, found); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func() (state string, size int64) {
+		t.Helper()
+		if err := st.r.QueryRowContext(ctx, `SELECT state, size FROM snapshots`).Scan(&state, &size); err != nil {
+			t.Fatal(err)
+		}
+		return state, size
+	}
+	sync()
+	if _, err := st.w.ExecContext(ctx, `UPDATE snapshots SET state = 'failed', error = 'read archive: unexpected EOF', attempts = 5, retry_at = ?`, now()+3600); err != nil {
+		t.Fatal(err)
+	}
+	sync()
+	if got, _ := state(); got != StateFailed {
+		t.Errorf("the same file was read again: %s", got)
+	}
+	found[0].Size = 300
+	sync()
+	if got, size := state(); got != StatePending || size != 300 {
+		t.Errorf("after the copy ended: %s, %d bytes", got, size)
+	}
+}

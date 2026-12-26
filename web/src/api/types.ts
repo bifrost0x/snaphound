@@ -20,6 +20,10 @@ export interface Session {
   user: User;
   csrf: string;
   version: string;
+  /** An administrator requires a second factor of everybody. */
+  require_second_factor: boolean;
+  /** This user has to set one up before anything else. */
+  must_set_second_factor: boolean;
 }
 
 export interface SetupState {

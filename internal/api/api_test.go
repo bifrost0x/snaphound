@@ -894,6 +894,36 @@ func TestSecondFactor(t *testing.T) {
 	if status, _ := login(next); status != 200 {
 		t.Errorf("sign-in with the next code: %d", status)
 	}
+	// With the rule on, a user without one gets nowhere but to the setup.
+	if code := e.do("POST", "/api/v1/users", map[string]any{"username": "eve", "password": "battery staple 1", "role": "viewer"}, nil); code != 201 {
+		t.Fatalf("user: %d", code)
+	}
+	if code := e.do("PUT", "/api/v1/second-factor-policy", map[string]bool{"required": true}, nil); code != 204 {
+		t.Fatalf("policy: %d", code)
+	}
+	evejar, _ := cookiejar.New(nil)
+	eve := &env{t: t, url: e.url, client: &http.Client{Jar: evejar}}
+	var held struct {
+		CSRF string
+		Must bool `json:"must_set_second_factor"`
+	}
+	if code := eve.do("POST", "/api/v1/login", map[string]string{"username": "eve", "password": "battery staple 1"}, &held); code != 200 || !held.Must {
+		t.Fatalf("sign-in under the rule: %d %+v", code, held)
+	}
+	eve.csrf = held.CSRF
+	var refused struct {
+		Required bool `json:"second_factor_required"`
+	}
+	if code := eve.do("GET", "/api/v1/workloads", nil, &refused); code != 403 || !refused.Required {
+		t.Errorf("without the required second factor: %d %+v", code, refused)
+	}
+	if code := eve.do("POST", "/api/v1/account/second-factor", map[string]string{"password": "battery staple 1"}, nil); code != 200 {
+		t.Errorf("setting it up under the rule: %d", code)
+	}
+	if code := e.do("GET", "/api/v1/workloads", nil, nil); code != 200 {
+		t.Errorf("a user who has one: %d", code)
+	}
+
 	// Asking for the code is free, wrong codes are not.
 	for range 20 {
 		if status, _ := login(""); status != 401 {
@@ -926,7 +956,7 @@ func TestSecondFactor(t *testing.T) {
 	if code := e.do("DELETE", "/api/v1/account/second-factor", map[string]string{"password": "nope"}, nil); code != 400 {
 		t.Errorf("turning off with a wrong password: %d", code)
 	}
-	if code := e.do("DELETE", "/api/v1/account/second-factor", map[string]string{"password": "correct horse 1"}, nil); code != 204 {
+	if code := e.do("POST", "/api/v1/account/second-factor/off", map[string]string{"password": "correct horse 1"}, nil); code != 204 {
 		t.Errorf("turning off: %d", code)
 	}
 	u, err := e.st.UserByName(context.Background(), "admin")

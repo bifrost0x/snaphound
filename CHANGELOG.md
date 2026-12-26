@@ -30,7 +30,8 @@ All notable changes to this project are documented here. The format follows
   (`.tar`, `.tar.gz`, `.tar.zst`) are read file by file. Archives of virtual machines are listed, so that a missing
   backup or one of an unusual size is noticed; their disks are not read.
 - A second factor for the sign-in: a code from an authenticator app (TOTP), turned on by each user under
-  *Settings → Account*. `snaphound reset-second-factor <user>` removes it for a lost phone.
+  *Settings → Account*. `snaphound reset-second-factor <user>` removes it for a lost phone. An administrator can
+  require it of everybody under *Settings → Users*; a user without one then sets it up before anything else.
 - A hash list can be loaded from an `https://` address instead of typed in, with a request header for addresses that
   want a key. It is fetched once a day and all backups are checked against it.
 - A machine can be reported as compromised from a given time on, on its page or by a program through
