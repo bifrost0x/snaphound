@@ -38,6 +38,7 @@ without one.
 | --- | --- | --- |
 | `POST /api/v1/sources/{id}/gate` | any | whether the newest backups are clean, by status; see [offsite.md](offsite.md) |
 | `PUT /api/v1/heartbeat` with `{"url": "…"}` | admin | sets the address of the regular signal, an empty one turns it off; see [notifications.md](notifications.md#if-snaphound-itself-stops) |
+| `GET /api/v1/known-files`, `PUT` with `{"body": "…"}` | any, admin | the list of known files; the text is one SHA-256 per line with an optional label and replaces the list; see [detection.md](detection.md#known-files) |
 
 Alert channels are described in [notifications.md](notifications.md).
 

@@ -52,6 +52,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/findings", s.guard(anyRole, s.listFindings))
 	m.HandleFunc("GET "+v+"/findings/{id}", s.guard(anyRole, s.getFinding))
 	m.HandleFunc("POST "+v+"/findings/{id}/status", s.guard(admin, s.setFindingStatus))
+	m.HandleFunc("GET "+v+"/known-files", s.guard(anyRole, s.listKnownFiles))
+	m.HandleFunc("PUT "+v+"/known-files", s.guard(admin, s.setKnownFiles))
 
 	m.HandleFunc("GET "+v+"/source-kinds", s.guard(anyRole, s.sourceKinds))
 	m.HandleFunc("GET "+v+"/sources", s.guard(anyRole, s.listSources))
@@ -493,6 +495,9 @@ func (s *Server) setFindingStatus(w http.ResponseWriter, r *http.Request, p *pri
 	var in struct {
 		Status   string `json:"status"`
 		SameRule bool   `json:"same_rule"`
+		// SameFile puts the content on the list of known files, which settles
+		// it in every workload.
+		SameFile bool `json:"same_file"`
 	}
 	if err := decode(w, r, bodyLimit, &in); err != nil {
 		return err
@@ -502,6 +507,20 @@ func (s *Server) setFindingStatus(w http.ResponseWriter, r *http.Request, p *pri
 	default:
 		return bad("unknown status")
 	}
+	if in.SameFile {
+		if in.Status != store.StatusFalsePositive || in.SameRule {
+			return bad("a known file is a false positive of one content")
+		}
+		if err := s.Store.AddKnownFile(r.Context(), id, p.Name); err != nil {
+			if errors.Is(err, store.ErrNotKnowable) {
+				return bad("%s", err.Error())
+			}
+			return err
+		}
+		s.audit(r, p, "finding.known-file", "finding:"+strconv.FormatInt(id, 10), "")
+		s.writeJSON(w, http.StatusNoContent, nil)
+		return nil
+	}
 	if err := s.Store.SetFindingStatus(r.Context(), id, in.Status, p.Name, in.SameRule); err != nil {
 		return err
 	}
@@ -510,6 +529,36 @@ func (s *Server) setFindingStatus(w http.ResponseWriter, r *http.Request, p *pri
 		detail += " (all findings of this rule on the machine)"
 	}
 	s.audit(r, p, "finding.status", "finding:"+strconv.FormatInt(id, 10), detail)
+	s.writeJSON(w, http.StatusNoContent, nil)
+	return nil
+}
+
+func (s *Server) listKnownFiles(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	files, err := s.Store.KnownFiles(r.Context())
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, files)
+	return nil
+}
+
+// setKnownFiles replaces the list with the hashes in the text, in the format
+// of a hash list.
+func (s *Server) setKnownFiles(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Body string `json:"body"`
+	}
+	if err := decode(w, r, ruleBodyLimit, &in); err != nil {
+		return err
+	}
+	files, err := store.ParseHashList(in.Body)
+	if err != nil {
+		return bad("%s", err.Error())
+	}
+	if err := s.Store.SetKnownFiles(r.Context(), files, p.Name); err != nil {
+		return err
+	}
+	s.audit(r, p, "known-files.set", "known-files", strconv.Itoa(len(files))+" hashes")
 	s.writeJSON(w, http.StatusNoContent, nil)
 	return nil
 }

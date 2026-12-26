@@ -118,6 +118,22 @@ after seven complete snapshots.
 Acknowledging a finding takes it off the list of open ones; the verdict stays, because the file is still in the
 backup. Marking it as a false positive removes it from the verdict.
 
+### Known files
+
+A signature sometimes matches a harmless file, for example an installer stub that ships inside a package. Such a file
+comes back in every backup, in other machines and under other names. *This file is harmless everywhere* in a finding
+puts its SHA-256 on the list of known files; *Own rules → Known files* shows and edits the list, in the format of a hash
+list.
+
+- A finding of YARA or ClamAV on that content becomes a false positive, in every machine, now and in later backups. It
+  stays listed and names who put the hash on the list.
+- Only the content decides. The path of a file never excuses it, and other content under the same path is a finding as
+  before.
+- A hash that is also on one of your enabled hash lists is not excused.
+- Taking a hash off the list opens its findings again.
+- Snaphound does not ask a package registry or anybody else whether a file is genuine. Compare the hash with a source
+  you trust before you put it on the list: a file is not harmless because it is the one the registry hands out.
+
 ## Limits
 
 - Encryption that keeps file headers is seen only in formats that are not compressed. PDF, pictures and Office files
