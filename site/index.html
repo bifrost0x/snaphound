@@ -12,65 +12,141 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://bifrost0x.github.io/snaphound/">
 <meta property="og:image" content="https://bifrost0x.github.io/snaphound/img/share.png">
-<meta name="theme-color" content="#45dd97">
+<meta name="theme-color" content="#ff7a52">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/mona-sans-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="flood">
-<div class="wrap top">
-  <a href="#main" class="brand"><img src="img/logo.svg" alt="Snaphound" width="168" height="42"></a>
-  <nav aria-label="Main">
-    <a href="#detection">Detection</a>
-    <a href="#sources">Sources</a>
-    <a href="#install">Install</a>
-    <a href="https://github.com/bifrost0x/snaphound">GitHub</a>
-  </nav>
-</div>
-</header>
+<svg class="defs" aria-hidden="true"><symbol id="paw" viewBox="0 0 24 24"><path d="M12 12C15.5 12 18.5 15.5 18.5 18.3C18.5 20.5 16.5 21.2 14.8 20.7C12.9 20.2 11.1 20.2 9.2 20.7C7.5 21.2 5.5 20.5 5.5 18.3C5.5 15.5 8.5 12 12 12Z"/><ellipse cx="4.2" cy="11.5" rx="2.1" ry="2.9"/><ellipse cx="8.9" cy="6.6" rx="2.2" ry="3.2"/><ellipse cx="15.1" cy="6.6" rx="2.2" ry="3.2"/><ellipse cx="19.8" cy="11.5" rx="2.1" ry="2.9"/></symbol></svg>
 
 <main id="main">
-<section class="flood scene">
-<div class="wrap hero">
-  <div class="hero-text">
+<section class="scene">
+  <header class="wrap top">
+    <a href="#main" class="brand"><img src="img/logo.svg" alt="Snaphound" width="168" height="42"></a>
+    <nav aria-label="Main">
+      <a href="#detection">Detection</a>
+      <a href="#sources">Sources</a>
+      <a href="#limits">Limits</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/bifrost0x/snaphound">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="wrap pitch">
     <h1>Know which backup is clean.</h1>
-    <p class="lead">Your backup job also ran the night the ransomware did. Snaphound reads your Proxmox, restic, Kopia and Borg
-    backups and names the last snapshot from before.</p>
+    <p class="lead">Your backup job also ran the night the ransomware did. Snaphound reads the Proxmox, restic, Kopia and Borg
+    backups you already have and names the last one from before.</p>
     <p class="actions"><a class="button" href="#install">Install Snaphound</a> <a class="quiet" href="https://github.com/bifrost0x/snaphound">Read the source</a></p>
   </div>
-  <img class="hound" src="img/hound.svg" width="540" height="374" alt="">
-</div>
+
+  <svg class="hills" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true"><path class="far" d="M0 210C190 90 360 80 560 170C760 260 900 60 1120 70C1260 76 1360 130 1440 180V420H0Z"/><path class="near" d="M0 330C240 250 430 300 640 320C900 344 1080 220 1440 290V420H0Z"/></svg>
+
+  <fieldset class="wrap nights">
+    <legend>A file server, one backup a night. Walk back along the trail.</legend>
+    <div class="walk">
+      <svg class="hound points" viewBox="0 20 540 374" aria-hidden="true"><clipPath id="hpb"><path d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/></clipPath><clipPath id="hpc"><path d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/><path d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path d="M306 226C314 270 338 290 376 288C388 288 390 296 386 306C380 320 370 330 372 344C374 357 394 361 402 349C410 335 418 321 424 303C432 281 418 260 396 254L372 220Z"/></clipPath><path class="tail" d="M128 192C96 176 60 160 22 152"/><path class="tip" d="M44 158C36 155 30 154 22 152"/><path class="shade" transform="translate(40)" d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path class="shade" transform="translate(-34)" d="M306 230C306 284 310 330 309 368C309 386 313 392 325 392H360C371 392 369 374 352 371C345 366 344 350 346 330C349 298 362 266 370 230Z"/><path class="fur" d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/><path class="fur" d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path class="fur" d="M306 226C314 270 338 290 376 288C388 288 390 296 386 306C380 320 370 330 372 344C374 357 394 361 402 349C410 335 418 321 424 303C432 281 418 260 396 254L372 220Z"/><g clip-path="url(#hpc)"><path class="ear" d="M90 150H290C304 190 274 226 222 220C176 212 140 206 90 226Z"/><path class="cream" d="M420 112C388 150 370 184 360 214C352 240 366 252 384 246L424 240Z"/><path class="cream" d="M100 352H200V394H100ZM350 320H430V370H350Z"/></g><g clip-path="url(#hpb)"><path class="collar" d="M292 118Q344 174 412 158"/></g><g transform="translate(362 88) rotate(-6) scale(.86)"><path class="fur" d="M-46 34C-62-8-40-58 8-64C40-67 62-52 80-34C112-28 146-22 168-12C184-4 184 18 170 28C140 44 96 48 62 48C30 62-20 66-46 34Z"/><path class="cream" d="M96 47C92 26 112 6 142 2C160 0 178 4 180 12C180 20 176 25 170 28C150 39 122 45 96 47Z"/><path class="ink" d="M150-19C166-26 188-16 188-2C188 10 176 14 168 8C160 2 152-8 150-19Z"/><path class="line" d="M78 25C108 30 140 26 160 15M42-43Q56-50 68-40"/><ellipse class="ink" cx="56" cy="-24" rx="7.5" ry="8.5"/><circle class="glint" cx="58.5" cy="-27" r="2.3"/><path class="ear" d="M-10-54C18-58 28-34 26-4C24 36 18 78-8 84C-36 88-48 52-42 16C-38-16-34-48-10-54Z"/><path class="line" d="M-10-36C6-20 6 30-8 62M-24-14C-20 10-22 36-22 54"/></g></svg>
+      <svg class="hound stands" viewBox="0 20 540 374" aria-hidden="true"><clipPath id="hsb"><path d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/></clipPath><clipPath id="hsc"><path d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/><path d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path d="M306 230C306 284 310 330 309 368C309 386 313 392 325 392H360C371 392 369 374 352 371C345 366 344 350 346 330C349 298 362 266 370 230Z"/></clipPath><path class="tail" d="M128 192C92 172 70 134 80 84"/><path class="tip" d="M76 108Q76 96 80 84"/><path class="shade" transform="translate(40)" d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path class="shade" transform="translate(-34)" d="M306 230C306 284 310 330 309 368C309 386 313 392 325 392H360C371 392 369 374 352 371C345 366 344 350 346 330C349 298 362 266 370 230Z"/><path class="fur" d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/><path class="fur" d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path class="fur" d="M306 230C306 284 310 330 309 368C309 386 313 392 325 392H360C371 392 369 374 352 371C345 366 344 350 346 330C349 298 362 266 370 230Z"/><g clip-path="url(#hsc)"><path class="ear" d="M90 150H290C304 190 274 226 222 220C176 212 140 206 90 226Z"/><path class="cream" d="M420 112C388 150 370 184 360 214C352 240 366 252 384 246L424 240Z"/><path class="cream" d="M100 352H380V394H100Z"/></g><g clip-path="url(#hsb)"><path class="collar" d="M292 118Q344 174 412 158"/></g><g transform="translate(360 92) scale(.86)"><path class="fur" d="M-46 34C-62-8-40-58 8-64C40-67 62-52 80-34C112-28 146-22 168-12C184-4 184 18 170 28C140 44 96 48 62 48C30 62-20 66-46 34Z"/><path class="cream" d="M96 47C92 26 112 6 142 2C160 0 178 4 180 12C180 20 176 25 170 28C150 39 122 45 96 47Z"/><path class="ink" d="M150-19C166-26 188-16 188-2C188 10 176 14 168 8C160 2 152-8 150-19Z"/><path class="line" d="M78 25C108 30 140 26 160 15M42-43Q56-50 68-40"/><ellipse class="ink" cx="56" cy="-24" rx="7.5" ry="8.5"/><circle class="glint" cx="58.5" cy="-27" r="2.3"/><path class="ear" d="M-10-54C18-58 28-34 26-4C24 36 18 78-8 84C-36 88-48 52-42 16C-38-16-34-48-10-54Z"/><path class="line" d="M-10-36C6-20 6 30-8 62M-24-14C-20 10-22 36-22 54"/></g></svg>
+    </div>
+    <div class="trail">
+<input type="radio" name="night" id="n9" class="old"><label for="n9" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>9</span></label>
+<input type="radio" name="night" id="n10" class="old"><label for="n10" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>10</span></label>
+<input type="radio" name="night" id="n11" class="old"><label for="n11" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>11</span></label>
+<input type="radio" name="night" id="n12" class="old"><label for="n12" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>12</span></label>
+<input type="radio" name="night" id="n13" class="old"><label for="n13" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>13</span></label>
+<input type="radio" name="night" id="n14" class="old"><label for="n14" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>14</span></label>
+<input type="radio" name="night" id="n15" class="old"><label for="n15" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>15</span></label>
+<input type="radio" name="night" id="n16" class="old"><label for="n16" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>16</span></label>
+<input type="radio" name="night" id="n17" class="old"><label for="n17" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>17</span></label>
+<input type="radio" name="night" id="n18" class="old"><label for="n18" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>18</span></label>
+<input type="radio" name="night" id="n19" class="old"><label for="n19" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>19</span></label>
+<input type="radio" name="night" id="n20" class="old"><label for="n20" class="print old"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>20</span></label>
+<input type="radio" name="night" id="n21" class="best"><label for="n21" class="print best"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>21</span></label>
+<input type="radio" name="night" id="n22" class="bad"><label for="n22" class="print bad"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>22</span></label>
+<input type="radio" name="night" id="n23" class="bad"><label for="n23" class="print bad"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>23</span></label>
+<input type="radio" name="night" id="n24" class="bad" checked><label for="n24" class="print bad"><svg viewBox="-2 -2 28 28" aria-hidden="true"><use href="#paw"/></svg><span><span class="sr">December </span>24</span></label>
+    </div>
+    <div class="readout">
+<p class="read r9"><b>December 9</b> is clean, and 12 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r10"><b>December 10</b> is clean, and 11 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r11"><b>December 11</b> is clean, and 10 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r12"><b>December 12</b> is clean, and 9 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r13"><b>December 13</b> is clean, and 8 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r14"><b>December 14</b> is clean, and 7 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r15"><b>December 15</b> is clean, and 6 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r16"><b>December 16</b> is clean, and 5 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r17"><b>December 17</b> is clean, and 4 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r18"><b>December 18</b> is clean, and 3 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r19"><b>December 19</b> is clean, and 2 days older than it has to be. Everything written since would be gone.</p>
+<p class="read r20"><b>December 20</b> is clean, and 1 day older than it has to be. Everything written since would be gone.</p>
+<p class="read r21"><b>December 21</b> is the last clean backup. Restore this one.</p>
+<p class="read r22"><b>December 22</b> is where it began: 99.6% of the files changed, 210 turned into random data, 223 were renamed to <code>.lockbit</code>.</p>
+<p class="read r23"><b>December 23</b> ran on schedule and backed up the encrypted files once more.</p>
+<p class="read r24"><b>December 24</b> ran on schedule and backed up the encrypted files once more.</p>
+    </div>
+  </fieldset>
 </section>
 
-<section class="wrap">
-  <img class="shot" src="img/overview.png" width="1440" height="900" alt="Start page on an orange ground: fileserver looks encrypted since December 22. A hound stands at the last clean backup on a trail of paw prints and points at the three after it.">
+<section class="wrap proof">
+  <img class="shot" src="img/overview.png" width="1440" height="900" alt="Start page of Snaphound on an orange ground: fileserver looks encrypted since December 22. A hound stands at the last clean backup on a trail of paw prints and points at the three after it.">
+  <p class="caption">The start page of Snaphound on the morning of December 23. The trail above is the same one, with example data.</p>
 </section>
 
 <section id="detection" class="wrap split">
-  <div>
+  <div class="say">
     <h2>It sees the night everything changed</h2>
     <p>Snaphound compares each snapshot with the one before. Files that had a structure yesterday and are random data today, a new
     extension on everything, ransom notes in every folder: together they mark an encryption event.</p>
     <p>A system upgrade changes many files too. It does not turn them into noise, so it raises no alarm.</p>
   </div>
-  <img class="shot" src="img/snapshot.png" width="1440" height="900" loading="lazy" alt="Snapshot page listing why it is suspicious: 99.6 percent of files changed, 210 files became random data, 223 were renamed to .lockbit.">
+  <figure class="diff">
+    <table>
+      <caption>Three files of the file server, two nights apart. Entropy is how random the content is, in bits per byte; 8 is noise.</caption>
+      <thead><tr><th scope="col">File</th><th scope="col">Kind</th><th scope="col" class="num">Entropy</th></tr></thead>
+      <tbody class="was">
+        <tr><th colspan="3" scope="rowgroup">December 21</th></tr>
+        <tr><td>docs/report-014.txt</td><td>text</td><td class="num"><span class="bar b46"></span>4.6</td></tr>
+        <tr><td>scans/scan-07.pdf</td><td>PDF</td><td class="num"><span class="bar b71"></span>7.1</td></tr>
+        <tr><td>docs/budget.xlsx</td><td>spreadsheet</td><td class="num"><span class="bar b76"></span>7.6</td></tr>
+      </tbody>
+      <tbody class="now">
+        <tr><th colspan="3" scope="rowgroup">December 22</th></tr>
+        <tr><td>docs/report-014.txt.lockbit</td><td>none</td><td class="num"><span class="bar b80"></span>8.0</td></tr>
+        <tr><td>scans/scan-07.pdf.lockbit</td><td>none</td><td class="num"><span class="bar b80"></span>8.0</td></tr>
+        <tr><td>docs/budget.xlsx.lockbit</td><td>none</td><td class="num"><span class="bar b80"></span>8.0</td></tr>
+        <tr><td>docs/HOW_TO_DECRYPT.txt</td><td>text, new in 14 folders</td><td class="num"><span class="bar b41"></span>4.1</td></tr>
+      </tbody>
+    </table>
+  </figure>
 </section>
 
 <section class="wrap split flip">
-  <div>
+  <img class="shot" src="img/infected.png" width="1440" height="900" loading="lazy" alt="Snapshot page of a workstation: a file in the downloads folder matches a hash list.">
+  <div class="say">
     <h2>It looks for malware in old backups</h2>
     <p>Load YARA rules, connect ClamAV or paste a list of SHA-256 hashes. A hash published today is checked against every snapshot
     already indexed, without reading the backups again.</p>
     <p>The search shows when a file first appeared, when it was last seen, and in which backup.</p>
   </div>
-  <img class="shot" src="img/infected.png" width="1440" height="900" loading="lazy" alt="Snapshot page of a workstation: a file in the downloads folder matches a hash list.">
+</section>
+
+<section class="day">
+  <div class="wrap">
+    <h2>On the day, it tells you what to do next</h2>
+    <ol class="steps">
+      <li><b>The alarm reaches you.</b> ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, a few minutes after the backup was scanned.</li>
+      <li><b>The page names the last clean backup</b> of the machine and the night the trouble began.</li>
+      <li><b>You see what a restore costs:</b> which newer files it would lose and which missing ones it brings back.</li>
+      <li><b>You restore with your own tool.</b> Snaphound shows the command of restic, Kopia, Borg or Proxmox for exactly that snapshot, and lets you download single files.</li>
+    </ol>
+  </div>
 </section>
 
 <section id="sources" class="wrap">
   <h2>Works with the backups you have</h2>
   <dl class="sources">
-    <div><dt>Proxmox Backup Server</dt><dd>Containers and hosts file by file, VM disks block by block. Needs one read-only API token.</dd></div>
+    <div><dt>Proxmox Backup Server</dt><dd>Containers, hosts and the files inside virtual machines. Needs one read-only API token.</dd></div>
     <div><dt>restic</dt><dd>Local, REST server, S3, B2 and SFTP.</dd></div>
     <div><dt>Kopia</dt><dd>Local, S3, B2 and SFTP.</dd></div>
     <div><dt>BorgBackup</dt><dd>Borg 1.x, local and over SSH.</dd></div>
@@ -79,13 +155,27 @@
   </dl>
 </section>
 
+<section id="limits" class="night">
+  <div class="wrap split">
+    <h2>What it cannot see</h2>
+    <div class="say">
+      <p>A clean verdict means that nothing was found. Without YARA rules, ClamAV or hash lists there is no malware detection, only
+      the comparison between snapshots.</p>
+      <p>Inside virtual machines not every file system can be read. What cannot be read is called incomplete, never clean.</p>
+      <p>It does not create, prune or restore backups, and it never writes to a repository.
+      <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/detection.md">The method and its limits</a>,
+      <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/measurements.md">how it did on real systems</a>.</p>
+    </div>
+  </div>
+</section>
+
 <section id="install" class="wrap split">
-  <div>
+  <div class="say">
     <h2>One container on your own hardware</h2>
     <p>Docker Compose, an unprivileged LXC container on Proxmox VE, or a systemd service on Debian. No account, no telemetry, no
     cloud. Apache-2.0.</p>
-    <p>A clean verdict means nothing was found. Without signature rules there is no malware detection, and VM disks are checked for
-    encryption only. <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/detection.md">Read what it cannot see.</a></p>
+    <p><a href="https://github.com/bifrost0x/snaphound/blob/main/docs/install.md">The install guide</a> covers all three and
+    read access to your repositories.</p>
   </div>
   <pre tabindex="0"><code>mkdir snaphound &amp;&amp; cd snaphound
 base=https://raw.githubusercontent.com/bifrost0x/snaphound/main
@@ -94,12 +184,23 @@ curl -fsSL -o .env $base/.env.example
 docker compose up -d
 docker compose exec snaphound snaphound setup-code</code></pre>
 </section>
+
+<section class="close">
+  <div class="wrap">
+    <p class="big">Find out before the day you need to know.</p>
+    <p class="actions"><a class="button" href="#install">Install Snaphound</a> <a class="quiet" href="https://github.com/bifrost0x/snaphound/releases">Releases</a></p>
+  </div>
+  <svg class="hills" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true"><path class="far" d="M0 210C190 90 360 80 560 170C760 260 900 60 1120 70C1260 76 1360 130 1440 180V420H0Z"/><path class="near" d="M0 330C240 250 430 300 640 320C900 344 1080 220 1440 290V420H0Z"/></svg>
+  <div class="wrap sit"><svg class="hound rests" viewBox="0 20 540 374" aria-hidden="true"><clipPath id="hcb"><path d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/></clipPath><clipPath id="hcc"><path d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/><path d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path d="M306 230C306 284 310 330 309 368C309 386 313 392 325 392H360C371 392 369 374 352 371C345 366 344 350 346 330C349 298 362 266 370 230Z"/></clipPath><path class="tail" d="M128 192C92 172 70 134 80 84"/><path class="tip" d="M76 108Q76 96 80 84"/><path class="shade" transform="translate(40)" d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path class="shade" transform="translate(-34)" d="M306 230C306 284 310 330 309 368C309 386 313 392 325 392H360C371 392 369 374 352 371C345 366 344 350 346 330C349 298 362 266 370 230Z"/><path class="fur" d="M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z"/><path class="fur" d="M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z"/><path class="fur" d="M306 230C306 284 310 330 309 368C309 386 313 392 325 392H360C371 392 369 374 352 371C345 366 344 350 346 330C349 298 362 266 370 230Z"/><g clip-path="url(#hcc)"><path class="ear" d="M90 150H290C304 190 274 226 222 220C176 212 140 206 90 226Z"/><path class="cream" d="M420 112C388 150 370 184 360 214C352 240 366 252 384 246L424 240Z"/><path class="cream" d="M100 352H380V394H100Z"/></g><g clip-path="url(#hcb)"><path class="collar" d="M292 118Q344 174 412 158"/></g><g transform="translate(360 92) scale(.86)"><path class="fur" d="M-46 34C-62-8-40-58 8-64C40-67 62-52 80-34C112-28 146-22 168-12C184-4 184 18 170 28C140 44 96 48 62 48C30 62-20 66-46 34Z"/><path class="cream" d="M96 47C92 26 112 6 142 2C160 0 178 4 180 12C180 20 176 25 170 28C150 39 122 45 96 47Z"/><path class="ink" d="M150-19C166-26 188-16 188-2C188 10 176 14 168 8C160 2 152-8 150-19Z"/><path class="line" d="M78 25C108 30 140 26 160 15M42-43Q56-50 68-40"/><ellipse class="ink" cx="56" cy="-24" rx="7.5" ry="8.5"/><circle class="glint" cx="58.5" cy="-27" r="2.3"/><path class="ear" d="M-10-54C18-58 28-34 26-4C24 36 18 78-8 84C-36 88-48 52-42 16C-38-16-34-48-10-54Z"/><path class="line" d="M-10-36C6-20 6 30-8 62M-24-14C-20 10-22 36-22 54"/></g></svg></div>
+</section>
 </main>
 
-<footer class="wrap">
-  <img src="img/mark.svg" alt="" width="32" height="32">
-  <p>Snaphound is open source under Apache-2.0. Product names belong to their owners; no affiliation.</p>
-  <p><a href="https://github.com/bifrost0x/snaphound/blob/main/SECURITY.md">Security</a> <a href="https://github.com/bifrost0x/snaphound/tree/main/docs">Documentation</a> <a href="https://github.com/bifrost0x/snaphound/releases">Releases</a></p>
+<footer>
+  <div class="wrap">
+    <img src="img/mark.svg" alt="" width="48" height="32">
+    <p>Snaphound is open source under Apache-2.0. Product names belong to their owners; no affiliation.</p>
+    <p><a href="https://github.com/bifrost0x/snaphound/blob/main/SECURITY.md">Security</a> <a href="https://github.com/bifrost0x/snaphound/tree/main/docs">Documentation</a> <a href="https://github.com/bifrost0x/snaphound/releases">Releases</a></p>
+  </div>
 </footer>
 </body>
 </html>
