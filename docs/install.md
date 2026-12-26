@@ -22,8 +22,9 @@ docker compose exec snaphound snaphound setup-code
 ```
 
 This pulls `ghcr.io/bifrost0x/snaphound:latest`, the newest release. Set `SNAPHOUND_IMAGE` in `.env` to a version such
-as `ghcr.io/bifrost0x/snaphound:0.1.0` to stay on it. To update, run `docker compose pull && docker compose up -d`. In
-a checkout of the repository `docker compose up -d --build` builds the image from the source instead.
+as `ghcr.io/bifrost0x/snaphound:0.1.0` to stay on it. To update, run `docker compose pull && docker compose up -d`. To
+build the image from the source, run `make image` in a checkout of the repository and set
+`SNAPHOUND_IMAGE=snaphound:local`.
 
 `SNAPHOUND_BACKUPS` is mounted read-only at `/backups`. When you add a source, use the path inside the
 container, for example `/backups/restic-nas`.
@@ -66,14 +67,11 @@ ClamAV downloads its signatures on the first start, which takes a few minutes. S
 
 ## Dockhand
 
-Dockhand deploys the compose file straight from this repository. Building from the source was tested with Dockhand
-1.0.62.
+Dockhand deploys the compose file straight from this repository and runs the released image.
 
 1. *Stacks → From Git → Add new*: the URL `https://github.com/bifrost0x/snaphound.git` and the branch.
 2. Stack name `snaphound`, compose file `compose.yaml`. Leave the context directory empty.
-3. Leave *Build images on deploy* off to run the released image. Switch it on to build the image from the branch;
-   without it, later commits are fetched but not built.
-4. Add the variables and create the stack.
+3. Add the variables and create the stack.
 
 | Variable | Value |
 | --- | --- |
