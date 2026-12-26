@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestBackupsOfAReportedMachineAreNotCleanFromThatTimeOn(t *testing.T) {
 	if c, s, _ := state(); c != 9 || s != 0 {
 		t.Errorf("after the report was withdrawn: %d clean, %d suspicious", c, s)
 	}
-	if err := svc.Store.SetReported(ctx, 999, nil); err != store.ErrNotFound {
+	if err := svc.Store.SetReported(ctx, 999, nil); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("an unknown machine: %v", err)
 	}
 }
