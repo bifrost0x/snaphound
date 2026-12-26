@@ -121,7 +121,7 @@ func (c *Checker) unpack() {
 			}
 		}
 		if err == nil {
-			var w io.Writer = io.Discard
+			w := io.Discard
 			if c.inner != nil {
 				w = c.inner
 			}
