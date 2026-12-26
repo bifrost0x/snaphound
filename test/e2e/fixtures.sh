@@ -9,6 +9,7 @@
 #   step 6      it is removed again
 #   step 8      every document is replaced by random data and renamed
 #   step 9      the encrypted state is backed up once more
+# shellcheck disable=SC3040 # the shell of BusyBox knows pipefail
 set -euo pipefail
 
 out=${1:-/fixtures}
