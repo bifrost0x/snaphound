@@ -39,8 +39,8 @@
   gap: 4px 12px;
   min-height: 44px;
   padding: 8px 16px;
-  background: #ff7048;
-  color: #2a0606;
+  background: #a8342a;
+  color: #fff3e6;
   text-decoration: none;
 }
 
@@ -56,7 +56,7 @@
 }
 
 .alarm-strip:focus-visible {
-  outline: 3px solid var(--text);
+  outline: 3px solid currentColor;
   outline-offset: -5px;
 }
 
@@ -530,7 +530,7 @@ main {
 
 /* The front paws stand on the chosen print, as far as the window allows. */
 .hound-ground {
-  --hound: clamp(210px, 29vw, 400px);
+  --hound: clamp(132px, 15vw, 200px);
   --at: calc(20px + (100% - 40px) * var(--place, 0.5) - 0.63 * var(--hound));
   position: relative;
   height: calc(var(--hound) * 0.693);
@@ -1325,34 +1325,43 @@ progress::-moz-progress-bar {
 .shell:has(.scene-ok) .masthead,
 .shell:has(.scene-ok) .topbar,
 .scene-ok {
-  --flood: #45dd97;
-  --hill-far: #30cb84;
-  --hill-near: #17b36d;
-  --text: #04231a;
-  --muted: #0a3a2a;
-  --border-strong: #04231a;
-  --accent: #04231a;
-  --accent-hover: #0c4231;
-  --clean: #04231a;
+  --flood: #1c7350;
+  --hill-far: #186747;
+  --hill-near: #135a3e;
+  --text: #f3fbf5;
+  --muted: #d6f1e2;
+  --raised: rgb(243 251 245 / 0.14);
+  --border-strong: #f3fbf5;
+  --accent: #f3fbf5;
+  --accent-hover: #ffffff;
+  --on-accent: #0c4231;
+  --clean: #f3fbf5;
+  --suspicious: #f3fbf5;
+  --infected: #f3fbf5;
+  --clean-fill: #7dffc4;
+  --suspicious-fill: #f3fbf5;
+  --infected-fill: #f3fbf5;
 }
 
 .shell:has(.scene-bad) .masthead,
 .shell:has(.scene-bad) .topbar,
 .scene-bad {
-  --flood: #ff7048;
-  --hill-far: #f35a33;
-  --hill-near: #dc4422;
-  --text: #2a0606;
-  --muted: #430f0b;
-  --border-strong: #2a0606;
-  --accent: #2a0606;
-  --accent-hover: #521410;
-  --clean: #2a0606;
-  --suspicious: #2a0606;
-  --infected: #2a0606;
+  --flood: #a8342a;
+  --hill-far: #9a2b21;
+  --hill-near: #882119;
+  --text: #fff3e6;
+  --muted: #ffd9cc;
+  --raised: rgb(255 243 230 / 0.14);
+  --border-strong: #fff3e6;
+  --accent: #fff3e6;
+  --accent-hover: #ffffff;
+  --on-accent: #6e1a12;
+  --clean: #fff3e6;
+  --suspicious: #fff3e6;
+  --infected: #fff3e6;
   --clean-fill: #7dffc4;
-  --suspicious-fill: #2a0606;
-  --infected-fill: #2a0606;
+  --suspicious-fill: #fff3e6;
+  --infected-fill: #fff3e6;
 }
 
 .shell:has(.scene) .masthead,
@@ -1373,7 +1382,7 @@ progress::-moz-progress-bar {
   position: relative;
   isolation: isolate;
   margin-top: calc(-1 * var(--main-top));
-  padding-top: 34px;
+  padding-top: 22px;
 }
 
 .scene-hills {
@@ -1395,41 +1404,35 @@ progress::-moz-progress-bar {
   transition: fill 250ms var(--ease);
 }
 
-.scene .stage-head {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-}
-
 .scene .stage-title {
-  max-width: 24ch;
-  font-size: clamp(2.5rem, 6vw, 5.25rem);
-  font-stretch: 116%;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 0.96;
+  max-width: 26ch;
+  font-size: clamp(2rem, 3.4vw, 3rem);
+  font-stretch: 112%;
+  font-weight: 780;
+  letter-spacing: -0.034em;
+  line-height: 1.02;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
 .scene .stage-lead {
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   font-weight: 520;
 }
 
 .scene .button-row .btn {
-  min-height: 48px;
-  padding-inline: 24px;
-  font-size: var(--text-lg);
+  min-height: 44px;
+  padding-inline: 20px;
 }
 
 .scene .hound-ground {
-  margin-top: 28px;
+  margin-top: 8px;
   border-bottom: 0;
 }
 
 /* The hills end below the text, which needs the plain ground. */
 .scene:has(.hound-ground) .scene-hills {
-  height: calc(clamp(210px, 29vw, 400px) * 0.62);
+  height: calc(clamp(132px, 15vw, 200px) * 0.62);
 }
 
 .scene + .goback {
@@ -1470,17 +1473,17 @@ progress::-moz-progress-bar {
 
 .tile.tile-bad,
 .tile.tile-bad[aria-pressed='true'] {
-  --text: #2a0606;
-  --muted: #430f0b;
-  --border-strong: #7a2712;
+  --text: #fff3e6;
+  --muted: #ffd9cc;
+  --border-strong: #ffd9cc;
   --clean-fill: #7dffc4;
-  --suspicious-fill: #2a0606;
-  --infected-fill: #2a0606;
-  background: #ff7048;
+  --suspicious-fill: #fff3e6;
+  --infected-fill: #fff3e6;
+  background: #a8342a;
 }
 
 .tile.tile-bad:hover {
-  background: #ff835f;
+  background: #b63d32;
 }
 
 .tile-bad .tone-bad {

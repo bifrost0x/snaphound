@@ -77,7 +77,9 @@ All notable changes to this project are documented here. The format follows
   *Mark as seen*, *Malware on purpose* is *Honeypot or malware lab*. The API keeps its names.
 - The page of a machine shows the trail, what to do and the backups. Simulated attack, schedule, read test, canary
   files and the honeypot mark moved to the tab *Checks and settings*. Older clean backups in a row fold into one line.
-- Only Home and the page of a machine show the large scene. The other pages have a short title; a line below the
+- The scene on Home and on the page of a machine is about half as high. An alarm is brick red and a clean state
+  deep green, both with light text, instead of orange and mint.
+- Only Home and the page of a machine show the scene. The other pages have a short title; a line below the
   menu names the machine with an alarm and leads to its last clean backup.
 - Home lists the machines in rows. Dates in lists read *Dec 23, 01:00*. Risk score and scan time of a backup are
   under *Technical details*.
