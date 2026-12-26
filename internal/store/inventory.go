@@ -170,6 +170,8 @@ type Workload struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
 	HeadSeq  int64  `json:"head_seq"`
+	// HoldsMalware marks a machine that keeps malware on purpose.
+	HoldsMalware bool `json:"holds_malware"`
 }
 
 type Snapshot struct {
@@ -450,8 +452,8 @@ func sortDiscovered(list []DiscoveredSnapshot) {
 func (s *Store) Workload(ctx context.Context, id int64) (Workload, error) {
 	var w Workload
 	err := s.r.QueryRowContext(ctx,
-		`SELECT id, source_id, key, name, kind, head_seq FROM workloads WHERE id = ?`, id).
-		Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq)
+		`SELECT id, source_id, key, name, kind, head_seq, holds_malware FROM workloads WHERE id = ?`, id).
+		Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware)
 	return w, mapErr(err)
 }
 

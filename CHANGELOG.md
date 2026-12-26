@@ -45,6 +45,15 @@ All notable changes to this project are documented here. The format follows
 - A list of known files. A harmless file that a YARA rule or ClamAV keeps matching is put on it once, by its SHA-256,
   from the finding or under *Own rules*. Its findings stay listed as false positives in every machine and in later
   backups. The path never excuses a file, and a hash on one of your hash lists is not excused.
+- A second check of every finding of YARA, ClamAV and the hash lists. A finding says whether a second source confirms
+  it: its hash on one of your hash lists, both engines, or unusual changes in the same backup. Its file is read from the
+  backup again whenever the rules change; when no rule of today matches the same content any more, the finding is
+  ruled out, and it is open again if a later rule set matches.
+- *Findings → Ruled out* lists the findings that do not count, with the reason. The list of alerts holds the rest.
+- A machine can be marked as holding malware on purpose, for a honeypot or a collection of samples. What YARA, ClamAV
+  and the hash lists find there is ruled out; unusual changes and canary files count as before.
+- Hash lists from public collections: the address of the list of signature-base can be filled in with one click, and
+  lists with a date before the hash or with MD5 and SHA-1 lines next to the SHA-256 are read.
 - Home leads a new administrator through the first steps: connect a backup, wait for the first scan, add a channel
   for messages.
 - The setup page shows the command that prints the setup code, with the ID of the container, so that it runs from any

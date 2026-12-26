@@ -1,8 +1,8 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { Shell, Wordmark } from './components/Shell';
+import { Shell } from './components/Shell';
 import { Button, ButtonLink, Empty, PageHeader } from './components/ui';
 import { useIsAdmin, useSessionStatus } from './lib/session';
-import { Login, Setup } from './pages/Auth';
+import { AuthPage, Login, Setup } from './pages/Auth';
 import { Findings } from './pages/Findings';
 import { HuntDetail, HuntForm, Hunts } from './pages/Hunts';
 import { Overview } from './pages/Overview';
@@ -51,17 +51,14 @@ function AdminOnly() {
 function FactorRequired() {
   const { signOut } = useSessionStatus();
   return (
-    <main className="auth">
-      <div className="auth-box">
-        <Wordmark />
-        <h1>Set up the second factor</h1>
-        <p className="muted">An administrator requires it of everybody. After that you are in.</p>
+    <AuthPage title="Set up the second factor" intro="An administrator requires it of everybody. After that you are in.">
+      <div className="stack">
         <SecondFactor />
         <div className="button-row">
           <Button onClick={() => void signOut()}>Sign out</Button>
         </div>
       </div>
-    </main>
+    </AuthPage>
   );
 }
 

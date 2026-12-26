@@ -259,6 +259,38 @@ export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDe
   );
 }
 
+/**
+ * A honeypot or a collection of samples is full of malware by design. Marked
+ * as such, its signature findings stop counting.
+ */
+export function HoldsMalwarePanel({ workload: w, onChanged }: { workload: WorkloadDetail; onChanged: () => Promise<void> | void }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const set = async (on: boolean) => {
+    setBusy(true);
+    try {
+      await api.put(`/workloads/${w.id}/holds-malware`, { on });
+      await onChanged();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
+  };
+  return (
+    <Panel
+      title="Malware on purpose"
+      actions={isAdmin && <Switch label="This machine holds malware on purpose" checked={w.holds_malware} disabled={busy} onChange={set} />}
+    >
+      <p className="help">
+        {w.holds_malware
+          ? 'On. What YARA, ClamAV and the hash lists find here is listed under Findings as ruled out and changes no verdict. Unusual changes and canary files count as before.'
+          : 'For a honeypot or a collection of samples. With this on, what YARA, ClamAV and the hash lists find here no longer counts; unusual changes and canary files still do.'}
+      </p>
+    </Panel>
+  );
+}
+
 /** Leads through the hours after a finding. */
 /**
  * Files nobody has a reason to change. One of them changing is an alarm,

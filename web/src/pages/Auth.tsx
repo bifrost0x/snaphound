@@ -9,7 +9,7 @@ import { useApi } from '../lib/useApi';
 
 export const MIN_PASSWORD = 10;
 
-function AuthPage({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+export function AuthPage({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
   useEffect(() => {
     document.title = `${title} – Snaphound`;
   }, [title]);

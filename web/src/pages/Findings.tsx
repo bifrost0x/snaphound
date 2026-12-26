@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { query } from '../api/client';
 import type { Finding, Overview, Page, Workload } from '../api/types';
-import { FindingDrawer, RuleName, presence } from '../components/FindingDrawer';
+import { FindingDrawer, RuleName, presence, ruledOutReason, secondCheck } from '../components/FindingDrawer';
 import {
   Async,
   Button,
@@ -31,7 +31,9 @@ function matchCount(f: Finding): number {
 export function Findings() {
   const [params, setParams] = useSearchParams();
   const sensitive = params.get('view') === 'sensitive';
-  const status = params.get('status') ?? 'open';
+  // Findings that were ruled out, by a person or by a check, have a list of their own.
+  const ruled = !sensitive && (params.get('view') === 'ruled' || params.get('status') === 'false_positive');
+  const status = ruled ? 'false_positive' : (params.get('status') ?? 'open');
   const kind = params.get('kind') ?? '';
   const severity = params.get('severity') ?? '';
   const workload = params.get('workload') ?? '';
@@ -77,7 +79,7 @@ export function Findings() {
   const serious = (counts?.critical ?? 0) + (counts?.high ?? 0);
 
   const headSeq = (id: number) => workloads.data?.find((w) => w.id === id)?.head_seq;
-  const filtered = Boolean(kind || severity || workload || q || status !== 'open');
+  const filtered = Boolean(kind || severity || workload || q || (!ruled && status !== 'open'));
   const scope = workload ? `&workload=${encodeURIComponent(workload)}` : '';
 
   return (
@@ -97,9 +99,10 @@ export function Findings() {
       />
       <TabNav
         label="Finding types"
-        current={sensitive ? 'sensitive' : 'alerts'}
+        current={sensitive ? 'sensitive' : ruled ? 'ruled' : 'alerts'}
         items={[
           { key: 'alerts', label: 'Alerts', to: `/findings${scope && `?${scope.slice(1)}`}` },
+          { key: 'ruled', label: 'Ruled out', to: `/findings?view=ruled${scope}` },
           { key: 'sensitive', label: 'Sensitive data', to: `/findings?view=sensitive${scope}` },
         ]}
       />
@@ -107,6 +110,12 @@ export function Findings() {
         <p className="page-intro">
           Files whose content looks like passwords, keys or personal data. They change no verdict; they show what somebody would get who
           stole a backup. Only the number of matches is stored, never the text itself.
+        </p>
+      )}
+      {ruled && (
+        <p className="page-intro">
+          Findings that do not count: marked as a false positive by somebody, on the list of known files, on a machine that holds malware
+          on purpose, or read again without a rule of today matching. They change no verdict and can be opened again.
         </p>
       )}
       <div className="stack">
@@ -119,16 +128,17 @@ export function Findings() {
             update({ q: input.trim() });
           }}
         >
-          <SelectField
-            label="Status"
-            value={status}
-            onChange={(e) => update({ status: e.target.value === 'open' ? null : e.target.value })}
-          >
-            <option value="open">Open</option>
-            <option value="acknowledged">Acknowledged</option>
-            <option value="false_positive">False positive</option>
-            <option value="any">Any status</option>
-          </SelectField>
+          {!ruled && (
+            <SelectField
+              label="Status"
+              value={status}
+              onChange={(e) => update({ status: e.target.value === 'open' ? null : e.target.value })}
+            >
+              <option value="open">Open</option>
+              <option value="acknowledged">Acknowledged</option>
+              <option value="any">Any status</option>
+            </SelectField>
+          )}
           {!sensitive && (
             <>
               <SelectField label="Kind" value={kind} onChange={(e) => update({ kind: e.target.value })}>
@@ -167,13 +177,17 @@ export function Findings() {
                 <Empty
                   title="No findings match these filters"
                   action={
-                    <Button onClick={() => setParams(sensitive ? { view: 'sensitive' } : {}, { replace: true })}>Clear filters</Button>
+                    <Button onClick={() => setParams(sensitive ? { view: 'sensitive' } : ruled ? { view: 'ruled' } : {}, { replace: true })}>
+                      Clear filters
+                    </Button>
                   }
                 />
               ) : sensitive ? (
                 <Empty title="No sensitive data found">
                   Private keys, access tokens, IBANs and payment card numbers in scanned files would be listed here.
                 </Empty>
+              ) : ruled ? (
+                <Empty title="Nothing was ruled out">Findings that turn out to be harmless are listed here, with the reason.</Empty>
               ) : (
                 <Empty title="No open findings">Nothing in the scanned snapshots needs a decision from you.</Empty>
               )
@@ -188,7 +202,7 @@ export function Findings() {
                         <th>{sensitive ? 'File' : 'Finding'}</th>
                         <th>Machine</th>
                         <th>{sensitive ? 'First seen' : 'Snapshot'}</th>
-                        {status !== 'open' && <th>Status</th>}
+                        {ruled ? <th>Ruled out because</th> : status !== 'open' && <th>Status</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -218,6 +232,7 @@ export function Findings() {
                                 )}
                               </span>
                             )}
+                            {!ruled && secondCheck(f) && <span className="sub">{visible(secondCheck(f)!.text)}</span>}
                           </td>
                           <td data-label="Machine">
                             <Link to={`/workloads/${f.workload_id}`} className="name">
@@ -230,10 +245,14 @@ export function Findings() {
                             </Link>
                             {f.first_seq !== null && <span className="sub">in {presence(f, headSeq(f.workload_id))}</span>}
                           </td>
-                          {status !== 'open' && (
-                            <td data-label="Status">
-                              <StatusTag status={f.status} />
-                            </td>
+                          {ruled ? (
+                            <td data-label="Ruled out because">{visible(ruledOutReason(f))}</td>
+                          ) : (
+                            status !== 'open' && (
+                              <td data-label="Status">
+                                <StatusTag status={f.status} />
+                              </td>
+                            )
                           )}
                         </tr>
                       ))}

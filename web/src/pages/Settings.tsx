@@ -555,12 +555,10 @@ function Users() {
       >
         Administrators manage everything, viewers have read-only access.
       </SectionHead>
-      <div className="switch-row">
-        <span className="muted">
-          Everybody needs a second factor. Who has none sets it up at the next click, you included. API tokens are not affected.
-        </span>
-        <Switch label="Everybody needs a second factor" checked={required} onChange={(on) => void requireFactor(on)} />
-      </div>
+      <SectionHead action={<Switch label="Everybody needs a second factor" checked={required} onChange={(on) => void requireFactor(on)} />}>
+        Everybody needs a second factor. Who has none sets it up at the next click. API tokens are not affected. You need one yourself
+        before you can turn this on.
+      </SectionHead>
       <Async state={users}>
         {(list) => (
           <div className="table-wrap">

@@ -92,6 +92,10 @@ func (s *Server) setFactorPolicy(w http.ResponseWriter, r *http.Request, p *prin
 	if err := decode(w, r, bodyLimit, &in); err != nil {
 		return err
 	}
+	// Otherwise a click would shut out an administrator who has no authenticator app at hand.
+	if in.Required && !p.secondFactor {
+		return bad("set up your own second factor first")
+	}
 	value, detail := "", "optional"
 	if in.Required {
 		value, detail = "1", "required"

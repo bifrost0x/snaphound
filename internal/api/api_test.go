@@ -360,6 +360,22 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 		t.Errorf("canaries of an unknown machine: %d", code)
 	}
 
+	var kept struct {
+		HoldsMalware bool `json:"holds_malware"`
+	}
+	if code := e.do("PUT", "/api/v1/workloads/1/holds-malware", map[string]any{"on": true}, nil); code != 204 {
+		t.Errorf("mark a machine as holding malware: %d", code)
+	}
+	if e.do("GET", "/api/v1/workloads/1", nil, &kept); !kept.HoldsMalware {
+		t.Error("the mark is not shown")
+	}
+	if code := e.do("PUT", "/api/v1/workloads/1/holds-malware", map[string]any{"on": false}, nil); code != 204 {
+		t.Errorf("take the mark away: %d", code)
+	}
+	if code := e.do("PUT", "/api/v1/workloads/99/holds-malware", map[string]any{"on": true}, nil); code != 404 {
+		t.Errorf("mark an unknown machine: %d", code)
+	}
+
 	if code := e.do("PUT", "/api/v1/expected", map[string]any{"names": []string{"two\nlines"}}, nil); code != 400 {
 		t.Errorf("an expected machine over two lines: %d", code)
 	}
@@ -844,6 +860,9 @@ func TestSecondFactor(t *testing.T) {
 		return status, out.SecondFactor
 	}
 
+	if code := e.do("PUT", "/api/v1/second-factor-policy", map[string]bool{"required": true}, nil); code != 400 {
+		t.Errorf("an administrator without a second factor required it of everybody: %d", code)
+	}
 	if code := e.do("POST", "/api/v1/account/second-factor", map[string]string{"password": "wrong"}, nil); code != 400 {
 		t.Fatalf("start with a wrong password: %d", code)
 	}

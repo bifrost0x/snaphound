@@ -49,6 +49,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/workloads/{id}/canaries", s.guard(anyRole, s.listCanaries))
 	m.HandleFunc("PUT "+v+"/workloads/{id}/canaries", s.guard(admin, s.setCanaries))
 	m.HandleFunc("GET "+v+"/workloads/{id}/incident-report", s.guard(anyRole, s.incidentReport))
+	m.HandleFunc("PUT "+v+"/workloads/{id}/holds-malware", s.guard(admin, s.setHoldsMalware))
 	m.HandleFunc("PUT "+v+"/workloads/{id}/reported", s.guard(admin, s.report))
 	m.HandleFunc("DELETE "+v+"/workloads/{id}/reported", s.guard(admin, s.withdrawReport))
 	m.HandleFunc("POST "+v+"/reported", s.guard(admin, s.reportByName))
@@ -387,6 +388,27 @@ func (s *Server) setCanaries(w http.ResponseWriter, r *http.Request, p *principa
 	}
 	s.audit(r, p, "workload.canaries", "workload:"+strconv.FormatInt(id, 10), strconv.Itoa(len(in.Paths)))
 	return s.listCanaries(w, r, p)
+}
+
+// setHoldsMalware marks a machine that keeps malware on purpose, such as a
+// honeypot, or takes the mark away.
+func (s *Server) setHoldsMalware(w http.ResponseWriter, r *http.Request, p *principal) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := s.Store.SetHoldsMalware(r.Context(), id, in.On); err != nil {
+		return err
+	}
+	s.audit(r, p, "workload.holds_malware", "workload:"+strconv.FormatInt(id, 10), strconv.FormatBool(in.On))
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // reportInput is what somebody outside knows about a compromised machine.

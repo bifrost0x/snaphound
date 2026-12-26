@@ -224,11 +224,22 @@ Rules are stored in encoded form, so that a backup of Snaphound's own database d
 A hash list under *Own rules* is typed in or loaded from an address. Give it an `https://` address and the server
 fetches the list when you save and once a day from then on, and checks the files of all backups against it, including
 the ones scanned long ago. The list is plain text with one SHA-256 per line; text after the hash is its label and lines
-starting with `#` are ignored. For an address that wants a key, enter the request header it asks for, such as
+starting with `#` are ignored. Columns before the hash, such as a date in a CSV export, are skipped, and so are lines
+that hold an MD5 or SHA-1 instead. For an address that wants a key, enter the request header it asks for, such as
 `Auth-Key: …`. It is stored encrypted, never shown again and sent to the server of that address only; a redirect to
 another server is refused. The request says nothing about your backups. A list that is empty, has a line that is no
 hash or is larger than 256 MiB is refused and the hashes loaded before stay; the page says why, and the next try
 follows six hours later.
+
+More lists make the second check of a finding better: a file that a rule matched and whose hash a list knows is
+confirmed. Two public ones:
+
+| List | What it holds | How to add it |
+|---|---|---|
+| signature-base | Hashes of malware from published reports, more than a thousand SHA-256 | *Own rules → Add hash list → Fill in its address*. Snaphound then asks `raw.githubusercontent.com` for it once a day. |
+| MalwareBazaar of abuse.ch | Samples of the last 48 hours, or all of them | Needs a free key from abuse.ch. Its export page names the address, with the key in it; paste that as the address. The address is stored and shown as it is. |
+
+No list is loaded unless you add it.
 
 ## Incomplete snapshots
 
@@ -259,9 +270,39 @@ list.
 - Only the content decides. The path of a file never excuses it, and other content under the same path is a finding as
   before.
 - A hash that is also on one of your enabled hash lists is not excused.
+- There is no public list of harmless files that Snaphound could bring along: the ones that exist are either far too
+  large or answer only when asked hash by hash, which would tell a stranger what your backups hold.
 - Taking a hash off the list opens its findings again.
 - Snaphound does not ask a package registry or anybody else whether a file is genuine. Compare the hash with a source
   you trust before you put it on the list: a file is not harmless because it is the one the registry hands out.
+
+### The second check
+
+A match of one rule is a hint, not a proof. Snaphound therefore looks at each finding of YARA, ClamAV and the hash
+lists a second time and says what it found, in the list and in the finding:
+
+- **Confirmed** when a second source agrees: the hash of the file is on one of your enabled hash lists, YARA and ClamAV
+  both flag the content, or the same backup has unusual changes.
+- **Not confirmed** when it rests on one rule of one engine. It stays a finding and the backup stays infected: no second
+  source is no proof of a false alarm. You decide.
+- **Read again.** The file is read from its backup once more, from the newest backup that still holds it, and checked
+  with the rules of today; again whenever the rules change, so after an update of the rule feed or of ClamAV. If the
+  content is the same and no engine matches it any more, the finding is ruled out and its backups can turn clean. If a
+  later rule set matches again, it is open again. A finding you acknowledged is left alone. A file that cannot be read,
+  an engine that does not answer and a rule that is only switched off rule nothing out; deleting one of your own rules
+  does.
+
+*Findings → Ruled out* lists what does not count, with the reason: marked by somebody, on the list of known files, on a
+machine that holds malware on purpose, or read again without a match. Nothing is deleted, and every one of them can be
+opened again.
+
+### Machines that hold malware on purpose
+
+A honeypot, a mail quarantine or a collection of samples is full of malware by design, and every backup of it would be
+infected. *Malware on purpose* on the page of such a machine rules out what YARA, ClamAV and the hash lists find
+there, also in later backups. The change analysis, canary files and deletions count as before, so encryption of the
+machine is still noticed. Only an administrator sets the mark, the audit log records it, and taking it away opens the
+findings again. Set it for a machine whose purpose you know, not to quieten one that surprises you.
 
 ## Limits
 

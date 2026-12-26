@@ -58,7 +58,7 @@ type Unscanned struct {
 }
 
 const workloadSummarySelect = `
-SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, so.name, so.kind,
+SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, w.holds_malware, so.name, so.kind,
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state IN ('pending', 'scanning') AND sn.gone = 0),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state = 'failed'),
@@ -94,7 +94,7 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	var openID, openAt sql.NullInt64
 	var openState, openError sql.NullString
 	var cause int
-	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.SourceName, &w.SourceKind,
+	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware, &w.SourceName, &w.SourceKind,
 		&w.Snapshots, &w.Pending, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
 		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &cause)
 	if err != nil {

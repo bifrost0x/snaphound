@@ -4,7 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Expected, Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { CanaryPanel, CopiesPanel, DrillPanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
+import { CanaryPanel, CopiesPanel, DrillPanel, HoldsMalwarePanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
 import type { Tone } from '../components/Scene';
@@ -362,6 +362,15 @@ export function WorkloadPage() {
                 </Notice>
               )}
               {wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}
+              {wl.holds_malware && (
+                <Notice title="This machine holds malware on purpose">
+                  <p>
+                    What YARA, ClamAV and the hash lists find in its backups does not count and is listed under{' '}
+                    <Link to={`/findings?view=ruled&workload=${wl.id}`}>Findings → Ruled out</Link>. The verdict above speaks of unusual
+                    changes only.
+                  </p>
+                </Notice>
+              )}
               <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
               {wl.kind === 'image' && <ImageScopeNote />}
               <div className="panel-pair">
@@ -369,6 +378,7 @@ export function WorkloadPage() {
                 <SchedulePanel workload={wl} onChanged={workload.reload} />
                 <ReadTestPanel workload={wl} onChanged={workload.reload} />
                 <CanaryPanel workload={wl} />
+                <HoldsMalwarePanel workload={wl} onChanged={workload.reload} />
                 <CopiesPanel copies={copiesOf(wl, all.data ?? [])} />
               </div>
               {!wl.reported && <ReportedPanel workload={wl} onChanged={workload.reload} />}

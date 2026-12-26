@@ -101,12 +101,34 @@ function DetailList({ detail }: { detail: object }) {
   );
 }
 
+/** Why a finding that was ruled out does not count. */
+export function ruledOutReason(f: Finding): string {
+  if (f.status_by.startsWith('known files: ')) return 'Its hash is on the list of known files';
+  if (f.status_by === 'machine holds malware on purpose') return 'The machine holds malware on purpose';
+  if (f.status_by.startsWith('recheck: ')) return 'Read again: no rule of today matches the file any more';
+  return f.status_by ? `Marked by ${f.status_by}` : 'Marked as a false positive';
+}
+
+/** What a second source says about a signature finding; null for other findings. */
+export function secondCheck(f: Finding): { confirmed: boolean; text: string } | null {
+  const e = f.evidence;
+  if (!e) return null;
+  const by: string[] = [];
+  if (e.hash_list) by.push(f.engine === 'hashlist' ? 'its hash is on a hash list' : `its hash is on the hash list ${e.hash_list}`);
+  if (e.both_engines) by.push('YARA and ClamAV both flag it');
+  if (e.unusual) by.push('the same backup has unusual changes');
+  return e.confirmed
+    ? { confirmed: true, text: `Confirmed: ${by.join(', ')}` }
+    : { confirmed: false, text: 'Not confirmed: one rule of one engine, and its hash is on no hash list' };
+}
+
 function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => Promise<void> }) {
   const { toast } = useFeedback();
   const [sameRule, setSameRule] = useState(false);
   const [sameFile, setSameFile] = useState(false);
   const knowable = f.kind === 'malware' && !!f.sha256;
   const known = f.status === 'false_positive' && f.status_by.startsWith('known files: ');
+  const held = f.status === 'false_positive' && f.status_by === 'machine holds malware on purpose';
   const [busy, setBusy] = useState<FindingStatus | null>(null);
   const deletion = f.rule === 'mass-deletion';
 
@@ -141,8 +163,14 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
           Its hash is on the list of <Link to="/rules">known files</Link>. Take it off there to open this finding again.
         </p>
       )}
+      {held && (
+        <p className="help">
+          <Link to={`/workloads/${f.workload_id}`}>This machine</Link> is marked as holding malware on purpose. Take the mark away there to
+          open its findings again.
+        </p>
+      )}
       <div className="button-row">
-        {f.status !== 'open' && !known && (
+        {f.status !== 'open' && !known && !held && (
           <Button busy={busy === 'open'} onClick={() => set('open', 'Finding reopened')}>
             Reopen
           </Button>
@@ -267,11 +295,46 @@ export function FindingDrawer({
                   <DateTime value={x.created_at} />
                 </dd>
               </div>
-              {x.status_by && x.status_at && (
+              {x.status === 'false_positive' ? (
                 <div>
-                  <dt>Status set by</dt>
+                  <dt>Ruled out</dt>
                   <dd>
-                    <span className="name">{visible(x.status_by)}</span>, <RelativeTime value={x.status_at} />
+                    {visible(ruledOutReason(x))}
+                    {x.status_at && (
+                      <>
+                        , <RelativeTime value={x.status_at} />
+                      </>
+                    )}
+                  </dd>
+                </div>
+              ) : (
+                x.status_by &&
+                x.status_at && (
+                  <div>
+                    <dt>Status set by</dt>
+                    <dd>
+                      <span className="name">{visible(x.status_by)}</span>, <RelativeTime value={x.status_at} />
+                    </dd>
+                  </div>
+                )
+              )}
+              {secondCheck(x) && (
+                <div>
+                  <dt>Second check</dt>
+                  <dd>{visible(secondCheck(x)!.text)}</dd>
+                </div>
+              )}
+              {x.evidence && (x.engine === 'yara' || x.engine === 'clamav') && (
+                <div>
+                  <dt>Read again</dt>
+                  <dd>
+                    {x.evidence.read_again ? (
+                      <>
+                        <RelativeTime value={x.evidence.read_again} />, from the backup, and checked with the rules of that day
+                      </>
+                    ) : (
+                      'Not yet. The file is read from its backup again whenever the rules change.'
+                    )}
                   </dd>
                 </div>
               )}
