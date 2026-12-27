@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The compose file publishes the web interface on every address of the host, where it was only `127.0.0.1` before.
+  **If a reverse proxy on the same host is in front, set `SNAPHOUND_BIND=127.0.0.1` in `.env` before you update**, or
+  the port is reachable past it. An address that is set in `.env` stays as it is.
+
 - Connecting a backup that lies in a folder no longer asks for a path. Snaphound shows the folders it can read, says
   which of them hold backups or a repository of the chosen program, and takes one with a click. This goes for
   folders and snapshots, Proxmox VE dumps, restic, Borg and Kopia; for a repository elsewhere it asks for the address
