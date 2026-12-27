@@ -9,6 +9,7 @@ import { visible, visibleText } from '../components/text';
 import { Async, Button, ButtonLink, Notice, PageHeader, Switch, TextField } from '../components/ui';
 import { plural } from '../lib/format';
 import { blindSpots, feedSwitch, finished, guards, type GuardState } from '../lib/guards';
+import { scannedMachines } from '../lib/coverage';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 
@@ -126,17 +127,18 @@ function MalwareGuard({
         ? 'New and changed files are compared with about 5,000 public rules for malware.'
         : o.engines.yara_rules > 0
           ? 'Only your own rules are in use. The switch adds about 5,000 public ones.'
-          : 'Compares new and changed files with about 5,000 public rules for malware. Best turned on before the first scan.'}
+          : 'Compares new and changed files with about 5,000 public rules for malware. The newest backup of each machine is read once more for it.'}
     </Guard>
   );
 }
 
-function ClamGuard({ overview: { engines }, onChanged }: { overview: Overview; onChanged: () => Promise<void> }) {
+function ClamGuard({ overview: { engines, workloads }, onChanged }: { overview: Overview; onChanged: () => Promise<void> }) {
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const on = engines.clamav_address !== '';
+  const { done, of } = scannedMachines(workloads);
   const toggle = async (next: boolean) => {
     setBusy(true);
     setError('');
@@ -163,10 +165,12 @@ function ClamGuard({ overview: { engines }, onChanged }: { overview: Overview; o
       }
     >
       {engines.clamav_available
-        ? 'ClamAV checks new and changed files. Its signatures are updated every day.'
+        ? `ClamAV checks new and changed files. Its signatures are updated every day.${
+            of === 0 ? '' : done === of ? ' It has seen the newest backup of every machine.' : ` It has seen the newest backup of ${done} of ${plural(of, 'machine')} and catches up on the rest.`
+          }`
         : on
           ? `${engines.problem} Scans wait until it answers or is switched off.`
-          : 'Adds ClamAV with daily signatures. Needs about 2 GB of memory and makes the first scan about three times as long.'}
+          : 'Adds ClamAV with daily signatures. Needs about 2 GB of memory and makes the first scan about three times as long. The newest backup of each machine is read once more for it.'}
     </Guard>
   );
 }

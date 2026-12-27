@@ -31,6 +31,8 @@ var ErrConflict = errors.New("already exists")
 type Store struct {
 	w *sql.DB
 	r *sql.DB
+
+	coverage newestCoverage
 }
 
 // Open opens (and creates or upgrades) the database at path.

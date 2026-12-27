@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Overview, RuleItem, Snapshot, Workload } from '../src/api/types.ts';
 import { copiesOf } from '../src/lib/copies.ts';
+import { seenOf } from '../src/lib/coverage.ts';
 import { guards } from '../src/lib/guards.ts';
 import { headline } from '../src/lib/headline.ts';
 import { carriedFrom, foldClean, looksOf, trailOf } from '../src/lib/hound.ts';
@@ -36,6 +37,8 @@ test('the headline calls nothing clean that was not checked', () => {
   assert.equal(headline(overview([a, unscanned], {})), '1 of 2 machines are clean, 1 not scanned yet');
   assert.equal(headline(overview([a, machine({ verdict: 'unknown' })], {})), '1 of 2 machines are clean, 1 incomplete');
   assert.equal(headline(overview([a, machine({ overdue: true })], {})), '2 of 2 machines are clean, 1 without a new backup');
+  assert.equal(headline(overview([machine({ overdue: true })], {})), 'Your backups are clean, but a new one is missing');
+  assert.equal(headline(overview([machine({ verdict: 'infected' })], {})), 'You have seen the findings of your machine');
   assert.equal(headline(overview([], {}, { summary: { sources: 0, workloads: 0, verdicts: {} } })), 'No backups connected yet');
 });
 
@@ -165,4 +168,11 @@ test('older clean backups in a row fold into one line from four on', () => {
   ]);
   list[3]!.state = 'failed';
   assert.equal(foldClean(list).some((r) => r.folded), false, 'a failed scan breaks the row');
+});
+
+test('an engine has seen a backup once nothing is left that it could check', () => {
+  assert.equal(seenOf(0, 5), 'none');
+  assert.equal(seenOf(3, 2), 'part');
+  assert.equal(seenOf(3, 0), 'all');
+  assert.equal(seenOf(0, 0), 'all'); // an empty backup, or nothing but files too large
 });

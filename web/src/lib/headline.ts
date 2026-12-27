@@ -28,6 +28,8 @@ export function headline(o: Overview): string {
       ? 'Your machine needs attention'
       : `${alarming} of ${workloads} machines need${alarming === 1 ? 's' : ''} attention${rest}`;
   }
+  if (workloads === 1 && seen) return 'You have seen the findings of your machine';
+  if (workloads === 1 && late) return 'Your backups are clean, but a new one is missing';
   if (rest) return `${workloads - incomplete - waiting - seen} of ${workloads} machines are clean${rest}`;
   return workloads === 1 ? 'Your backups are clean' : `${workloads === 2 ? 'Both' : `All ${workloads}`} machines are clean`;
 }

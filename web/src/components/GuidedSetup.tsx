@@ -42,7 +42,17 @@ function FolderChooser({ kind, pathKey, onChoose }: { kind: SourceKind; pathKey:
       </h2>
       <p>{ask.text}</p>
       {list.error ? (
-        <Notice tone="error" title="The folder cannot be read">
+        <Notice
+          tone="error"
+          title="The folder cannot be read"
+          action={
+            path && (
+              <Button small onClick={() => setPath('')}>
+                Back to the first folder
+              </Button>
+            )
+          }
+        >
           <span className="verbatim">{errorText(list.error)}</span>
         </Notice>
       ) : !d ? (

@@ -257,12 +257,14 @@ func (s *Service) recheckSnapshot(ctx context.Context, a source.Source, set *eng
 			return err
 		}
 		sum := sha256.New()
-		n, err := io.Copy(io.MultiWriter(f, sum), io.LimitReader(r, s.cfg.Scan.EngineMaxSize+1))
+		in := &trackedReader{r: r}
+		n, err := io.Copy(io.MultiWriter(f, sum), io.LimitReader(in, s.cfg.Scan.EngineMaxSize+1))
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
 		if err != nil {
-			return err
+			os.Remove(f.Name())
+			return in.skip(ctx, err)
 		}
 		// Only the very content that was flagged tells anything about the finding.
 		var same []store.RecheckItem

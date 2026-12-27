@@ -40,6 +40,12 @@ func normPath(p string) string {
 // undecodable byte has become U+FFFD.
 func tarPath(p string) string { return normPath(string([]rune(p))) }
 
+// isRegular reports whether an entry of an archive is a file with content. A
+// file with holes has a type of its own in the format of GNU tar.
+func isRegular(hdr *tar.Header) bool {
+	return hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeGNUSparse
+}
+
 // readTar walks a tar stream and passes the wanted regular files to fn. canon
 // turns a name in the archive into the path that keys want.
 func readTar(r io.Reader, canon func(string) string, want map[string]Entry, fn ContentFunc) error {
@@ -53,7 +59,7 @@ func readTar(r io.Reader, canon func(string) string, want map[string]Entry, fn C
 			return fmt.Errorf("read archive stream: %w", err)
 		}
 		e, ok := want[canon(hdr.Name)]
-		if !ok || hdr.Typeflag != tar.TypeReg {
+		if !ok || !isRegular(hdr) {
 			continue
 		}
 		if err := fn(e, tr); err != nil {

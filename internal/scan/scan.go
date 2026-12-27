@@ -61,7 +61,7 @@ func (sc *Scanner) Scan(ctx context.Context, src source.Source, wl store.Workloa
 	}
 	lim := store.ReadLimits{MaxSize: sc.Options.MaxFileSize, EngineMaxSize: sc.Options.EngineMaxSize}
 	if set.Active() && wl.Kind == source.KindFiles {
-		lim.Ruleset = set.ID
+		lim.Ruleset, lim.Engines = set.ID, checkedBy(set)
 	}
 	snap := source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name, Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}
 
@@ -327,7 +327,12 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 		}
 		res := an.Finish(e.Path)
 		flags := store.FlagAnalysed
-		if useEngines && tmp == nil {
+		switch {
+		case tmp != nil:
+			// The scan is not committed unless the engines get through;
+			// MarkUnchecked takes back what they did not check.
+			flags |= checkedBy(set)
+		case useEngines:
 			flags |= store.FlagUnchecked
 		}
 		if kind == source.KindFiles && res.Type.Name == "data" && res.Size >= 4096 &&
@@ -490,13 +495,7 @@ func hitFindings(hits []store.ContentHit, set *engine.Set) []store.NewFinding {
 			continue
 		}
 		for _, m := range ms {
-			kind, sev := store.KindMalware, "high"
-			switch {
-			case m.Engine == "clamav":
-				sev = "critical"
-			case m.Weak || set.Weak(m.Rule):
-				kind, sev = store.KindIndicator, "medium"
-			}
+			kind, sev := rate(m, set)
 			out = append(out, store.NewFinding{
 				Kind: kind, Severity: sev, Engine: m.Engine, Rule: m.Rule,
 				Path: h.Path, SHA256: h.SHA256, Detail: map[string]string{},
@@ -504,4 +503,15 @@ func hitFindings(hits []store.ContentHit, set *engine.Set) []store.NewFinding {
 		}
 	}
 	return out
+}
+
+// rate returns the kind and the severity of a match.
+func rate(m engine.Match, set *engine.Set) (kind, severity string) {
+	switch {
+	case m.Engine == "clamav":
+		return store.KindMalware, "critical"
+	case m.Weak || set.Weak(m.Rule):
+		return store.KindIndicator, "medium"
+	}
+	return store.KindMalware, "high"
 }

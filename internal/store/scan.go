@@ -25,6 +25,10 @@ const (
 	// FlagCarried marks content that goes back to an encrypted file of an
 	// earlier snapshot.
 	FlagCarried = 128
+	// FlagYara and FlagClam mark content that the engine has checked, with
+	// whatever rules or signatures it had at the time.
+	FlagYara = 256
+	FlagClam = 512
 )
 
 // StagedFile is one manifest entry of a scan in progress.
@@ -79,6 +83,7 @@ type ReadLimits struct {
 	MaxSize       int64  // largest file that is read at all
 	EngineMaxSize int64  // largest file the signature engines get
 	Ruleset       string // current engine rule set, empty without engines
+	Engines       int    // FlagYara and FlagClam for the engines of the rule set
 }
 
 const liveMatch = `v.workload_id = ? AND v.last_seq IS NULL`
@@ -113,14 +118,14 @@ func (s *Store) ClassifyStage(ctx context.Context, snapshotID, workloadID int64,
 			// seen it with the current signatures.
 			{`UPDATE stage_manifest SET sha256 = v.sha256, entropy = v.entropy, high_frac = v.high_frac,
 			         ftype = v.ftype,
-			         flags = CASE WHEN ? <> '' AND stage_manifest.size > ? THEN 17 ELSE 1 END
-			  FROM (SELECT content_id, sha256, entropy, high_frac, ftype FROM file_versions
+			         flags = CASE WHEN ? = '' THEN 1 | v.checked WHEN stage_manifest.size > ? THEN 17 ELSE 1 | v.checked | ? END
+			  FROM (SELECT content_id, sha256, entropy, high_frac, ftype, max(flags & 256) | max(flags & 512) AS checked FROM file_versions
 			        WHERE workload_id = ? AND content_id <> '' AND flags & 1 <> 0 GROUP BY content_id) v
 			  WHERE stage_manifest.snapshot_id = ? AND stage_manifest.change <> ''
 			    AND stage_manifest.content_id <> '' AND v.content_id = stage_manifest.content_id
 			    AND (? = '' OR stage_manifest.size > ? OR EXISTS (
 			      SELECT 1 FROM content_verdicts cv WHERE cv.sha256 = v.sha256 AND cv.ruleset = ? AND cv.complete = 1))`,
-				[]any{lim.Ruleset, lim.EngineMaxSize, workloadID, snapshotID, lim.Ruleset, lim.EngineMaxSize, lim.Ruleset}},
+				[]any{lim.Ruleset, lim.EngineMaxSize, lim.Engines, workloadID, snapshotID, lim.Ruleset, lim.EngineMaxSize, lim.Ruleset}},
 			{`UPDATE stage_manifest SET flags = 4 WHERE snapshot_id = ? AND change <> '' AND flags = 0 AND size > ?`,
 				[]any{snapshotID, lim.MaxSize}},
 			{`UPDATE stage_manifest SET recheck = 1
@@ -255,13 +260,13 @@ func (s *Store) MarkUnchecked(ctx context.Context, snapshotID int64, refused, fa
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		for _, sha := range refused {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE stage_manifest SET flags = flags | 16 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
+				`UPDATE stage_manifest SET flags = (flags | 16) & ~512 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
 				return err
 			}
 		}
 		for _, sha := range failed {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE stage_manifest SET flags = flags & ~1 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
+				`UPDATE stage_manifest SET flags = flags & ~769 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
 				return err
 			}
 		}

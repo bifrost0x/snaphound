@@ -84,7 +84,12 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
 
   const lookUp = () =>
     ask(async () => {
-      const cert = await api.post<{ fingerprint: string; trusted: boolean }>('/sources/pbs/certificate', { server: values.server });
+      const server = (values.server ?? '')
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/.*$/, '');
+      setValue('server', server);
+      const cert = await api.post<{ fingerprint: string; trusted: boolean }>('/sources/pbs/certificate', { server });
       setFingerprint(cert.fingerprint);
       setValue('fingerprint', '');
       setStep(cert.trusted ? 'token' : 'confirm');
@@ -127,13 +132,7 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
           onChange={(e) => {
             // What was entered for one server must not be sent to another.
             for (const key of ['token_id', 'token_secret', 'fingerprint', 'datastore']) setValue(key, '');
-            setValue(
-              'server',
-              e.target.value
-                .trim()
-                .replace(/^https?:\/\//, '')
-                .replace(/\/.*$/, ''),
-            );
+            setValue('server', e.target.value);
           }}
         />
         {step !== 'server' && (
@@ -141,6 +140,7 @@ export function PBSSetup({ kind, preset }: { kind: SourceKind; preset?: Record<s
             onClick={() => {
               setStep('server');
               setError('');
+              setNoRights(false);
             }}
           >
             Change

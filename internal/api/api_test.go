@@ -1044,3 +1044,38 @@ func TestSecondFactor(t *testing.T) {
 		t.Errorf("after turning off: %+v %v", u, err)
 	}
 }
+
+func TestCredentialsCanBeEnteredAgainAfterTheKeyWasLost(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	ctx := context.Background()
+	hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer hook.Close()
+	ch := map[string]any{"name": "ops", "kind": "webhook", "enabled": true, "values": map[string]string{"url": hook.URL}}
+	if code := e.do("POST", "/api/v1/channels", ch, nil); code != 201 {
+		t.Fatalf("create channel: %d", code)
+	}
+	src := map[string]any{"name": "r", "kind": "restic", "enabled": false,
+		"values": map[string]string{"repository": e.root, "password": "one"}}
+	if code := e.do("POST", "/api/v1/sources", src, nil); code != 201 {
+		t.Fatalf("create source: %d", code)
+	}
+	// As if both had been stored with another master key.
+	if err := e.st.SetChannelConfig(ctx, 1, bytes.Repeat([]byte{1}, 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SetSourceSecret(ctx, 1, bytes.Repeat([]byte{1}, 64)); err != nil {
+		t.Fatal(err)
+	}
+	src["values"] = map[string]string{"repository": e.root}
+	if code := e.do("PUT", "/api/v1/sources/1", src, nil); code != 400 {
+		t.Errorf("a source without its password: %d", code)
+	}
+	src["values"] = map[string]string{"repository": e.root, "password": "one"}
+	if code := e.do("PUT", "/api/v1/sources/1", src, nil); code != 200 {
+		t.Errorf("a source with its password: %d", code)
+	}
+	if code := e.do("PUT", "/api/v1/channels/1", ch, nil); code != 204 {
+		t.Errorf("a channel: %d", code)
+	}
+}

@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   asks VirusTotal about a file whose finding still matches and has only one source. Three or more scanners that flag
   it confirm the finding; a file known there for a month or more that no scanner flags rules it out. Only the SHA-256
   is sent, never a file.
+- *Machines*, the list of backups of a machine and the page of a backup show whether YARA and ClamAV have checked it,
+  and how many of its files if not all. *Protection* says on how many machines ClamAV has seen the newest backup.
+- YARA or ClamAV switched on after the first scan now also checks the files that were read before. They are read once
+  more in the newest backup of each machine; until now only new and changed files were checked, so a file that never
+  changes was never seen. After the update this happens once where an engine is on.
 
 ### Changed
 
@@ -60,6 +65,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A backup that neither YARA nor ClamAV has checked no longer says *No sign of malware*.
+- One damaged or unreadable file no longer ends an expert search, the second check of findings or the reading of
+  documents for all files after it.
+- With a lost master key, a source or a channel answered with an internal error. It now says that the credentials
+  have to be entered again, and takes them.
+- `/metrics` counted a machine by a backup that was removed from its source; it now goes by the newest one present.
+- Files with holes in archives of the old GNU tar format were left out of the scan of Proxmox VE dumps.
+- The health check of the container failed when `SNAPHOUND_LISTEN` names an address other than the local one.
+- The address of a Proxmox Backup Server can be typed with `https://`, not only pasted.
+- While choosing the folder of a backup, one that cannot be read no longer leaves you without a way back.
+- ntfy and webhooks say what to check when the name of the server cannot be resolved, as the other channels do.
+- *Home* said *0 of 1 machines are clean* for a single machine whose findings have been seen.
 - A notice on *Home* lay half behind the picture of the hound. It is below it now.
 - A Kopia repository over SFTP could not be opened when the known hosts held a post-quantum host key, which newer
   SSH servers print. Kopia now connects with the `ssh` of the system, as restic and Borg do, and verifies such a key.

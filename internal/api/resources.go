@@ -554,14 +554,39 @@ func (s *Server) listSnapshots(w http.ResponseWriter, r *http.Request, _ *princi
 	if err != nil {
 		return err
 	}
-	if _, err := s.Store.Workload(r.Context(), id); err != nil {
+	wl, err := s.Store.Workload(r.Context(), id)
+	if err != nil {
 		return err
 	}
 	list, err := s.Store.Snapshots(r.Context(), id, page(r))
 	if err != nil {
 		return err
 	}
+	if err := s.addCoverage(r.Context(), wl, list); err != nil {
+		return err
+	}
 	s.writeJSON(w, http.StatusOK, list)
+	return nil
+}
+
+// addCoverage tells for scanned backups whose files are read which engines
+// have seen them.
+func (s *Server) addCoverage(ctx context.Context, wl store.Workload, list []store.Snapshot) error {
+	if wl.Kind != source.KindFiles {
+		return nil
+	}
+	coverage, err := s.Store.SnapshotCoverage(ctx, wl.ID)
+	if err != nil {
+		return err
+	}
+	for i, sn := range list {
+		if sn.Seq == nil {
+			continue
+		}
+		if c, ok := coverage[*sn.Seq]; ok {
+			list[i].Coverage = &c
+		}
+	}
 	return nil
 }
 
@@ -579,7 +604,11 @@ func (s *Server) getSnapshot(w http.ResponseWriter, r *http.Request, _ *principa
 	if err != nil {
 		return err
 	}
-	out := map[string]any{"snapshot": sn, "workload": wl}
+	one := []store.Snapshot{sn}
+	if err := s.addCoverage(ctx, wl.Workload, one); err != nil {
+		return err
+	}
+	out := map[string]any{"snapshot": one[0], "workload": wl}
 	if sn.Seq != nil {
 		for key, seq := range map[string]int64{"previous_id": *sn.Seq - 1, "next_id": *sn.Seq + 1} {
 			if other, err := s.Store.SnapshotBySeq(ctx, sn.WorkloadID, seq); err == nil {
@@ -932,7 +961,8 @@ func (s *Server) resolve(in *sourceInput, existing *store.Source) (config, secre
 	var kept []string
 	if existing != nil {
 		old, err := s.Svc.SourceSecret(*existing)
-		if err != nil {
+		// Without the old key only entering everything again helps.
+		if err != nil && !errors.Is(err, service.ErrLostKey) {
 			return nil, nil, err
 		}
 		for _, f := range kind.Fields {
@@ -1661,7 +1691,7 @@ func (s *Server) resolveChannel(in *channelInput, existing *store.Channel) (map[
 	if existing != nil {
 		var kept []string
 		old, err := s.Svc.ChannelConfig(*existing)
-		if err != nil {
+		if err != nil && !errors.Is(err, service.ErrLostKey) {
 			return nil, err
 		}
 		for _, f := range spec.Fields {
@@ -1730,7 +1760,7 @@ func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, p *princi
 		return err
 	}
 	before, err := s.Svc.ChannelConfig(old)
-	if err != nil {
+	if err != nil && !errors.Is(err, service.ErrLostKey) {
 		return err
 	}
 	sealed, err := s.Svc.SealChannelConfig(id, cfg)

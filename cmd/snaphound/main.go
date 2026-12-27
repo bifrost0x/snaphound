@@ -465,6 +465,18 @@ func resetSecondFactor(args []string) error {
 	return nil
 }
 
+// localAddr is where the service that listens on listen answers on this host.
+func localAddr(listen string) (string, error) {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", err
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
 func healthcheck() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -472,19 +484,19 @@ func healthcheck() error {
 	if err != nil {
 		return err
 	}
-	_, port, err := net.SplitHostPort(c.Listen)
+	addr, err := localAddr(c.Listen)
 	if err != nil {
 		return err
 	}
 	if c.TLSCert != "" {
 		// The check only asks whether the local process answers.
-		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", port))
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		if err != nil {
 			return err
 		}
 		return conn.Close()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/healthz", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/healthz", nil)
 	if err != nil {
 		return err
 	}

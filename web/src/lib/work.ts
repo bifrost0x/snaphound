@@ -26,6 +26,7 @@ const doing: Record<string, string> = {
   scan: 'reading a backup',
   recheck: 'reading the files of findings again',
   documents: 'reading documents for sensitive data',
+  catchup: 'checking stored backups for malware',
   hunt: 'searching all backups',
   drill: 'testing whether an attack would be noticed',
   readtest: 'testing a restore',

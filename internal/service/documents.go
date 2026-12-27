@@ -112,8 +112,9 @@ func (s *Service) readDocumentsOf(ctx context.Context, workloadID int64) (int, e
 		}
 		an := analyze.New(true)
 		an.Named(e.Path)
-		if _, err := io.Copy(an, io.LimitReader(r, analyze.DocLimit+1)); err != nil {
-			return err
+		in := &trackedReader{r: r}
+		if _, err := io.Copy(an, io.LimitReader(in, analyze.DocLimit+1)); err != nil {
+			return in.skip(ctx, err)
 		}
 		res := an.Finish(e.Path)
 		// Only the very content that is stored is what the finding is about.

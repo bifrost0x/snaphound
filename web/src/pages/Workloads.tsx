@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, errorText } from '../api/client';
 import type { Expected, Snapshot, Workload, WorkloadDetail } from '../api/types';
+import { CheckedCell } from '../components/Checked';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
 import { CanaryPanel, CopiesPanel, DrillPanel, HoldsMalwarePanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
@@ -166,6 +167,7 @@ export function Workloads() {
                       <th>Machine</th>
                       <th>Result</th>
                       <th>Last clean backup</th>
+                      <th>Checked for malware</th>
                       <th>Recent scans</th>
                       <th className="right">Open findings</th>
                       <th className="right">Backups</th>
@@ -187,6 +189,9 @@ export function Workloads() {
                           <span className="two-line">
                             <LastClean workload={w} />
                           </span>
+                        </td>
+                        <td data-label="Checked for malware">
+                          <CheckedCell coverage={w.coverage} />
                         </td>
                         <td data-label="Recent scans">
                           <VerdictDots verdicts={w.recent} />
@@ -219,6 +224,7 @@ function SnapshotRow({
   snapshot: sn,
   carried,
   reportedSince,
+  image,
   isAdmin,
   onRetry,
 }: {
@@ -226,6 +232,7 @@ function SnapshotRow({
   carried: Snapshot | null | undefined;
   /** Since when the machine is reported as compromised. */
   reportedSince?: string;
+  image: boolean;
   isAdmin: boolean;
   onRetry: (sn: Snapshot) => Promise<void>;
 }) {
@@ -263,6 +270,11 @@ function SnapshotRow({
       </td>
       {scanned ? (
         <>
+          {!image && (
+            <td data-label="Checked for malware">
+              <CheckedCell coverage={sn.coverage} />
+            </td>
+          )}
           <td data-label="Files" className="right num">
             {formatNumber(s.files)}
           </td>
@@ -278,7 +290,7 @@ function SnapshotRow({
           </td>
         </>
       ) : (
-        <td colSpan={3} className="row-note">
+        <td colSpan={image ? 3 : 4} className="row-note">
           <span className="verbatim muted">
             {sn.error ||
               (sn.state === 'pending' ? 'Waiting in the scan queue' : sn.state === 'scanning' ? 'Scan in progress' : 'No details recorded')}
@@ -422,6 +434,7 @@ export function WorkloadPage() {
                           <tr>
                             <th>Taken</th>
                             <th>Result</th>
+                            {w?.kind !== 'image' && <th>Checked for malware</th>}
                             <th className="right">{w?.kind === 'image' ? 'Blocks' : 'Files'}</th>
                             <th className="right">Changed</th>
                             <th className="right">Look encrypted</th>
@@ -434,7 +447,7 @@ export function WorkloadPage() {
                             if (run.folded && !unfolded.includes(first.id)) {
                               return (
                                 <tr key={`run-${first.id}`} className="row-run">
-                                  <td colSpan={5}>
+                                  <td colSpan={w?.kind === 'image' ? 5 : 6}>
                                     <Button variant="ghost" small onClick={() => setUnfolded((u) => [...u, first.id])}>
                                       Show {run.to - run.from} more clean backups, {formatDayShort(last.taken_at)} to {formatDayShort(first.taken_at)}
                                     </Button>
@@ -450,6 +463,7 @@ export function WorkloadPage() {
                                     snapshot={sn}
                                     carried={carriedFrom(list, run.from + k)}
                                     reportedSince={w?.reported?.since}
+                                    image={w?.kind === 'image'}
                                     isAdmin={isAdmin}
                                     onRetry={retry}
                                   />

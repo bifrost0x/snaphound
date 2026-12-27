@@ -293,7 +293,7 @@ func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, er
 		ev.Title = fmt.Sprintf("Backup report: %d of %d need attention", len(troubled), len(list))
 	}
 	ev.Message = fmt.Sprintf("Since %s: %s checked, %d with an alarm.",
-		since.Format("2006-01-02"), plural(rec.Checked, "snapshot"), rec.Alarms)
+		since.Format("2006-01-02"), plural(rec.Checked, "backup"), rec.Alarms)
 	line := func(what string, names []string) {
 		if len(names) == 0 {
 			return

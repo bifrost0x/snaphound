@@ -199,6 +199,8 @@ type Snapshot struct {
 	// belongs to and the fingerprint of its key, or "none".
 	Owner string `json:"owner"`
 	Crypt string `json:"crypt"`
+	// Coverage is set where a list or a page of backups shows it.
+	Coverage *Coverage `json:"coverage,omitempty"`
 }
 
 const snapshotCols = `id, workload_id, native_id, label, taken_at, size, seq, state, verdict, score,
