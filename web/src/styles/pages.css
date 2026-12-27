@@ -887,6 +887,19 @@ main {
   width: 100%;
 }
 
+.triage .more[open] {
+  display: grid;
+  gap: 12px;
+}
+
+.triage .more summary {
+  padding-block: 6px;
+}
+
+.triage .more[open] summary {
+  margin-bottom: 0;
+}
+
 .result-count {
   color: var(--muted);
 }

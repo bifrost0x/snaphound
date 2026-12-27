@@ -283,11 +283,11 @@ func judgeAgain(it store.RecheckItem, matches []engine.Match, weak func(rule str
 	result := store.RecheckGone
 	for _, m := range matches {
 		switch {
-		case m.Engine == it.Engine && m.Rule == it.Rule && m.Engine == "yara" && weak(m.Rule):
+		case m.Engine == it.Engine && m.Rule == it.Rule && m.Engine == "yara" && (m.Weak || weak(m.Rule)):
 			return store.RecheckWeak
 		case m.Engine == it.Engine && m.Rule == it.Rule && m.Engine == "yara":
 			return store.RecheckStrong
-		case m.Engine == "clamav" || !weak(m.Rule):
+		case m.Engine == "clamav" || !m.Weak && !weak(m.Rule):
 			result = store.RecheckMatched
 		}
 	}

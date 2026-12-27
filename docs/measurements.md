@@ -24,6 +24,21 @@ Counted are messages that a channel would have received, not entries in a table.
 faster. The messages were the same. A first version of the
 fix raised a false alarm of its own on the Debian upgrade and was changed.
 
+On 2026-12-27 the rules alone, YARA Forge Core of that day with 5,091 rules, were run once over files of common
+software: the file systems of 34 container images (Debian, Ubuntu, Alpine, Rocky Linux, Arch Linux, Kali, Nextcloud,
+Home Assistant, Paperless-ngx, Jellyfin, databases, web servers and others; 509,000 files) and 12,500 files of Windows
+programs from their makers (Sysinternals, PuTTY, 7-Zip, Notepad++, WinSCP, Git, PowerShell, VLC, KeePass and others)
+and of Wine 5, 8, 10 and 12. Every run held one file of Mimikatz to prove that it worked.
+
+| Match | Files | Now |
+| --- | --- | --- |
+| `secur32.dll`, `msv1_0.dll`, `kerberos.dll` and `lsass.exe` of Wine 10 and 12 as Mimikatz | 23 | weak match |
+| `nssm.exe` as NSSM | 2 | weak match |
+| `socat`, Process Hacker as themselves | 4 | weak match, as before |
+| `handle.exe` of Sysinternals as RisePro | 1 | malware; see [detection](detection.md) |
+
+Nothing else matched.
+
 In both document sets the user encrypts 30 files with GnuPG on one day. That raises an alarm, which is right and not
 counted above.
 

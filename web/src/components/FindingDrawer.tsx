@@ -140,6 +140,8 @@ const outcomeText: Record<RecheckOutcome, string> = {
 function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => Promise<void> }) {
   const { toast } = useFeedback();
   const [sameRule, setSameRule] = useState(false);
+  // On a phone the two options would cover a third of the screen.
+  const [wide] = useState(() => window.matchMedia('(min-width: 761px)').matches);
   const [sameFile, setSameFile] = useState(false);
   const knowable = f.kind === 'malware' && !!f.sha256;
   const known = f.status === 'false_positive' && f.status_by.startsWith('known files: ');
@@ -176,16 +178,21 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
 
   return (
     <div className="triage">
-      {f.status !== 'false_positive' && !deletion && (
-        <Checkbox
-          label="Apply “false positive” to all findings of this rule on this machine"
-          checked={sameRule && !sameFile}
-          disabled={sameFile}
-          onChange={setSameRule}
-        />
-      )}
-      {f.status !== 'false_positive' && knowable && (
-        <Checkbox label="This file is harmless everywhere: put its SHA-256 on the list of known files" checked={sameFile} onChange={setSameFile} />
+      {f.status !== 'false_positive' && (!deletion || knowable) && (
+        <details className="more" open={wide}>
+          <summary>Apply to more than this finding</summary>
+          {!deletion && (
+            <Checkbox
+              label="Apply “false positive” to all findings of this rule on this machine"
+              checked={sameRule && !sameFile}
+              disabled={sameFile}
+              onChange={setSameRule}
+            />
+          )}
+          {knowable && (
+            <Checkbox label="This file is harmless everywhere: put its SHA-256 on the list of known files" checked={sameFile} onChange={setSameFile} />
+          )}
+        </details>
       )}
       {known && (
         <p className="help">

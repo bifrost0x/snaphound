@@ -493,7 +493,7 @@ func hitFindings(hits []store.ContentHit, set *engine.Set) []store.NewFinding {
 			switch {
 			case m.Engine == "clamav":
 				sev = "critical"
-			case set.Weak(m.Rule):
+			case m.Weak || set.Weak(m.Rule):
 				kind, sev = store.KindIndicator, "medium"
 			}
 			out = append(out, store.NewFinding{

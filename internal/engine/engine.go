@@ -31,6 +31,9 @@ import (
 type Match struct {
 	Engine string `json:"engine"`
 	Rule   string `json:"rule"`
+	// Weak marks a match of YARA that rests only on the strings its rule
+	// shares with ordinary software.
+	Weak bool `json:"weak,omitempty"`
 }
 
 // Set is an immutable combination of engines and rules. A new Set is built
@@ -60,9 +63,43 @@ var (
 	suspRule  = regexp.MustCompile(`(?i)(?:^|_)(?:susp|sus|suspicious)(?:_|$)`)
 	toolRule  = regexp.MustCompile(`(?i)(?:^|_)(?:hktl|hacktool|tool)(?:_|$)`)
 	// commonTool names programs with an everyday use. Tools made for attacks,
-	// such as Mimikatz, are not among them.
-	commonTool = regexp.MustCompile(`(?i)(?:^|_)(?:socat|nping|nmap|nbtscan|microsocks|chisel|gost|frp|ngrok|processhacker|advancedrun)(?:_|$)`)
+	// such as Mimikatz, are not among them, and neither is remote support
+	// software: attackers install it themselves.
+	commonTool = regexp.MustCompile(`(?i)(?:^|_)(?:socat|nping|nmap|nbtscan|microsocks|chisel|gost|frp|fastreverseproxy|ngrok|processhacker|advancedrun|nssm|dontsleep|hfs|cheat_engine|paexec|nsudo)(?:_|$)`)
 )
+
+// looseStrings names, for rules of a feed that match ordinary software, the
+// strings that alone say nothing. A match of nothing else counts like one of
+// a weak rule. Every entry rests on files anybody can get:
+//
+// DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz matches secur32.dll, msv1_0.dll and
+// kerberos.dll of Wine through $f9, the names of the logon types, and $dll_1,
+// two instructions. Every file of a release of Mimikatz that the rule matches
+// has at least one string beyond these two.
+var looseStrings = map[string][]string{
+	"DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz": {"$dll_1", "$f9"},
+}
+
+// looseVersion is part of the ID of a set, so that a change of looseStrings
+// has stored findings read again.
+const looseVersion = "loose:1"
+
+// onlyLoose tells whether what "yara -s" printed for one rule and one file
+// names matched strings and none beyond the loose ones.
+func onlyLoose(out []byte, loose []string) bool {
+	seen := false
+	for line := range strings.Lines(string(out)) {
+		if !strings.HasPrefix(line, "0x") {
+			continue
+		}
+		part := strings.SplitN(line, ":", 3)
+		if len(part) < 3 || !slices.Contains(loose, part[1]) {
+			return false
+		}
+		seen = true
+	}
+	return seen
+}
 
 // RuleNames lists the rules that a text of YARA rules defines.
 func RuleNames(body string) []string {
@@ -184,7 +221,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("prepare rules directory: %w", err)
 		}
-		h.Write([]byte("yara:" + st.YaraVersion + ":"))
+		h.Write([]byte("yara:" + st.YaraVersion + ":" + looseVersion + ":"))
 		add := func(body []byte, namespace string) error {
 			sum := sha256.Sum256(body)
 			h.Write(sum[:])
@@ -554,9 +591,29 @@ func (s *Set) yara(ctx context.Context, dir string, names []string, out Result) 
 		}
 	}
 	for name, hits := range matches {
+		for i, h := range hits {
+			if loose, ok := looseStrings[h.Rule]; ok && !out.Failed[name] {
+				hits[i].Weak = s.matchIsLoose(ctx, h.Rule, loose, filepath.Join(dir, name))
+			}
+		}
 		out.Matches[name] = append(out.Matches[name], hits...)
 	}
-	return nil
+	return ctx.Err()
+}
+
+// matchIsLoose asks yara which strings of the rule the file holds. A run that
+// fails or prints too much leaves the match as it is.
+func (s *Set) matchIsLoose(ctx context.Context, rule string, loose []string, file string) bool {
+	ctx, cancel := context.WithTimeout(ctx, yaraFileLimit)
+	defer cancel()
+	rules := s.yaraRules
+	if s.compiled != "" {
+		rules = []string{"-C", s.compiled}
+	}
+	out, stderr, err := (execx.Cmd{Name: "yara",
+		Args: slices.Concat([]string{"-w", "-N", "-s", "-i", rule}, rules, []string{file})}).
+		OutputAndStderr(ctx, 8<<20)
+	return err == nil && stderr == "" && onlyLoose(out, loose)
 }
 
 // yaraRun runs yara over a file or directory. In a directory run yara exits
