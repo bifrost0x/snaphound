@@ -72,6 +72,9 @@ All notable changes to this project are documented here. The format follows
   what does not come back. Tried with restic and a Proxmox Backup Server: the verdicts after a new installation were
   the same as before.
 - Several findings can be chosen in the list and marked as seen or as false positive together.
+- *Check again* reads the file of a finding from its backup at once and checks it with the rules of today, for one
+  finding or for the chosen ones. A finding no rule matches any more is ruled out; one that still matches stays and
+  is marked *Only one source* when nothing else speaks for it.
 
 ### Changed
 

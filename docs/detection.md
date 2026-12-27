@@ -283,14 +283,17 @@ lists a second time and says what it found, in the list and in the finding:
 
 - **Confirmed** when a second source agrees: the hash of the file is on one of your enabled hash lists, YARA and ClamAV
   both flag the content, or the same backup has unusual changes.
-- **Not confirmed** when it rests on one rule of one engine. It stays a finding and the backup stays infected: no second
-  source is no proof of a false alarm. You decide.
+- **Only one source** when it rests on one rule of one engine. It stays a finding and the backup stays infected: no
+  second source is no proof of a false alarm. You decide.
 - **Read again.** The file is read from its backup once more, from the newest backup that still holds it, and checked
   with the rules of today; again whenever the rules change, so after an update of the rule feed or of ClamAV. If the
   content is the same and no engine matches it any more, the finding is ruled out and its backups can turn clean. If a
   later rule set matches again, it is open again. A finding you marked as seen is left alone. A file that cannot be read,
   an engine that does not answer and a rule that is only switched off rule nothing out; deleting one of your own rules
   does.
+- **Check again.** An administrator can start that reading at once, for one finding in its panel or for the chosen
+  ones in the list, instead of waiting for the next change of the rules. The outcome is the same: a finding no rule
+  of today matches is ruled out, one that still matches stays, also when it has only one source.
 
 All of this covers what was found before, not only new backups: after an upgrade every stored finding of YARA and
 ClamAV is read again, a few hundred at a time, and the mark of a machine and the lists work on every finding it has.

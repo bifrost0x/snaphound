@@ -376,6 +376,17 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 		t.Errorf("mark an unknown machine: %d", code)
 	}
 
+	if code := e.do("POST", "/api/v1/findings/recheck", map[string]any{"ids": []int64{}}, nil); code != 400 {
+		t.Errorf("check no finding again: %d", code)
+	}
+	if code := e.do("POST", "/api/v1/findings/recheck", map[string]any{"ids": make([]int64, 101)}, nil); code != 400 {
+		t.Errorf("check 101 findings again: %d", code)
+	}
+	// Without rules or a virus scanner there is nothing to check with.
+	if code := e.do("POST", "/api/v1/findings/recheck", map[string]any{"ids": []int64{1}}, nil); code != 409 {
+		t.Errorf("check again without engines: %d", code)
+	}
+
 	if code := e.do("PUT", "/api/v1/expected", map[string]any{"names": []string{"two\nlines"}}, nil); code != 400 {
 		t.Errorf("an expected machine over two lines: %d", code)
 	}

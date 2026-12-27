@@ -119,8 +119,23 @@ export function secondCheck(f: Finding): { confirmed: boolean; text: string } | 
   if (e.unusual) by.push('the same backup has unusual changes');
   return e.confirmed
     ? { confirmed: true, text: `Confirmed: ${by.join(', ')}` }
-    : { confirmed: false, text: 'Not confirmed: one rule of one engine, and its hash is on no hash list' };
+    : { confirmed: false, text: 'Only one source: one rule of one engine, and its hash is on no hash list' };
 }
+
+export type RecheckOutcome = 'matched' | 'ruled_out' | 'unread' | 'no_file';
+
+/** Reads the files of findings from their backups again now. */
+export async function checkAgain(ids: number[]): Promise<RecheckOutcome[]> {
+  const res = await api.post<{ results: { id: number; outcome: RecheckOutcome }[] }>('/findings/recheck', { ids });
+  return res.results.map((r) => r.outcome);
+}
+
+const outcomeText: Record<RecheckOutcome, string> = {
+  matched: 'Read again: a rule of today still matches, so the finding stays',
+  ruled_out: 'Read again: no rule of today matches any more. The finding is ruled out',
+  unread: 'The file could not be read from its backup. Nothing changed',
+  no_file: 'Nothing to read again: its rule is switched off',
+};
 
 function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => Promise<void> }) {
   const { toast } = useFeedback();
@@ -131,6 +146,20 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
   const held = f.status === 'false_positive' && f.status_by === 'machine holds malware on purpose';
   const [busy, setBusy] = useState<FindingStatus | null>(null);
   const deletion = f.rule === 'mass-deletion';
+  const [checking, setChecking] = useState(false);
+  const readable = (f.engine === 'yara' || f.engine === 'clamav') && !!f.sha256 && !known && !held;
+
+  const again = async () => {
+    setChecking(true);
+    try {
+      const [outcome] = await checkAgain([f.id]);
+      await onChanged();
+      toast(outcomeText[outcome ?? 'unread'], outcome === 'unread' ? 'error' : 'success');
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setChecking(false);
+  };
 
   const set = async (status: FindingStatus, message: string) => {
     setBusy(status);
@@ -170,6 +199,11 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
         </p>
       )}
       <div className="button-row">
+        {readable && (
+          <Button busy={checking} onClick={again}>
+            Check again
+          </Button>
+        )}
         {f.status !== 'open' && !known && !held && (
           <Button busy={busy === 'open'} onClick={() => set('open', 'Finding reopened')}>
             Reopen
