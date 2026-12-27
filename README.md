@@ -118,9 +118,10 @@ docker compose up -d
 docker compose exec snaphound snaphound setup-code
 ```
 
-Open <http://127.0.0.1:8484>, enter the setup code and create the administrator. The last command needs the folder of
-`compose.yaml`; the page shows one that runs from anywhere on the Docker host. The port is bound to the
-loopback address until you change `SNAPHOUND_BIND`.
+Open `http://<address of the server>:8484`, enter the setup code and create the administrator. The last command needs the folder of
+`compose.yaml`; the page shows one that runs from anywhere on the Docker host. The port is open on
+every address of the host, without encryption. Behind a reverse proxy on the same host, set
+`SNAPHOUND_BIND=127.0.0.1` in `.env`.
 
 *Connect a backup* lists what was found in the folder from `SNAPHOUND_BACKUPS`; the rest asks for an address and a
 password or token. To look for known malware from the first scan on, turn that on under *Protection* before. The virus

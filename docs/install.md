@@ -95,15 +95,14 @@ Dockhand deploys the compose file straight from this repository and runs the rel
 
 | Variable | Value |
 | --- | --- |
-| `SNAPHOUND_BIND` | `0.0.0.0`, or the address of the host to listen on. Without it only the host itself reaches the interface |
+| `SNAPHOUND_BIND` | address of the host to listen on. Without it that is every address; `127.0.0.1` lets only the host itself reach the interface, for a reverse proxy on it |
 | `SNAPHOUND_BACKUPS` | absolute path of local repositories on the host. Leave it out if you only use network sources such as Proxmox Backup Server |
 | `SNAPHOUND_UID`, `SNAPHOUND_GID` | owner of these repositories, see above. Set them before the first start |
 
 The interface is on port 8484. For the first administrator it asks for a code and shows the command that prints it,
 `docker exec` with the ID of the container, which runs from any directory on the Docker host. Or open the shell of the
 container in Dockhand and run `snaphound setup-code`. `docker compose exec` does not work here, because the compose file
-is not in a folder of yours. Every start makes a new code until the account exists, so do this before
-you let others reach the port.
+is not in a folder of yours. Every start makes a new code until the account exists.
 
 To update, deploy the stack again or switch on scheduled sync. Accounts, settings and results are in the volume
 `snaphound_data` and stay. Keep a copy of `master.key` from it; without it stored credentials cannot be read.

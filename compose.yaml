@@ -19,7 +19,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     pids_limit: 512
     ports:
-      - "${SNAPHOUND_BIND:-127.0.0.1}:${SNAPHOUND_PORT:-8484}:8484"
+      - "${SNAPHOUND_BIND:-0.0.0.0}:${SNAPHOUND_PORT:-8484}:8484"
     environment:
       SNAPHOUND_PUBLIC_URL: ${SNAPHOUND_PUBLIC_URL:-}
       SNAPHOUND_TRUSTED_PROXIES: ${SNAPHOUND_TRUSTED_PROXIES:-}
