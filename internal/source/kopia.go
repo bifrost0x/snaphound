@@ -151,18 +151,21 @@ func openKopia(env Env, cfg, sec map[string]string) (Source, error) {
 		if !strings.HasPrefix(cfg["path"], "/") || strings.ContainsAny(cfg["path"], "\x00\n") {
 			return nil, errors.New("SFTP path must be absolute")
 		}
-		hosts := kopiaHostKeys(cfg["ssh_known_hosts"])
-		if hosts == "" {
-			return nil, errors.New("none of the SSH known hosts has a key of a kind Kopia reads; add the ed25519, ecdsa or rsa line")
-		}
-		if _, err := sshFiles(env, sec["ssh_key"], hosts); err != nil {
+		// Kopia's own SSH knows fewer kinds of host key than the system's,
+		// post-quantum keys among them, and refuses a list that holds one.
+		// The ssh of the system connects instead, as it does for restic
+		// and Borg.
+		opts, err := sshFiles(env, sec["ssh_key"], cfg["ssh_known_hosts"])
+		if err != nil {
 			return nil, err
 		}
-		dir := filepath.Join(env.RunDir, "ssh")
+		// Kopia splits the arguments at spaces.
+		if strings.ContainsAny(env.RunDir, " \t") {
+			return nil, fmt.Errorf("the run directory %q holds a space, which Kopia over SFTP cannot pass on", env.RunDir)
+		}
 		s.connect = []string{"sftp", "--path=" + cfg["path"], "--host=" + cfg["host"],
 			"--username=" + cfg["username"],
-			"--keyfile=" + filepath.Join(dir, "id"),
-			"--known-hosts=" + filepath.Join(dir, "known_hosts")}
+			"--external", "--ssh-command=ssh", "--ssh-args=" + strings.Join(opts, " ")}
 		if v := cfg["port"]; v != "" {
 			s.connect = append(s.connect, "--port="+v)
 		}
@@ -366,27 +369,4 @@ func (s *kopiaSource) Contents(ctx context.Context, snap Snapshot, want []Entry,
 
 func (s *kopiaSource) RestoreHint(snap Snapshot, p string) string {
 	return "kopia restore " + shellQuote(snap.ID+p) + " /path/to/restore"
-}
-
-// The kinds of host key Kopia reads. One line of another kind, such as the
-// post-quantum keys newer servers print, makes it refuse the whole list.
-var kopiaKeyKinds = map[string]bool{
-	"ssh-ed25519": true, "ssh-rsa": true, "ecdsa-sha2-nistp256": true, "ecdsa-sha2-nistp384": true,
-	"ecdsa-sha2-nistp521": true, "sk-ssh-ed25519@openssh.com": true, "sk-ecdsa-sha2-nistp256@openssh.com": true,
-}
-
-// kopiaHostKeys keeps the known-hosts lines whose key Kopia reads. Fewer
-// lines accept fewer keys, never more.
-func kopiaHostKeys(list string) string {
-	var keep []string
-	for _, line := range strings.Split(list, "\n") {
-		f := strings.Fields(line)
-		if len(f) > 0 && strings.HasPrefix(f[0], "@") {
-			f = f[1:]
-		}
-		if len(f) >= 3 && kopiaKeyKinds[f[1]] {
-			keep = append(keep, strings.TrimSpace(line))
-		}
-	}
-	return strings.Join(keep, "\n")
 }
