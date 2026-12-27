@@ -53,7 +53,7 @@ After changing the user of an existing installation hand the data volume over on
 
 ```sh
 docker compose down
-docker run --rm -v snaphound_data:/data alpine:3.24 chown -R 1000:1000 /data
+docker run --rm -v snaphound_data:/data alpine:3.25 chown -R 1000:1000 /data
 docker compose up -d
 ```
 

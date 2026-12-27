@@ -52,6 +52,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A Kopia repository over SFTP could not be opened when the known hosts held a post-quantum host key, which newer
+  SSH servers print. Kopia refused the whole list; it now gets the lines it reads.
 - The rule `DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz` of YARA Forge called three libraries of Wine malware and made the
   backups of a machine with Wine infected. A match that rests only on the two strings it shares with them is now a
   weak match; the files of Mimikatz itself are found as before. Stored findings follow when their file is read again.
