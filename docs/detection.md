@@ -78,6 +78,10 @@ the files, and also when a drive was not mounted during the backup. Replaced fil
 because the number of files stays about the same. VM disks compared by block have no files to count, so there is no
 such alarm for them.
 
+Files that are still listed but have become empty, or hold nothing but zeros, are lost as well: a wiper leaves them
+behind, and so does a drive that fails during the copy. The limits are the same, at least 20 files and 30 % of the
+machine, so logs that are emptied every night raise nothing. The alarm lasts until most of them have content again.
+
 The snapshots after it stay suspicious until half of the missing files are back at their old paths. If you deleted them
 yourself, open the finding and press *This was intended*.
 

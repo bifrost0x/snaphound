@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, RuleItem, Workload } from '../api/types';
 import { EngineNotice } from '../components/EngineStatus';
@@ -14,7 +14,6 @@ import {
   Button,
   ButtonLink,
   DateTime,
-  Empty,
   Notice,
   PageHeader,
   PageTitle,
@@ -142,7 +141,7 @@ function Machines({ overview: o, children }: { overview: OverviewData; children:
   return (
     <>
       <section className="stage">
-        <Scene tone={tone} busy={working}>
+        <Scene tone={tone}>
           <div className="stage-head">
             <div className="stage-text">
               <h1 className="stage-title">{headline(o)}</h1>
@@ -162,13 +161,8 @@ function Machines({ overview: o, children }: { overview: OverviewData; children:
               )}
             </div>
           </div>
-          <div className="hound-ground" style={{ '--place': 0.94 } as CSSProperties}>
-            <Hound
-              className="hound-stage"
-              mood={mood}
-              pointing={mood === 'bark'}
-              collar={tone}
-            />
+          <div className="hound-ground">
+            <Hound className="hound-stage" mood={mood} place={0.94} collar={tone} />
           </div>
         </Scene>
       </section>
@@ -235,11 +229,7 @@ export function Overview() {
 
   return (
     <>
-      {summary.sources > 0 && workloads.length === 0 ? (
-        <PageHeader title={headline(overview.data)} documentTitle="Home" />
-      ) : (
-        <PageTitle>Home</PageTitle>
-      )}
+      <PageTitle>Home</PageTitle>
       <Async state={overview}>
         {() =>
           summary.sources === 0 ? (
@@ -263,7 +253,7 @@ export function Overview() {
                   )}
                 </div>
                 <div className="hound-ground">
-                  <Hound className="hound-stage" mood="wait" />
+                  <Hound className="hound-stage" mood="wait" place={0.5} />
                 </div>
               </Scene>
               {isAdmin && <FirstSteps overview={overview.data!} />}
@@ -274,10 +264,22 @@ export function Overview() {
                 <Machines overview={overview.data!}>{notices}</Machines>
               ) : (
                 <>
+                  <section className="stage">
+                    <Scene tone="none">
+                      <div className="stage-head">
+                        <div className="stage-text">
+                          <h1 className="stage-title">{headline(overview.data!)}</h1>
+                          <p className="stage-lead">
+                            Nothing has been found in the <Link to="/sources">connected backups</Link> yet. Snaphound keeps looking.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="hound-ground">
+                        <Hound className="hound-stage" mood={summary.source_errors > 0 ? 'idle' : 'sniff'} place={0.5} />
+                      </div>
+                    </Scene>
+                  </section>
                   {notices}
-                  <Empty title="No backups found so far">
-                    Nothing has been found in the <Link to="/sources">connected backups</Link> yet. Snaphound keeps looking.
-                  </Empty>
                 </>
               )}
               {isAdmin && <FirstSteps overview={overview.data!} />}

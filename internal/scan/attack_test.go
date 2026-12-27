@@ -52,7 +52,7 @@ func (f *fixture) change(snap string, limit int, fn func(name string, data []byt
 }
 
 func TestAttackVariants(t *testing.T) {
-	n := 0
+	n, emptied := 0, 0
 	for _, tc := range []struct {
 		name string
 		want string
@@ -63,6 +63,19 @@ func TestAttackVariants(t *testing.T) {
 			return fmt.Sprintf("%08x", n*7919), random(len(d))
 		}},
 		{"overwritten with zeros", "suspicious", func(s string, d []byte) (string, []byte) { return s, make([]byte, len(d)) }},
+		{"emptied", "suspicious", func(s string, _ []byte) (string, []byte) { return s, nil }},
+		{"a third emptied", "suspicious", func(s string, d []byte) (string, []byte) {
+			if emptied++; emptied%3 != 0 {
+				return "", nil
+			}
+			return s, nil
+		}},
+		{"a quarter emptied, as logs are", "clean", func(s string, d []byte) (string, []byte) {
+			if emptied++; emptied%4 != 0 {
+				return "", nil
+			}
+			return s, nil
+		}},
 		{"encoded after encryption", "suspicious", func(s string, d []byte) (string, []byte) {
 			return s, []byte(base64.StdEncoding.EncodeToString(random(len(d))))
 		}},

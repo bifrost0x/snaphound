@@ -50,7 +50,12 @@ func (s *spool) add(path, sha string, size int64) {
 	s.bytes += size
 }
 
-func (s *spool) close() { os.RemoveAll(s.dir) }
+// close may be called without a spool: making the next one can fail.
+func (s *spool) close() {
+	if s != nil {
+		os.RemoveAll(s.dir)
+	}
+}
 
 // engineWorkers is the number of spools checked while the next one fills. With
 // spoolBytes and the size limit of the engines it bounds the space in use.

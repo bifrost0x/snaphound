@@ -5,6 +5,8 @@ import { copiesOf } from '../src/lib/copies.ts';
 import { seenOf } from '../src/lib/coverage.ts';
 import { guards } from '../src/lib/guards.ts';
 import { headline } from '../src/lib/headline.ts';
+import { Life } from '../src/lib/life.ts';
+import { draw } from '../src/lib/rig.ts';
 import { carriedFrom, foldClean, looksOf, trailOf } from '../src/lib/hound.ts';
 import { machinesOf } from '../src/lib/machines.ts';
 import { tokenCommands } from '../src/lib/pbs.ts';
@@ -175,4 +177,35 @@ test('an engine has seen a backup once nothing is left that it could check', () 
   assert.equal(seenOf(3, 2), 'part');
   assert.equal(seenOf(3, 0), 'all');
   assert.equal(seenOf(0, 0), 'all'); // an empty backup, or nothing but files too large
+});
+
+test('the hound never stands still, never jumps and walks to its new place', () => {
+  const hound = new Life('calm', 100, 0, 2000, () => 0.5);
+  let last = hound.tick(0.016);
+  let rest = 0;
+  let farthest = 0;
+  const run = (seconds: number) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      const f = hound.tick(1 / 60);
+      farthest = Math.max(farthest, Math.abs(f.x - last.x), Math.abs(f.pose.chest.y - last.pose.chest.y));
+      const moved = Math.abs(f.pose.breath - last.pose.breath) + Math.abs(f.pose.head - last.pose.head) + Math.abs(f.pose.tail - last.pose.tail);
+      rest = moved > 0.001 ? 0 : rest + 1;
+      assert.ok(rest < 6, `still at ${i / 60} s`);
+      assert.ok(!draw(f.pose).body.includes('NaN'));
+      last = f;
+    }
+  };
+  run(90);
+  hound.setMood('bark');
+  hound.setPlace(1800, 0, 2000);
+  run(8);
+  assert.ok(Math.abs(last.x - 1800) < 400);
+  hound.setMood('sniff');
+  const seen = new Set<number>();
+  for (let i = 0; i < 60; i++) {
+    run(1);
+    seen.add(Math.round(last.x / 400));
+  }
+  assert.ok(seen.size >= 5, 'it searches the whole ground');
+  assert.ok(farthest < 16, `one step went ${farthest}`);
 });

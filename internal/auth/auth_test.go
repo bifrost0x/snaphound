@@ -31,6 +31,7 @@ func TestVerifyRejectsMalformedHashes(t *testing.T) {
 		"", "plain", "$argon2i$v=19$m=65536,t=3,p=2$c2FsdA$aGFzaA",
 		"$argon2id$v=19$m=999999999,t=3,p=2$c2FsdA$aGFzaA",
 		"$argon2id$v=19$m=65536,t=3,p=0$c2FsdA$aGFzaA",
+		"$argon2id$v=19$m=65536,t=0,p=2$c2FsdA$aGFzaA",
 		"$argon2id$v=19$m=65536,t=3,p=2$c2FsdA$",
 	} {
 		if ok, err := VerifyPassword(h, "whatever-password"); ok || err == nil {

@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   is sent, never a file.
 - *Machines*, the list of backups of a machine and the page of a backup show whether YARA and ClamAV have checked it,
   and how many of its files if not all. *Protection* says on how many machines ClamAV has seen the newest backup.
+- Files that are still in a backup but became empty or hold nothing but zeros, as after a wiper or a drive that failed
+  during the copy, make it suspicious once they are at least 20 and 30 % of the machine. Backups scanned earlier are
+  not judged again.
 - YARA or ClamAV switched on after the first scan now also checks the files that were read before. They are read once
   more in the newest backup of each machine; until now only new and changed files were checked, so a file that never
   changes was never seen. After the update this happens once where an engine is on.
@@ -53,8 +56,12 @@ All notable changes to this project are documented here. The format follows
 
 - The hound shows what Snaphound is doing: it sniffs along the ground during any work, such as looking for new backups,
   reading them, a hunt or a test restore, and *Home* says which. It barks at a finding, also at one that comes up while
-  the page is open, wags when everything is clean and tilts its head while it waits for the first source. The hound in
-  the header noses along on every page. With reduced motion it holds the pose and does not move.
+  the page is open, keeps a calm watch when everything is clean and sits while it waits for the first source. It never
+  stands still, and when the state changes it walks to its new place, also from one page to the next. With reduced
+  motion it holds the pose and does not move.
+- The hound is a Rottweiler, in the interface, on the website and in the logo. It stands in a landscape that every page
+  ends with, and the sign-in page has it too. In the list of machines only the word *Suspicious* or *Infected* is red
+  and no longer the whole row.
 
 - A backup that was removed from its source is no longer listed, and its findings go with it once no backup that is
   left holds their file. A machine without any backup left goes too. Before, they stayed with the note *no longer in the
@@ -65,6 +72,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- *Home* and *Protection* did not answer while YARA rules were being compiled or ClamAV was slow to reply.
+- A Word, Excel or OpenDocument file made for it could keep a scan busy for hours. How much of a document is unpacked
+  is limited now.
+- With the memory for files under scan full, checking older files with a scanner that was switched on later could end
+  the whole service.
+- A damaged list of file records on an NTFS disk was not checked before use.
 - A backup that neither YARA nor ClamAV has checked no longer says *No sign of malware*.
 - One damaged or unreadable file no longer ends an expert search, the second check of findings or the reading of
   documents for all files after it.

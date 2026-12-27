@@ -73,7 +73,7 @@ func VerifyPassword(hash, pw string) (bool, error) {
 	}
 	// Parameters come from the database, but a corrupted row must not be
 	// able to allocate without bound.
-	if memory > 1<<20 || time > 16 || threads == 0 || threads > 16 {
+	if memory > 1<<20 || time == 0 || time > 16 || threads == 0 || threads > 16 {
 		return false, errBadHash
 	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
