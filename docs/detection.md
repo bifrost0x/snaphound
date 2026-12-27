@@ -327,7 +327,7 @@ lists a second time and says what it found, in the list and in the finding:
   matches and has only one source. Three or more scanners that flag the file confirm the finding. If VirusTotal has known
   the file for a month or more, at least 30 scanners looked at it and none flags it, the finding is ruled out and listed
   under *Ruled out* with that reason; reopen it there if you disagree. A file that VirusTotal has never seen, or has
-  known only for days, rules nothing out: malware written for one victim is unknown there. Only the SHA-256 is sent.
+  known only for days, rules nothing out: malware written for one target is unknown there. Only the SHA-256 is sent.
   Without a key nothing is asked, and the background reading never asks. A free key answers four questions a minute.
 
 All of this covers what was found before, not only new backups: after an upgrade every stored finding of YARA and
