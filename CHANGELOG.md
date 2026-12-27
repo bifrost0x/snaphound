@@ -34,7 +34,8 @@ All notable changes to this project are documented here. The format follows
 - *Home* shows the state of all machines at once and no longer that of the machine chosen in the list below. A machine
   in the list opens its own page with its backups.
 - A virtual machine from Proxmox Backup Server is one entry on *Home* and under *Machines*, with the worse result of
-  its files and its disks, where it was two before.
+  its files and its disks, where it was two before. Both go by the name of the machine in findings and alerts; the
+  addition *(files)* is gone after the next sync. *Findings* lists what either half found under the machine.
 - A machine whose findings are all marked as seen no longer turns *Home* red. It is listed as *Infected, seen* or
   *Suspicious, seen*; its backups keep their result.
 

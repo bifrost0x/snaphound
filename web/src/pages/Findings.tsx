@@ -19,6 +19,7 @@ import {
 } from '../components/ui';
 import { formatNumber, plural } from '../lib/format';
 import { kindLabel, sensitiveLabel, severities, severityLabel } from '../lib/labels';
+import { machinesOf } from '../lib/machines';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -61,7 +62,7 @@ export function Findings() {
       status: status === 'any' ? '' : status,
       severity: sensitive ? '' : severity,
       weak: weak ? '1' : sensitive || ruled ? '' : '0',
-      workload,
+      machine: workload,
       q,
       offset,
       limit: PAGE,
@@ -139,6 +140,9 @@ export function Findings() {
     setBusy(false);
   };
 
+  const machines = machinesOf(workloads.data ?? []);
+  // A link may name either half of a virtual machine.
+  const chosen = String(machines.find((m) => String(m.id) === workload || String(m.disks?.id) === workload)?.id ?? workload);
   const headSeq = (id: number) => workloads.data?.find((w) => w.id === id)?.head_seq;
   const filtered = Boolean(kind || severity || workload || q || (!ruled && status !== 'open'));
   const choosable = isAdmin && status === 'open';
@@ -227,9 +231,9 @@ export function Findings() {
               </SelectField>
             </>
           )}
-          <SelectField label="Machine" value={workload} onChange={(e) => update({ workload: e.target.value })}>
+          <SelectField label="Machine" value={chosen} onChange={(e) => update({ workload: e.target.value })}>
             <option value="">All machines</option>
-            {workloads.data?.map((w) => (
+            {machines.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name}
               </option>

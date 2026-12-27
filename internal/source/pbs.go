@@ -345,9 +345,8 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 			if ns != "" {
 				name = ns + ": " + name
 			}
-			files := name + " (files)"
 			if guest := guests[group]; guest != "" {
-				name, files = name+NameSep+guest, files+NameSep+guest
+				name += NameSep + guest
 			}
 			t := time.Unix(p.Time, 0).UTC()
 			snap := Snapshot{
@@ -364,7 +363,8 @@ func (s *pbsSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 			}
 			snaps = append(snaps, snap)
 			if s.vmFiles && p.Type == "vm" && kind == KindImage {
-				snap.Workload, snap.WorkloadName, snap.Kind = key+filesSuffix, files, KindFiles
+				// The files inside the disks go by the name of the machine.
+				snap.Workload, snap.Kind = key+filesSuffix, KindFiles
 				snaps = append(snaps, snap)
 			}
 		}

@@ -669,6 +669,10 @@ func (s *Server) listFindings(w http.ResponseWriter, r *http.Request, _ *princip
 		Kind: q.Get("kind"), Status: q.Get("status"), Severity: q.Get("severity"), Query: q.Get("q"),
 		ExcludeSensitive: q.Get("kind") == "" && q.Get("sensitive") != "1",
 	}
+	// machine names a workload together with the other half of a virtual machine.
+	if id := queryInt(r, "machine"); id != 0 {
+		f.WorkloadID, f.Halves = id, true
+	}
 	switch q.Get("weak") {
 	case "1":
 		f.Weak = "only"

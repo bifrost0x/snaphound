@@ -21,7 +21,7 @@ func TestTheTwoHalvesOfAVirtualMachineKnowEachOther(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	if _, err := st.SyncSnapshots(ctx, src, 100, []DiscoveredSnapshot{
 		{WorkloadKey: "\x1fvm/100", WorkloadName: "vm/100", WorkloadKind: "image", NativeID: "1", TakenAt: at},
-		{WorkloadKey: "\x1fvm/100\x1ffiles", WorkloadName: "vm/100 (files)", WorkloadKind: "files", NativeID: "1", TakenAt: at},
+		{WorkloadKey: "\x1fvm/100\x1ffiles", WorkloadName: "vm/100", WorkloadKind: "files", NativeID: "1", TakenAt: at},
 		{WorkloadKey: "\x1fct/101", WorkloadName: "ct/101", WorkloadKind: "files", NativeID: "2", TakenAt: at},
 	}); err != nil {
 		t.Fatal(err)
@@ -32,18 +32,41 @@ func TestTheTwoHalvesOfAVirtualMachineKnowEachOther(t *testing.T) {
 	}
 	ids := map[string]int64{}
 	for _, w := range list {
-		ids[w.Name] = w.ID
+		ids[w.Name+" "+w.Kind] = w.ID
 	}
 	for _, w := range list {
 		var want int64
-		switch w.Name {
-		case "vm/100":
-			want = ids["vm/100 (files)"]
-		case "vm/100 (files)":
-			want = ids["vm/100"]
+		switch w.Name + " " + w.Kind {
+		case "vm/100 image":
+			want = ids["vm/100 files"]
+		case "vm/100 files":
+			want = ids["vm/100 image"]
 		}
 		if (want == 0) != (w.TwinID == nil) || (want != 0 && *w.TwinID != want) {
 			t.Errorf("%s: twin %v, want %d", w.Name, w.TwinID, want)
+		}
+	}
+
+	// The findings of a machine are those of both halves, from whichever
+	// half it is asked for.
+	for _, w := range list {
+		if _, err := st.w.ExecContext(ctx,
+			`INSERT INTO findings (workload_id, snapshot_id, kind, severity, engine, rule, path, detail, created_at)
+			 VALUES (?, (SELECT id FROM snapshots WHERE workload_id = ?), 'anomaly', 'high', 'entropy', 'r', '', '{}', 0)`, w.ID, w.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string][2]int{"vm/100 image": {1, 2}, "vm/100 files": {1, 2}, "ct/101 files": {1, 1}} {
+		_, alone, err := st.Findings(ctx, FindingFilter{WorkloadID: ids[name]}, Page{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, both, err := st.Findings(ctx, FindingFilter{WorkloadID: ids[name], Halves: true}, Page{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if alone != want[0] || both != want[1] {
+			t.Errorf("%s: %d findings alone and %d of the machine, want %v", name, alone, both, want)
 		}
 	}
 }

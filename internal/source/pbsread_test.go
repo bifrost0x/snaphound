@@ -505,7 +505,7 @@ func TestPBSMachinesCarryTheNamesFromTheNotes(t *testing.T) {
 	}
 	want := map[string]string{
 		"\x1fvm/121":               "vm/121 · webserver",
-		"\x1fvm/121" + filesSuffix: "vm/121 (files) · webserver",
+		"\x1fvm/121" + filesSuffix: "vm/121 · webserver",
 		"\x1fvm/122":               "vm/122 · from the group",
 		"\x1fvm/123":               "vm/123",
 		"\x1fvm/124":               "vm/124 · a   b",
