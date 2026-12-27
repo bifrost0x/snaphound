@@ -55,8 +55,8 @@ datastores the token may read are then offered in a list.
 - Container and host backups are read file by file, in both archive formats.
 - A virtual machine is read in two ways. One compares the disks by block and reads block contents only when an unusual
   share of them changed. The other holds the files inside the disks; see below. *Home* and *Machines* list it once,
-  with the worse result of the two, and its page links to the comparison of the disks. Findings and alerts name the
-  half they belong to; the one with the files is called `vm/100 (files)`.
+  with the worse result of the two, and its page links to the comparison of the disks. Both halves go by the name of
+  the machine, and *Findings* lists what either of them found under it.
 - Host backups that hold file archives and disk images are read for the files only. Those with nothing but disk
   images are listed as a machine of their own.
 - Hard links are listed once, under the name that holds the data.

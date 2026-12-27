@@ -123,6 +123,7 @@ type snapshot struct {
 type workload struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
+	Kind       string `json:"kind"`
 	SourceName string `json:"source_name"`
 	Pending    int    `json:"pending"`
 	Failed     int    `json:"failed"`

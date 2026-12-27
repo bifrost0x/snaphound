@@ -188,6 +188,8 @@ const ConfirmingScanners = 3
 // FindingFilter narrows a findings query. Zero values do not filter.
 type FindingFilter struct {
 	WorkloadID int64
+	// Halves adds the other half of a virtual machine to WorkloadID.
+	Halves     bool
 	SnapshotID int64
 	Kind       string
 	Status     string
@@ -210,7 +212,12 @@ func (f FindingFilter) where() (string, []any) {
 	var args []any
 	add := func(c string, a ...any) { conds = append(conds, c); args = append(args, a...) }
 	add("f.gone = 0")
-	if f.WorkloadID != 0 {
+	switch {
+	case f.WorkloadID != 0 && f.Halves:
+		add(`f.workload_id IN (SELECT t.id FROM workloads w JOIN workloads t ON t.source_id = w.source_id
+			AND (t.id = w.id OR t.key = w.key || char(31) || 'files' OR w.key = t.key || char(31) || 'files')
+			WHERE w.id = ?)`, f.WorkloadID)
+	case f.WorkloadID != 0:
 		add("f.workload_id = ?", f.WorkloadID)
 	}
 	if f.SnapshotID != 0 {

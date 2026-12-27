@@ -118,7 +118,7 @@ func TestProxmoxBackupServer(t *testing.T) {
 		switch {
 		case w.SourceName == "pbs" && (strings.Contains(w.Name, "sealed") || strings.Contains(w.Name, "201")):
 			want = []string{"skipped/unknown", "skipped/unknown"}
-		case strings.Contains(w.Name, "sealed"), strings.Contains(w.Name, "201 (files)"):
+		case strings.Contains(w.Name, "sealed"), strings.Contains(w.Name, "201") && w.Kind == "files":
 			// Both days hold files that were encrypted before the first backup.
 			want = []string{"scanned/clean", "scanned/clean"}
 			if snaps[0].Stats.Files < 190 {
@@ -126,11 +126,11 @@ func TestProxmoxBackupServer(t *testing.T) {
 			}
 		case strings.Contains(w.Name, "201"):
 			want = []string{"scanned/clean", "scanned/clean"}
-		case strings.Contains(w.Name, "100 (files)"):
+		case strings.Contains(w.Name, "100") && w.Kind == "files":
 			for range wantVerdicts { // no file system on this disk
 				want = append(want, "skipped/unknown")
 			}
-		case strings.Contains(w.Name, "200 (files)"):
+		case strings.Contains(w.Name, "200") && w.Kind == "files":
 			for _, v := range wantVerdicts {
 				want = append(want, "scanned/"+v)
 			}
