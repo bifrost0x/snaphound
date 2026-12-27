@@ -7,6 +7,7 @@
 <meta name="description" content="Self-hosted software that reads Proxmox Backup Server, restic, Kopia and Borg backups, tells you when one is missing, half empty, unreadable or encrypted, and names the last good one.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
+<link rel="canonical" href="https://bifrost0x.github.io/snaphound/">
 <meta property="og:title" content="Snaphound">
 <meta property="og:description" content="Notices when your backups go bad.">
 <meta property="og:type" content="website">
@@ -29,6 +30,7 @@
       <a href="#detection">Detection</a>
       <a href="#sources">Sources</a>
       <a href="#limits">Limits</a>
+      <a href="guides/">Guides</a>
       <a href="#install">Install</a>
       <a href="https://github.com/bifrost0x/snaphound">GitHub</a>
     </nav>
@@ -100,6 +102,7 @@
     was not mounted or a deleted folder looks like from the inside.</p>
     <p>Files that cannot be read make a backup incomplete, never clean. Once a week random files of the newest backup are
     read back and compared with what the scan saw.</p>
+    <p>If Proxmox Backup Server verified a backup and found it damaged, it is not called clean either.</p>
   </div>
 </section>
 
@@ -107,10 +110,10 @@
   <div class="wrap">
     <h2>On the day, it tells you what to do next</h2>
     <ol class="steps">
-      <li><b>The alarm reaches you.</b> ntfy, Gotify, Telegram, WhatsApp, a signed webhook or e-mail, a few minutes after the backup was scanned.</li>
+      <li><b>The alarm reaches you.</b> ntfy, Gotify, Telegram, WhatsApp, a signed webhook, syslog or e-mail, a few minutes after the backup was scanned.</li>
       <li><b>The page names the last clean backup</b> of the machine and the night the trouble began.</li>
       <li><b>You see what a restore costs:</b> which newer files it would lose and which missing ones it brings back.</li>
-      <li><b>You restore with your own tool.</b> Snaphound shows the command of restic, Kopia, Borg or Proxmox for exactly that snapshot, and lets you download single files.</li>
+      <li><b>You restore with your own tool.</b> Snaphound shows the command of restic, Kopia, Borg or Proxmox for exactly that snapshot, and lets you download single files. The state of the machine comes as a report for a ticket or an insurer.</li>
     </ol>
   </div>
 </section>
@@ -132,7 +135,7 @@
     <p>Snaphound compares each snapshot with the one before. Files that had a structure yesterday and are random data today, a new
     extension on everything, ransom notes in every folder: together they mark an encryption event.</p>
     <p>A system upgrade changes many files too, but it does not turn them into noise. The upgrades measured raised no alarm; one that leaves far fewer files behind does.</p>
-    <p>Measured on sets of 1,000 documents: an attack is noticed from 50 encrypted files in one night on, fewer in a single night mostly not, and one that was there before the first backup never.</p>
+    <p>Measured on sets of 1,000 documents: an attack is noticed from 50 encrypted files in one night on, fewer in a single night mostly not, and one that was there before the first backup never. For smaller ones name a canary file that nobody has a reason to change.</p>
   </div>
   <figure class="diff">
     <table>
@@ -169,6 +172,7 @@
   <h2>Works with the backups you have</h2>
   <dl class="sources">
     <div><dt>Proxmox Backup Server</dt><dd>Containers, hosts and the files inside virtual machines. Needs one read-only API token.</dd></div>
+    <div><dt>Proxmox VE without a backup server</dt><dd>The dump directory of a storage. Containers file by file; virtual machines are listed, not read.</dd></div>
     <div><dt>restic</dt><dd>Local, REST server, S3, B2 and SFTP.</dd></div>
     <div><dt>Kopia</dt><dd>Local, S3, B2 and SFTP.</dd></div>
     <div><dt>BorgBackup</dt><dd>Borg 1.x, local and over SSH.</dd></div>
@@ -186,8 +190,8 @@
       <p>Inside virtual machines not every file system can be read. What cannot be read is called incomplete, never clean.</p>
       <p>It does not test whether a system boots from a backup or whether a database in it is consistent. It reads files; it does not start machines.</p>
       <p>It does not create, prune or restore backups, and it never writes to a repository.
-      <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/detection.md">The method and its limits</a>,
-      <a href="https://github.com/bifrost0x/snaphound/blob/main/docs/measurements.md">how it did on real systems</a>.</p>
+      <a href="docs/detection.html">The method and its limits</a>,
+      <a href="docs/measurements.html">how it did on real systems</a>.</p>
     </div>
   </div>
 </section>
@@ -197,7 +201,7 @@
     <h2>One container on your own hardware</h2>
     <p>Docker Compose, an unprivileged LXC container on Proxmox VE, or a systemd service on Debian. No account, no telemetry, no
     cloud. Apache-2.0.</p>
-    <p><a href="https://github.com/bifrost0x/snaphound/blob/main/docs/install.md">The install guide</a> covers all three and
+    <p><a href="docs/install.html">The install guide</a> covers all three and
     read access to your repositories.</p>
   </div>
   <pre tabindex="0"><code>mkdir snaphound &amp;&amp; cd snaphound
@@ -222,7 +226,7 @@ docker compose exec snaphound snaphound setup-code</code></pre>
   <div class="wrap">
     <img src="img/mark.svg" alt="" width="48" height="32">
     <p>Snaphound is open source under Apache-2.0. Product names belong to their owners; no affiliation.</p>
-    <p><a href="https://github.com/bifrost0x/snaphound/blob/main/SECURITY.md">Security</a> <a href="https://github.com/bifrost0x/snaphound/tree/main/docs">Documentation</a> <a href="https://github.com/bifrost0x/snaphound/releases">Releases</a></p>
+    <p><a href="https://github.com/bifrost0x/snaphound/blob/main/SECURITY.md">Security</a> <a href="guides/">Guides</a> <a href="docs/">Documentation</a> <a href="https://github.com/bifrost0x/snaphound/releases">Releases</a></p>
   </div>
 </footer>
 </body>

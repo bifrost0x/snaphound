@@ -130,7 +130,7 @@ The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the main branch, a 
 repository, run `make image` and set `SNAPHOUND_IMAGE=snaphound:local` in `.env`. Dockhand can deploy the same file
 straight from Git; see [Install](docs/install.md#dockhand).
 
-On Proxmox VE, `deploy/proxmox-lxc.sh` creates an unprivileged LXC container; `deploy/install.sh` installs a
+On Proxmox VE, one block of commands [creates an unprivileged LXC container](docs/install.md#proxmox-ve); `deploy/install.sh` installs a
 hardened systemd service on Debian 13. See [docs/install.md](docs/install.md).
 
 ## Verdicts
@@ -159,6 +159,15 @@ how it did on real systems and simulated attacks.
 [Architecture](docs/architecture.md) ·
 [Security](SECURITY.md) ·
 [Contributing](CONTRIBUTING.md)
+
+## Guides
+
+They help without Snaphound too:
+[Alert when a Proxmox backup did not run](https://bifrost0x.github.io/snaphound/guides/proxmox-backup-server-missing-backup-alert.html) ·
+[Detect encrypted files in restic, Borg and Kopia backups](https://bifrost0x.github.io/snaphound/guides/detect-encrypted-files-in-backups.html) ·
+[Find the last clean backup after ransomware](https://bifrost0x.github.io/snaphound/guides/find-last-clean-backup.html) ·
+[Notice a half-empty backup](https://bifrost0x.github.io/snaphound/guides/half-empty-backup.html) ·
+[What a PBS verify job checks](https://bifrost0x.github.io/snaphound/guides/proxmox-backup-server-verify.html)
 
 ## License
 
