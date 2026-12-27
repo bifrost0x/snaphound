@@ -55,7 +55,7 @@ RUN set -eu; mkdir -p /out/licenses/restic /out/licenses/kopia; \
 # A tmpfs mounted over /run/snaphound without options belongs to root and takes
 # its mode from the directory here. The service keeps its files one level
 # below, in a directory of its own that nobody else can read.
-FROM alpine:3.24 AS runtime-base
+FROM alpine:3.25 AS runtime-base
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates borgbackup yara openssh-client-default \
     && addgroup -g 10001 snaphound \
