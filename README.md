@@ -23,7 +23,7 @@ Self-hosted inspection of Proxmox Backup Server, Proxmox VE dumps, restic, Kopia
 Backups fail quietly: a drive was not mounted, a folder was deleted, a file can no longer be read, or something encrypted your data.
 Snaphound reads the backups you already have, tells you when one goes bad, and names the last good one.
 
-![The start page after an alarm](docs/screenshots/overview.png)
+![The page of a machine after an alarm](docs/screenshots/workload.png)
 
 The backups of a machine are a trail of paw prints, one per day with a backup and the newest on the right. The hound
 stands at the last clean one, marked green, and points when something bad comes after it. Drag the ring along the trail
@@ -80,7 +80,7 @@ to go back further; the page shows what a restore would bring and what you would
 - **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. The kind, the
   count and a short excerpt of the place are stored, with the value and all digits around it masked.
 
-![Help after a finding](docs/screenshots/workload.png)
+![Home with the state of all machines](docs/screenshots/overview.png)
 
 ## What it is not
 
