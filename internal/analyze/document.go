@@ -21,7 +21,7 @@ const docLimit = 16 << 20
 // DocLimit is the size up to which a document is read for its text.
 const DocLimit = docLimit
 
-var docExts = extSet("docx docm dotx xlsx xlsm pptx odt ods odp pdf doc xls ppt")
+var docExts = extSet("docx docm dotx dotm xlsx xlsm xltx pptx pptm ppsx potx odt ods odp pdf doc xls ppt")
 
 func extOf(name string) string {
 	base := name[strings.LastIndexAny(name, `/\`)+1:]
@@ -130,8 +130,14 @@ func pdfText(data []byte) []byte {
 	}
 	// The names by which a dictionary calls fonts, its own and those of the
 	// dictionaries it refers to for them.
+	// A file may name one large dictionary on every page; the work on names
+	// ends where a real document never gets.
+	budget := 4 * docLimit
 	var namesIn func(dict []byte, depth int, into map[string]*pdfCodes)
 	namesIn = func(dict []byte, depth int, into map[string]*pdfCodes) {
+		if budget -= len(dict); budget < 0 {
+			return
+		}
 		for _, m := range pdfNamedRef.FindAllSubmatch(dict, -1) {
 			ref := atoi(m[2])
 			if f := fonts[ref]; f != nil {
@@ -181,9 +187,16 @@ func pdfText(data []byte) []byte {
 	return out[:min(len(out), headSize)]
 }
 
+// atoi reads a number of up to nine digits; anything else is -1.
 func atoi(b []byte) int {
+	if len(b) == 0 || len(b) > 9 {
+		return -1
+	}
 	n := 0
 	for _, c := range b {
+		if c < '0' || c > '9' {
+			return -1
+		}
 		n = n*10 + int(c-'0')
 	}
 	return n
@@ -193,13 +206,19 @@ func atoi(b []byte) int {
 // streams included.
 func pdfObjects(data []byte) map[int]pdfObject {
 	objs := map[int]pdfObject{}
-	unpacked := 0
+	unpacked, next := 0, 0
 	for _, m := range pdfObjHead.FindAllSubmatchIndex(data, pdfMaxObjects) {
+		// What looks like an object inside another one is its content. Left
+		// out, the file is gone through once however many there are.
+		if m[0] < next {
+			continue
+		}
 		id, body := atoi(data[m[2]:m[3]]), data[m[1]:]
 		end := bytes.Index(body, []byte("endobj"))
 		if end < 0 {
 			break
 		}
+		next = m[1] + end
 		// Looked for up to there only, so that a file of many objects
 		// without a stream is not searched to its end for each of them.
 		at := bytes.Index(body[:end], []byte("stream"))
@@ -243,7 +262,7 @@ func pdfObjects(data []byte) map[int]pdfObject {
 			continue
 		}
 		n, first := pdfCount.FindSubmatch(o.dict), pdfFirst.FindSubmatch(o.dict)
-		if n == nil || first == nil || atoi(first[1]) > len(o.stream) {
+		if n == nil || first == nil || atoi(first[1]) < 0 || atoi(first[1]) > len(o.stream) {
 			continue
 		}
 		// The head lists the number and the place of every object.
@@ -254,9 +273,9 @@ func pdfObjects(data []byte) map[int]pdfObject {
 			if i+3 < len(head) {
 				to = atoi(head[i+3])
 			}
-			if from <= to && to <= len(rest) {
-				if _, known := objs[atoi(head[i])]; !known {
-					objs[atoi(head[i])] = pdfObject{dict: rest[from:to]}
+			if id := atoi(head[i]); id >= 0 && from >= 0 && from <= to && to <= len(rest) {
+				if _, known := objs[id]; !known {
+					objs[id] = pdfObject{dict: rest[from:to]}
 				}
 			}
 		}
@@ -313,6 +332,8 @@ func utf16Text(b []byte) string {
 // pdfCodeTable reads the table of a font from its ToUnicode stream.
 func pdfCodeTable(s []byte) *pdfCodes {
 	t := &pdfCodes{width: 1, text: map[uint32]string{}}
+	// More codes than any font has, however often a table names them.
+	left := 1 << 17
 	for _, block := range pdfMapBlock.FindAllSubmatch(s, -1) {
 		var hex [][]byte
 		for _, m := range pdfHex.FindAllSubmatch(block[2], -1) {
@@ -322,21 +343,23 @@ func pdfCodeTable(s []byte) *pdfCodes {
 			t.width = len(hex[0])
 		}
 		if string(block[1]) == "bfchar" {
-			for i := 0; i+1 < len(hex); i += 2 {
+			for i := 0; i+1 < len(hex) && left > 0; i += 2 {
 				t.text[code(hex[i])] = utf16Text(hex[i+1])
+				left--
 			}
 			continue
 		}
 		// A range names its first and last code and the character of the
 		// first; the others follow in order. Ranges that list every
 		// character are rare and are left out.
-		for i := 0; i+2 < len(hex) && len(t.text) < 1<<17; i += 3 {
+		for i := 0; i+2 < len(hex) && left > 0; i += 3 {
 			from, to := code(hex[i]), code(hex[i+1])
 			first := []rune(utf16Text(hex[i+2]))
 			if len(first) == 0 || to < from || to-from > 0xffff {
 				continue
 			}
-			for c := from; c <= to; c++ {
+			for c := from; c <= to && left > 0; c++ {
+				left--
 				last := first[len(first)-1] + rune(c-from)
 				t.text[c] = string(first[:len(first)-1]) + string(last)
 			}
@@ -356,7 +379,7 @@ func appendPDFStrings(out, s []byte, fonts map[string]*pdfCodes) []byte {
 			out = append(out, raw...)
 			return
 		}
-		for i := 0; i+font.width <= len(raw); i += font.width {
+		for i := 0; i+font.width <= len(raw) && len(out) < headSize; i += font.width {
 			out = append(out, font.text[code(raw[i:i+font.width])]...)
 		}
 	}
@@ -442,7 +465,8 @@ func appendPDFStrings(out, s []byte, fonts map[string]*pdfCodes) []byte {
 // alongLine tells whether the number before a move, its distance down the
 // page, is zero.
 func alongLine(before []byte) bool {
-	before = bytes.TrimRight(before, " \t\r\n")
+	// A number is short; the stream before it is not gone through again.
+	before = bytes.TrimRight(before[max(0, len(before)-64):], " \t\r\n")
 	from := bytes.LastIndexAny(before, " \t\r\n") + 1
 	last := before[from:]
 	return len(last) > 0 && len(bytes.Trim(last, "0.+-")) == 0

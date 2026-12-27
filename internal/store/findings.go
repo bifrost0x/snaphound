@@ -473,7 +473,7 @@ type BrokenDump struct {
 func (s *Store) BrokenDumps(ctx context.Context, since time.Time) ([]BrokenDump, error) {
 	rows, err := s.r.QueryContext(ctx,
 		`SELECT f.id, f.snapshot_id, w.name, f.path FROM findings f JOIN workloads w ON w.id = f.workload_id
-		 WHERE f.status = 'open' AND f.engine = ? AND f.severity = 'high' AND f.created_at >= ?
+		 WHERE f.status = 'open' AND f.gone = 0 AND f.engine = ? AND f.severity = 'high' AND f.created_at >= ?
 		 ORDER BY f.id LIMIT 500`, EngineIntegrity, since.Unix())
 	if err != nil {
 		return nil, err

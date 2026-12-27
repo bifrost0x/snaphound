@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -125,4 +126,37 @@ func FuzzDocumentText(f *testing.F) {
 			t.Errorf("%d bytes of text", n)
 		}
 	})
+}
+
+// A backup holds whatever an attacker put there. A PDF made to cost time or
+// memory is read in the time of an ordinary one, and none stops the scan.
+func TestHostilePDFsAreReadQuickly(t *testing.T) {
+	big := strings.Repeat("x", 1<<20)
+	ranges := "beginbfrange\n" + strings.Repeat("<0000> <FFFF> <0041>\n", 100000) + "endbfrange"
+	pages := ""
+	for i := 10; i < 20010; i++ {
+		pages += fmt.Sprintf("%d 0 obj\n<< /Type /Page /Resources 2 0 R >>\nendobj\n", i)
+	}
+	cases := map[string]string{
+		"objects inside one object": strings.Repeat("1 0 obj\n", 40000) + strings.Repeat(" ", 8<<20) + "endobj",
+		"moves without a space":     "1 0 obj\n<< >>\nstream\nBT" + strings.Repeat("Td", 1<<20) + "ET\nendstream\nendobj",
+		"ranges named again":        "1 0 obj\n<< /ToUnicode 2 0 R >>\nendobj\n2 0 obj\n<< >>\nstream\n" + ranges + "\nendstream\nendobj",
+		"long text for one code": "1 0 obj\n<< /ToUnicode 2 0 R >>\nendobj\n2 0 obj\n<< >>\nstream\nbeginbfchar\n<41> <" +
+			strings.Repeat("0041", 1<<18) + ">\nendbfchar\nendstream\nendobj\n" +
+			"3 0 obj\n<< /Type /Page /Contents 4 0 R /F1 1 0 R >>\nendobj\n4 0 obj\n<< >>\nstream\nBT /F1 1 Tf (" +
+			strings.Repeat("A", 1<<20) + ") Tj ET\nendstream\nendobj",
+		"one dictionary on every page": "2 0 obj\n<< /Font 3 0 R /X (" + big + ") >>\nendobj\n" + pages,
+		"numbers too long to be places": "1 0 obj\n<< /Type /ObjStm /N 2 /First 60 >>\nstream\n" +
+			"5 99999999999999999999 6 18446744073709551615                  rest of it\nendstream\nendobj",
+	}
+	for name, pdf := range cases {
+		start := time.Now()
+		out := DocumentText("a.pdf", []byte("%PDF-1.7\n"+pdf))
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: took %s", name, d)
+		}
+		if len(out) > headSize {
+			t.Errorf("%s: %d bytes of text", name, len(out))
+		}
+	}
 }

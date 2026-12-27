@@ -46,7 +46,7 @@ const (
 // programs, holds long runs of digits that pass for card numbers.
 var sensitiveExts = extSet(
 	"txt text md markdown rst adoc org rtf tex csv tsv eml vcf html htm " +
-		"docx docm dotx xlsx xlsm pptx odt ods odp pdf doc xls ppt " +
+		"docx docm dotx dotm xlsx xlsm xltx pptx pptm ppsx potx odt ods odp pdf doc xls ppt " +
 		"json jsonc json5 yaml yml toml ini cfg conf cnf config properties env xml plist tf tfvars tfstate sql ldif reg " +
 		"pem key ppk asc p8 pk8 ovpn netrc npmrc pypirc pgpass " +
 		"sh bash zsh fish ps1 psm1 bat cmd py rb pl php js mjs cjs ts jsx tsx go java kt cs c h cpp rs swift lua r groovy gradle")

@@ -27,7 +27,7 @@ import { formatNumber, plural } from '../lib/format';
 import { headline } from '../lib/headline';
 import { verdictLabel } from '../lib/labels';
 import { looksOf, timezone } from '../lib/hound';
-import { alarms, isBad, machinesOf, type Machine } from '../lib/machines';
+import { alarms, emptied, isBad, machinesOf, type Machine } from '../lib/machines';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -75,6 +75,7 @@ function ActivityItem({ item: a }: { item: Activity }) {
 const SHOWN = 12;
 /** What needs a look comes first; what is not scanned yet has nothing to show. */
 function urgency(w: Machine): number {
+  if (emptied(w)) return 3;
   if (w.latest_id === null) return 6;
   if (alarms(w)) return w.verdict === 'infected' ? 0 : 1;
   if (isBad(w)) return 2;
@@ -87,11 +88,13 @@ function Tile({ machine: w, reading }: { machine: Machine; reading: boolean }) {
     <Link to={`/workloads/${w.id}`} className={alarms(w) ? 'tile tile-bad' : 'tile'}>
       <strong>{visible(w.name)}</strong>
       <span className="tile-state">
-        {w.latest_id === null
-          ? reading
-            ? 'Being read now'
-            : 'Waiting to be read'
-          : `${verdictLabel[w.verdict]}${isBad(w) && !alarms(w) ? ', seen' : ''}`}
+        {emptied(w)
+          ? 'No backup left'
+          : w.latest_id === null
+            ? reading
+              ? 'Being read now'
+              : 'Waiting to be read'
+            : `${verdictLabel[w.verdict]}${isBad(w) && !alarms(w) ? ', seen' : ''}`}
       </span>
       <span className="tile-clean">
         {w.overdue ? (

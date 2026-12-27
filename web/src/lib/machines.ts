@@ -28,6 +28,7 @@ function join(files: Workload, disks: Workload): Machine {
     last_clean_id: both && files.last_clean_at !== earlier(files.last_clean_at, disks.last_clean_at) ? disks.last_clean_id : lead.last_clean_id,
     last_clean_at: both ? earlier(files.last_clean_at, disks.last_clean_at) : lead.last_clean_at,
     open_findings: files.open_findings + disks.open_findings,
+    snapshots: files.snapshots + disks.snapshots,
     pending: files.pending + disks.pending,
     overdue: files.overdue || disks.overdue,
     unscanned: files.unscanned ?? disks.unscanned,
@@ -48,6 +49,9 @@ export function machinesOf(list: Workload[]): Machine[] {
   }
   return out;
 }
+
+/** Every backup of the machine was removed from where it was kept. */
+export const emptied = (w: Workload) => w.snapshots === 0;
 
 export const isBad = (w: Workload) => w.verdict === 'infected' || w.verdict === 'suspicious';
 

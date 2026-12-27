@@ -25,11 +25,15 @@ func (s *Service) recheckLoop(ctx context.Context) {
 	defer s.wg.Done()
 	t := time.NewTicker(recheckEvery)
 	defer t.Stop()
+	docsFailed := ""
 	for {
 		if err := s.RecheckFindings(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Warn("read the files of findings again", "error", err)
 		}
-		if err := s.readStoredDocuments(ctx); err != nil && ctx.Err() == nil {
+		// A backup that does not answer is tried again each time and
+		// reported once.
+		if err := s.readStoredDocuments(ctx); err != nil && ctx.Err() == nil && err.Error() != docsFailed {
+			docsFailed = err.Error()
 			s.Log.Warn("read the documents of stored backups", "error", err)
 		}
 		select {

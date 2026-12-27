@@ -34,6 +34,13 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
       text: `Snaphound cannot read the backups of ${name}. It still tells you when one is missing or of an unusual size.`,
     };
   }
+  if (w.snapshots === 0) {
+    return {
+      tone: 'none',
+      title: `${short} has no backup left`,
+      text: `Every backup of ${name} was removed from where it was kept. Snaphound shows what is there, so its findings went with them.`,
+    };
+  }
   if (w.latest_id === null || !newest) {
     return { tone: 'none', title: `${short} is not scanned yet`, text: `The result for ${name} follows after the first scan.` };
   }

@@ -101,7 +101,7 @@ const (
 // ruled out. The order is random, so that findings whose backup does not
 // answer cannot keep the others waiting.
 func (s *Store) RecheckDue(ctx context.Context, set string, limit int) ([]RecheckItem, error) {
-	return s.recheckItems(ctx, `f.recheck_set <> ? AND (f.status <> ? OR f.status_by = ?) ORDER BY random() LIMIT ?`,
+	return s.recheckItems(ctx, `f.gone = 0 AND f.recheck_set <> ? AND (f.status <> ? OR f.status_by = ?) ORDER BY random() LIMIT ?`,
 		set, StatusFalsePositive, NoMatchBy, limit)
 }
 
