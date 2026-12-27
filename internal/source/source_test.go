@@ -438,3 +438,18 @@ func TestAnUnreadableRotatingDirectoryIsNewEveryTime(t *testing.T) {
 		t.Errorf("two snapshots share an identity: %v", ids)
 	}
 }
+
+func TestKopiaGetsOnlyHostKeysItReads(t *testing.T) {
+	list := "# from ssh-keyscan\n" +
+		"nas ssh-ed25519 AAAAC3Nz\n" +
+		"nas ssh-mldsa44-ed25519 AAAAFnNz\n" +
+		"@cert-authority *.example ecdsa-sha2-nistp256 AAAAE2Vj comment\n" +
+		"nas ssh-rsa\n"
+	want := "nas ssh-ed25519 AAAAC3Nz\n@cert-authority *.example ecdsa-sha2-nistp256 AAAAE2Vj comment"
+	if got := kopiaHostKeys(list); got != want {
+		t.Errorf("got %q", got)
+	}
+	if got := kopiaHostKeys("nas ssh-mldsa44-ed25519 AAAAFnNz\n"); got != "" {
+		t.Errorf("a list without a key Kopia reads: %q", got)
+	}
+}

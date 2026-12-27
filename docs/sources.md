@@ -152,7 +152,8 @@ minutes until it answers. Meanwhile nobody knows whether backups are missing the
 ## SSH host keys
 
 SSH and SFTP sources need the server's host keys. Paste **all** lines that `ssh-keyscan nas` prints and compare
-the fingerprints with the server's own. Unknown or changed keys are refused.
+the fingerprints with the server's own. Unknown or changed keys are refused. Kopia is handed the ed25519, ecdsa and
+rsa lines only; it reads no other kind.
 
 ## What has been tested
 
