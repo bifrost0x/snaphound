@@ -124,8 +124,12 @@ func (a *Analyzer) Finish(name string) Result {
 	if a.blocks > 0 {
 		r.HighFraction = float64(a.highBlk) / float64(a.blocks)
 	}
-	if a.sensitive && r.Type.Class == ClassText {
+	if secrets, numbers := SensitiveIn(name); a.sensitive && secrets && r.Type.Class == ClassText {
 		r.Sensitive = FindSensitive(a.head)
+		if !numbers {
+			delete(r.Sensitive, SensIBAN)
+			delete(r.Sensitive, SensCard)
+		}
 		for category := range r.Sensitive {
 			if r.Excerpts == nil {
 				r.Excerpts = map[string]string{}

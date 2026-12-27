@@ -1,3 +1,4 @@
+import { alarms, machinesOf, type Machine } from '../lib/machines';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { errorText } from '../api/client';
@@ -120,8 +121,10 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
  * an affected machine say it in their own heading.
  */
 function AlarmStrip({ overview: o, pathname }: { overview: Overview; pathname: string }) {
-  const bad = o.workloads.filter((w) => w.verdict === 'infected' || w.verdict === 'suspicious');
-  if (bad.length === 0 || pathname === '/' || bad.some((w) => pathname === `/workloads/${w.id}`)) return null;
+  // Findings marked as seen end the alarm, here as on Home.
+  const bad = machinesOf(o.workloads).filter(alarms);
+  const shown = (w: Machine) => pathname === `/workloads/${w.id}` || pathname === `/workloads/${w.disks?.id}`;
+  if (bad.length === 0 || pathname === '/' || bad.some(shown)) return null;
   const one = bad.length === 1 ? bad[0]! : null;
   return (
     <Link className="alarm-strip" to={one ? `/workloads/${one.id}` : '/'}>

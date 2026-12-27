@@ -22,7 +22,7 @@ for (const width of [390, 1440]) {
   await page.getByLabel('User name').fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('e2e admin password');
   await page.keyboard.press('Enter');
-  await page.getByRole('heading', { level: 1, name: /looks encrypted/ }).waitFor();
+  await page.getByRole('heading', { level: 1, name: /needs? attention/ }).waitFor();
   // Only from here on: without a session the page gets a 401, which is an error to the browser.
   page.on('console', (m) => m.type() === 'error' && report(m.text()));
   page.on('pageerror', (err) => report(err.message));

@@ -650,7 +650,7 @@ main {
   background: none;
   color: var(--muted);
   text-align: start;
-  cursor: pointer;
+  text-decoration: none;
 }
 
 .tile:first-child {
@@ -665,10 +665,6 @@ main {
   outline-offset: -3px;
 }
 
-.tile[aria-pressed='true'] {
-  background: var(--raised);
-}
-
 .tile strong {
   color: var(--text);
   font-size: var(--text-lg);
@@ -676,7 +672,7 @@ main {
   overflow-wrap: anywhere;
 }
 
-.tile[aria-pressed='true'] strong {
+.tile:hover strong {
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 5px;
@@ -1456,36 +1452,220 @@ progress::-moz-progress-bar {
   transform-origin: 128px 192px;
 }
 
-.scene-ok .hound-tail {
-  animation: wag 260ms ease-in-out 8 alternate;
+/* What the hound is doing. Every part turns about its own joint. */
+
+.hound-jaw {
+  fill: var(--fur-shade);
+  transform-origin: 70px 30px;
 }
 
-.scene.is-busy .hound-head {
-  animation: sniff 700ms ease-in-out infinite alternate;
+.hound-woof,
+.hound-puffs {
+  opacity: 0;
+}
+
+.hound-woof {
+  fill: none;
+  stroke: var(--text);
+  stroke-linecap: round;
+  stroke-width: 7;
+}
+
+.hound-puffs {
+  fill: var(--text);
+}
+
+.hound-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 5.2s ease-in-out infinite;
+}
+
+.hound-wag .hound-tail {
+  animation: wag 280ms ease-in-out infinite alternate;
+}
+
+.hound-idle .hound-tail {
+  animation: sway 2.6s ease-in-out infinite alternate;
+}
+
+.hound-wait .hound-head {
+  animation: tilt 4.5s ease-in-out infinite;
+}
+
+/* Nose to the ground, short breaths, and the tail keeps time. */
+.hound-sniff .hound-head {
+  transform: rotate(30deg);
+  animation: sniff 640ms ease-in-out infinite alternate;
+}
+
+.hound-sniff .hound-tail {
+  animation: sway 900ms ease-in-out infinite alternate;
+}
+
+.hound-sniff .hound-puffs circle {
+  animation: puff 1280ms ease-out infinite;
+}
+
+.hound-sniff .hound-puffs {
+  opacity: 0.75;
+}
+
+.hound-sniff .hound-puffs circle:nth-child(2) {
+  animation-delay: 220ms;
+}
+
+.hound-sniff .hound-puffs circle:nth-child(3) {
+  animation-delay: 440ms;
+}
+
+/* Three barks, then it holds the point until the next round. */
+.hound-bark .hound-head {
+  animation: bark-head 5s ease-out infinite;
+}
+
+.hound-bark .hound-jaw {
+  animation: bark-jaw 5s ease-out infinite;
+}
+
+.hound-bark .hound-woof {
+  animation: bark-sound 5s ease-out infinite;
+}
+
+.hound-bark .hound-tail {
+  animation: quiver 140ms linear infinite alternate;
 }
 
 @keyframes wag {
   from {
-    transform: rotate(-5deg);
+    transform: rotate(-6deg);
   }
 
   to {
-    transform: rotate(9deg);
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes sway {
+  from {
+    transform: rotate(-2deg);
+  }
+
+  to {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes quiver {
+  from {
+    transform: rotate(-1.2deg);
+  }
+
+  to {
+    transform: rotate(1.2deg);
+  }
+}
+
+@keyframes blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes tilt {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  65%,
+  90% {
+    transform: rotate(-11deg);
   }
 }
 
 @keyframes sniff {
   from {
-    transform: rotate(0deg);
+    transform: rotate(27deg);
   }
 
   to {
-    transform: rotate(7deg);
+    transform: rotate(35deg);
   }
 }
 
-.tile.tile-bad,
-.tile.tile-bad[aria-pressed='true'] {
+@keyframes puff {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+
+  25% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(16px, 10px);
+  }
+}
+
+@keyframes bark-head {
+  0%,
+  8%,
+  16%,
+  24%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  4%,
+  12%,
+  20% {
+    transform: rotate(-13deg);
+  }
+}
+
+@keyframes bark-jaw {
+  0%,
+  8%,
+  16%,
+  24%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  4%,
+  12%,
+  20% {
+    transform: rotate(17deg);
+  }
+}
+
+@keyframes bark-sound {
+  0%,
+  8%,
+  16%,
+  24%,
+  100% {
+    opacity: 0;
+  }
+
+  4%,
+  12%,
+  20% {
+    opacity: 1;
+  }
+}
+
+.tile.tile-bad {
   --text: #fff3e6;
   --muted: #ffd9cc;
   --border-strong: #ffd9cc;
@@ -1655,6 +1835,52 @@ progress::-moz-progress-bar {
   padding: 26px 28px;
   border-radius: 24px;
   background: var(--raised);
+}
+
+.folders-path,
+.folders-here {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.folders-here {
+  font-weight: 620;
+}
+
+.folder-list {
+  border-top: 1px solid var(--border);
+}
+
+.folder-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.folder-open {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.folder-open strong {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.folder-open:hover strong {
+  text-decoration: underline;
 }
 
 .confirm h2 {

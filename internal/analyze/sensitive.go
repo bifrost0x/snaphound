@@ -20,12 +20,16 @@ const (
 )
 
 var (
-	rePrivateKey = regexp.MustCompile(`-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----`)
-	reAWSKey     = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
-	reGitHub     = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b`)
-	reSlack      = regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}\b`)
-	reIBAN       = regexp.MustCompile(`^[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`)
-	reCard       = regexp.MustCompile(`^(?:[0-9][ -]?){12,18}[0-9]\b`)
+	// The line that announces a key counts only with a key behind it. The line
+	// alone also stands in lists of file types and in manuals. The line break
+	// may be a written one, as in a key inside JSON.
+	rePrivateKey = regexp.MustCompile(`-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----` +
+		`(?:\r?\n|\\+n)(?:[A-Za-z-]+: [^\n\\]*(?:\r?\n|\\+n))*(?:\r?\n|\\+n)?[A-Za-z0-9+/=]{32,}`)
+	reAWSKey = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
+	reGitHub = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b`)
+	reSlack  = regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}\b`)
+	reIBAN   = regexp.MustCompile(`^[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`)
+	reCard   = regexp.MustCompile(`^(?:[0-9][ -]?){12,18}[0-9]\b`)
 )
 
 // The longest matches of reIBAN and reCard, and one byte for the word boundary.
@@ -33,6 +37,72 @@ const (
 	maxIBAN = 4 + 7*5 + 5 + 1
 	maxCard = 18*2 + 1 + 1
 )
+
+// The files people write and edit by hand: notes, tables, configuration, data
+// and scripts. Sensitive data is looked for in these alone. Everything else
+// that happens to be text, such as fonts, drawings, logs and the resources of
+// programs, holds long runs of digits that pass for card numbers.
+var sensitiveExts = extSet(
+	"txt text md markdown rst adoc org rtf tex csv tsv eml vcf html htm " +
+		"json jsonc json5 yaml yml toml ini cfg conf cnf config properties env xml plist tf tfvars tfstate sql ldif reg " +
+		"pem key ppk asc p8 pk8 ovpn netrc npmrc pypirc pgpass " +
+		"sh bash zsh fish ps1 psm1 bat cmd py rb pl php js mjs cjs ts jsx tsx go java kt cs c h cpp rs swift lua r groovy gradle")
+
+func extSet(list string) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range strings.Fields(list) {
+		out[e] = true
+	}
+	return out
+}
+
+// SensitiveIn tells what is looked for in a file of that name: keys and
+// tokens, and numbers of accounts and cards. A file without an extension, or
+// one whose name begins with a dot, is where keys and tokens are kept:
+// id_ed25519, .env, .netrc. Numbers are looked for only where the extension
+// says that people write the file.
+func SensitiveIn(name string) (secrets, numbers bool) {
+	base := name[strings.LastIndexAny(name, "/\\")+1:]
+	dot := strings.LastIndexByte(base, '.')
+	if dot <= 0 {
+		return true, false
+	}
+	if sensitiveExts[strings.ToLower(base[dot+1:])] {
+		return true, true
+	}
+	// .env.local, .npmrc.bak
+	return base[0] == '.', false
+}
+
+// StillSensitive tells which of the categories found earlier in a file would
+// still be reported, without reading the file again: by its name, and for a
+// private key by the excerpt, which shows whether a key followed the line that
+// announces one.
+func StillSensitive(name string, counts map[string]int, excerpt string) map[string]int {
+	secrets, numbers := SensitiveIn(name)
+	out := map[string]int{}
+	for category, n := range counts {
+		switch category {
+		case SensIBAN, SensCard:
+			if numbers {
+				out[category] = n
+			}
+		default:
+			if secrets {
+				out[category] = n
+			}
+		}
+	}
+	if _, rest, ok := strings.Cut(excerpt, "PRIVATE KEY"); ok {
+		if _, rest, ok = strings.Cut(rest, "-----"); ok {
+			// Behind a key the line ends, or a written line break follows.
+			if rest = strings.TrimSpace(rest); rest != "" && rest[0] != '\\' {
+				delete(out, SensPrivateKey)
+			}
+		}
+	}
+	return out
+}
 
 // FindSensitive counts sensitive-data hits per category in text. It runs over
 // the start of every text file, so the expressions are applied only where the
@@ -134,8 +204,11 @@ func Excerpt(text []byte, category string) string {
 		if loc := re.FindIndex(text); loc != nil {
 			from, to = loc[0], loc[1]
 		}
-		if category == SensPrivateKey {
-			keep = func(m []byte) string { return string(m) } // the line that announces a key is not one
+		if category == SensPrivateKey && from >= 0 {
+			// The line that announces a key is not one; the key behind it is
+			// masked like everything else near the hit.
+			to = from + 5 + bytes.Index(text[from+5:to], []byte("-----")) + 5
+			keep = func(m []byte) string { return string(m) }
 		}
 	}
 	if from < 0 {

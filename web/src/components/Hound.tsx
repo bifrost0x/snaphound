@@ -14,6 +14,7 @@ const raisedLeg =
 function Head() {
   return (
     <>
+      <path className="hound-jaw" d="M70 30C100 36 134 32 158 20C162 30 156 40 142 44C120 50 92 50 74 46Z" />
       <path
         className="hound-fur"
         d="M-46 34C-62-8-40-58 8-64C40-67 62-52 80-34C112-28 146-22 168-12C184-4 184 18 170 28C140 44 96 48 62 48C30 62-20 66-46 34Z"
@@ -21,23 +22,48 @@ function Head() {
       <path className="hound-cream" d="M96 47C92 26 112 6 142 2C160 0 178 4 180 12C180 20 176 25 170 28C150 39 122 45 96 47Z" />
       <path className="hound-nose" d="M150-19C166-26 188-16 188-2C188 10 176 14 168 8C160 2 152-8 150-19Z" />
       <path className="hound-line" d="M78 25C108 30 140 26 160 15M42-43Q56-50 68-40" />
-      <ellipse className="hound-nose" cx="56" cy="-24" rx="7.5" ry="8.5" />
-      <circle className="hound-glint" cx="58.5" cy="-27" r="2.3" />
+      <g className="hound-eye">
+        <ellipse className="hound-nose" cx="56" cy="-24" rx="7.5" ry="8.5" />
+        <circle className="hound-glint" cx="58.5" cy="-27" r="2.3" />
+      </g>
       <path className="hound-ear" d="M-10-54C18-58 28-34 26-4C24 36 18 78-8 84C-36 88-48 52-42 16C-38-16-34-48-10-54Z" />
       <path className="hound-line" d="M-10-36C6-20 6 30-8 62M-24-14C-20 10-22 36-22 54" />
+      <path className="hound-woof" d="M204-22L232-34M210 8H244M204 36L230 50" />
+      <g className="hound-puffs">
+        <circle cx="200" cy="18" r="5" />
+        <circle cx="216" cy="34" r="6.5" />
+        <circle cx="236" cy="24" r="4" />
+      </g>
     </>
   );
 }
 
 /**
+ * What the hound is doing: it sniffs while backups are read, barks at a
+ * finding, wags over clean backups, waits with a tilted head while nothing is
+ * connected, and otherwise stands and breathes.
+ */
+export type Mood = 'sniff' | 'bark' | 'wag' | 'wait' | 'idle';
+
+/**
  * The hound. It points, with a raised paw and a stiff tail, when there is
  * something ahead of it. The collar has the colour of the verdict.
  */
-export function Hound({ pointing, collar = 'none', className = 'hound-small' }: { pointing?: boolean; collar?: Tone; className?: string }) {
+export function Hound({
+  pointing,
+  collar = 'none',
+  mood = 'idle',
+  className = 'hound-small',
+}: {
+  pointing?: boolean;
+  collar?: Tone;
+  mood?: Mood;
+  className?: string;
+}) {
   const id = useId();
   const leg = pointing ? raisedLeg : frontLeg;
   return (
-    <svg className={`hound ${className}`} viewBox="0 20 540 374" aria-hidden="true">
+    <svg className={`hound hound-${mood} ${className}`} viewBox="0 20 540 374" aria-hidden="true">
       <clipPath id={`${id}body`}>
         <path d={body} />
       </clipPath>

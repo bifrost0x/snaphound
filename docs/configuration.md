@@ -21,7 +21,7 @@ interface.
 | `SNAPHOUND_MAX_FILE_SIZE` | `4G` | larger files are not read |
 | `SNAPHOUND_ENGINE_MAX_SIZE` | `64M` | larger files are analysed but not passed to YARA and ClamAV |
 | `SNAPHOUND_SENSITIVE_DATA` | `true` | look for keys, tokens, IBANs and card numbers |
-| `SNAPHOUND_CLAMD` | | `host:port` or socket path of clamd |
+| `SNAPHOUND_CLAMD` | | `host:port` or socket path of a clamd of your own. Empty means the one of the compose file, `clamav:3310`. Whether ClamAV is used is a switch under *Protection* |
 | `SNAPHOUND_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 `compose.yaml` adds `SNAPHOUND_BACKUPS`, `SNAPHOUND_BIND`, `SNAPHOUND_PORT`, `SNAPHOUND_UID`, `SNAPHOUND_GID`

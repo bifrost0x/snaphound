@@ -95,20 +95,14 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
 export function Stage({
   workload: w,
   nights,
-  overall,
   breadcrumb,
   note,
-  busy,
 }: {
   workload: Workload;
   nights: Night[];
-  /** Said instead while this workload raises no alarm, for an answer that covers all of them. */
-  overall?: { title: string; clean: boolean };
   /** The way back, on the page of the workload itself. */
   breadcrumb?: ReactNode;
   note?: ReactNode;
-  /** Something is being read, whichever machine it belongs to. */
-  busy?: boolean;
 }) {
   const steps = useMemo(() => trailOf(w, nights), [w, nights]);
   const best = steps.findIndex((r) => r.look === 'best');
@@ -121,16 +115,22 @@ export function Stage({
   const found = chosen === null ? -1 : steps.findIndex((r) => r.id === chosen);
   const at = found >= 0 ? found : start;
   const step = steps[at];
-  const { tone, title, text } = story(w, steps);
-  const calm = overall && tone !== 'bad';
+  const told = story(w, steps);
+  // Findings marked as seen leave the backups as they are and end the alarm.
+  const seen = told.tone === 'bad' && w.open_findings === 0 && !w.told;
+  const tone = seen ? 'none' : told.tone;
+  const title = seen ? `${told.title}, marked as seen` : told.title;
+  const { text } = told;
   const select = (i: number) => setChosen(steps[i]?.id ?? null);
   const clean = step && (step.look === 'clean' || step.look === 'best');
   const unit = w.kind === 'image' ? 'block' : 'file';
   const lost = step ? daysSince(step.taken_at) : 0;
 
+  const reading = steps.some((r) => r.state === 'scanning');
+
   return (
     <section className="stage">
-      <Scene tone={calm ? (overall.clean ? 'ok' : 'none') : tone} busy={busy || steps.some((r) => r.state === 'scanning')}>
+      <Scene tone={tone} busy={reading}>
         <div className="stage-head">
           <div className="stage-text">
             {breadcrumb && (
@@ -138,19 +138,19 @@ export function Stage({
                 {breadcrumb}
               </nav>
             )}
-            <h1 className="stage-title">{calm ? overall.title : title}</h1>
-            <p className="stage-lead">{calm && overall.clean ? 'Nothing was found in the newest backups.' : text}</p>
+            <h1 className="stage-title">{title}</h1>
+            <p className="stage-lead">{text}</p>
             {note && <p className="stage-note">{note}</p>}
           </div>
           {step && w.latest_id !== null && (
             <div className="button-row">
-              {best >= 0 && !calm && (
+              {best >= 0 && (
                 <Button variant={tone === 'bad' ? 'primary' : 'default'} disabled={!clean || step.gone} onClick={() => setRestoring(step)}>
                   Restore {when(step)}
                 </Button>
               )}
               {!breadcrumb ? (
-                <ButtonLink to={`/workloads/${w.id}`}>{calm ? 'Look at the backups' : 'All backups of it'}</ButtonLink>
+                <ButtonLink to={`/workloads/${w.id}`}>All backups of it</ButtonLink>
               ) : (
                 <ButtonLink to={`/snapshots/${step.id}`}>Open this backup</ButtonLink>
               )}
@@ -161,7 +161,8 @@ export function Stage({
         <div className="hound-ground" style={{ '--place': placeOf(at, steps.length) } as CSSProperties}>
           <Hound
             className="hound-stage"
-            pointing={steps.slice(Math.max(0, at)).some((r) => isBad(r.look))}
+            mood={reading ? 'sniff' : tone === 'bad' ? 'bark' : tone === 'ok' ? 'wag' : 'idle'}
+            pointing={!reading && steps.slice(Math.max(0, at)).some((r) => isBad(r.look))}
             collar={clean ? 'ok' : step && isBad(step.look) ? 'bad' : 'none'}
           />
         </div>

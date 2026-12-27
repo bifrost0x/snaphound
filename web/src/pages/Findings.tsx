@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, errorText, query } from '../api/client';
 import type { Finding, FindingStatus, Overview, Page, Workload } from '../api/types';
 import { useFeedback } from '../components/Dialog';
-import { FindingDrawer, RuleName, checkAgain, presence, ruledOutReason, secondCheck } from '../components/FindingDrawer';
+import { FindingDrawer, RuleName, askedText, checkAgain, presence, ruledOutReason, secondCheck } from '../components/FindingDrawer';
 import {
   Async,
   Button,
@@ -122,7 +122,7 @@ export function Findings() {
   const checkAll = async () => {
     setBusy(true);
     try {
-      const outcomes = await checkAgain(picked);
+      const { outcomes, asked } = await checkAgain(picked);
       const count = (o: string) => outcomes.filter((x) => x === o).length;
       const parts = [
         count('ruled_out') > 0 && `${count('ruled_out')} ruled out`,
@@ -132,7 +132,7 @@ export function Findings() {
       ].filter(Boolean);
       await findings.reload();
       setPicked([]);
-      toast(`Read again: ${parts.join(', ')}`);
+      toast(`Checked again: ${parts.join(', ')}.${askedText[asked]}`);
     } catch (err) {
       toast(errorText(err), 'error');
     }

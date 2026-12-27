@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"maps"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -105,11 +107,62 @@ func TestRansomNames(t *testing.T) {
 func TestSensitiveDataCountsOnlyValidValues(t *testing.T) {
 	got := FindSensitive([]byte("iban DE89 3704 0044 0532 0130 00 and DE89370400440532013000\n" +
 		"broken DE00370400440532013000\ncard 4111 1111 1111 1111, not a card 4111 1111 1111 1112\n" +
-		"-----BEGIN OPENSSH PRIVATE KEY-----\n"))
+		"-----BEGIN OPENSSH PRIVATE KEY-----\n" + strings.Repeat("b3Blbn", 10) + "\n"))
 	if got["iban"] < 1 || got["payment_card"] != 1 || got["private_key"] != 1 {
 		t.Errorf("counts: %v", got)
 	}
 	if n := FindSensitive([]byte("DE00370400440532013000 4111111111111112")); len(n) != 0 {
 		t.Errorf("invalid values counted: %v", n)
+	}
+}
+
+func TestSensitiveDataIsLookedForWherePeopleWrite(t *testing.T) {
+	card := []byte("total 4111 1111 1111 1111\ntoken ghp_" + strings.Repeat("a", 36) + "\n")
+	for name, want := range map[string]string{
+		"/home/a/notes.txt":       "github_token payment_card",
+		"/srv/app/config.JSON":    "github_token payment_card",
+		"/home/a/.env.local":      "github_token",
+		"/home/a/.ssh/id_ed25519": "github_token",
+		"/opt/game/data.soe":      "",
+		"/usr/share/fonts/a.sfd":  "",
+		"/var/log/app-json.log":   "",
+		"/srv/www/logo.svg":       "",
+	} {
+		got := slices.Sorted(maps.Keys(run(t, name, card, 4096).Sensitive))
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s: %v, want %q", name, got, want)
+		}
+	}
+	// The line that announces a key is no key: a list of file types names it too.
+	// Put together here, so that a search for keys in this repository finds none.
+	begin := func(kind string) string { return "-----BEGIN " + kind + "PRIVATE KEY" }
+	mime := []byte(`<match value="` + begin("") + `-----" type="string" offset="0"/>` + "\n")
+	if got := run(t, "/usr/share/mime/packages/freedesktop.org.xml", mime, 4096).Sensitive; len(got) != 0 {
+		t.Errorf("a list of file types: %v", got)
+	}
+	for _, key := range []string{
+		begin("RSA ") + "-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\n" + strings.Repeat("Qk1x", 16) + "\n",
+		begin("PGP ") + " BLOCK-----\r\n\r\n" + strings.Repeat("lQOY", 16) + "\r\n",
+		`{"private_key": "` + begin("") + `-----\nMIIEvQ` + strings.Repeat("IBAD", 10) + `\n"}`,
+	} {
+		if got := run(t, "/home/a/key.pem", []byte(key), 4096).Sensitive; got[SensPrivateKey] != 1 {
+			t.Errorf("%q: %v", key[:40], got)
+		}
+	}
+}
+
+func TestWhatWasFoundEarlierIsJudgedByTheSameRule(t *testing.T) {
+	both := map[string]int{SensCard: 2, SensPrivateKey: 1}
+	for _, c := range []struct{ name, excerpt, want string }{
+		{"/a/notes.txt", "", "payment_card private_key"},
+		{"/a/data.soe", "", ""},
+		{"/a/id_rsa", "-----BEGIN RSA " + "PRIVATE KEY-----", "private_key"},
+		{"/a/sa.json", `{"key":"-----BEGIN ` + `PRIVATE KEY-----\\nQkQ…"}`, "payment_card private_key"},
+		{"/a/mime.xml", `<match value="-----BEGIN ` + `PRIVATE KEY-----" type="string"/>`, "payment_card"},
+	} {
+		got := strings.Join(slices.Sorted(maps.Keys(StillSensitive(c.name, both, c.excerpt))), " ")
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }

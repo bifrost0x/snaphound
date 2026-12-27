@@ -1,0 +1,115 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestTheTwoHalvesOfAVirtualMachineKnowEachOther(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src, err := st.CreateSource(ctx, Source{Name: "a", Kind: "pbs", Config: map[string]string{}, IntervalSec: 3600, Backfill: 100, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Hour)
+	if _, err := st.SyncSnapshots(ctx, src, 100, []DiscoveredSnapshot{
+		{WorkloadKey: "\x1fvm/100", WorkloadName: "vm/100", WorkloadKind: "image", NativeID: "1", TakenAt: at},
+		{WorkloadKey: "\x1fvm/100\x1ffiles", WorkloadName: "vm/100 (files)", WorkloadKind: "files", NativeID: "1", TakenAt: at},
+		{WorkloadKey: "\x1fct/101", WorkloadName: "ct/101", WorkloadKind: "files", NativeID: "2", TakenAt: at},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.WorkloadSummaries(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	for _, w := range list {
+		ids[w.Name] = w.ID
+	}
+	for _, w := range list {
+		var want int64
+		switch w.Name {
+		case "vm/100":
+			want = ids["vm/100 (files)"]
+		case "vm/100 (files)":
+			want = ids["vm/100"]
+		}
+		if (want == 0) != (w.TwinID == nil) || (want != 0 && *w.TwinID != want) {
+			t.Errorf("%s: twin %v, want %d", w.Name, w.TwinID, want)
+		}
+	}
+}
+
+func TestStoredSensitiveFindingsFollowAChangedRule(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src, err := st.CreateSource(ctx, Source{Name: "a", Kind: "dir", Config: map[string]string{}, IntervalSec: 3600, Backfill: 100, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SyncSnapshots(ctx, src, 100, []DiscoveredSnapshot{
+		{WorkloadKey: "w", WorkloadName: "w", WorkloadKind: "files", NativeID: "1", TakenAt: time.Now().Add(-time.Hour)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for path, detail := range map[string]string{
+		"gone":    `{"payment_card":3,"excerpt":"x"}`,
+		"less":    `{"payment_card":3,"github_token":1,"excerpt":"x"}`,
+		"kept":    `{"iban":2,"excerpt":"y"}`,
+		"malware": `{}`,
+	} {
+		kind, rule := KindSensitive, "payment_card"
+		if path == "malware" {
+			kind = KindMalware
+		}
+		if _, err := st.w.ExecContext(ctx,
+			`INSERT INTO findings (workload_id, snapshot_id, kind, severity, engine, rule, path, detail, created_at)
+			 VALUES (1, 1, ?, 'info', 'patterns', ?, ?, ?, 0)`, kind, rule, path, detail); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed, err := st.ReviseSensitive(ctx, func(_ string, counts map[string]int, _ string) map[string]int {
+		delete(counts, "payment_card")
+		return counts
+	})
+	if err != nil || removed != 1 {
+		t.Fatal(removed, err)
+	}
+	rows, err := st.r.QueryContext(ctx, `SELECT path, rule, detail FROM findings ORDER BY path`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var path, rule, detail string
+		if err := rows.Scan(&path, &rule, &detail); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, path+" "+rule+" "+detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`kept payment_card {"iban":2,"excerpt":"y"}`, `less github_token {"github_token":1}`, `malware payment_card {}`}
+	if len(got) != len(want) {
+		t.Fatalf("left: %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("finding %d: %s, want %s", i, got[i], want[i])
+		}
+	}
+}

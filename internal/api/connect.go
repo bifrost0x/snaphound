@@ -23,20 +23,9 @@ type foundSource struct {
 }
 
 func (s *Server) discoverSources(w http.ResponseWriter, r *http.Request, _ *principal) error {
-	existing, err := s.Store.Sources(r.Context())
+	used, stores, err := s.connected(r.Context())
 	if err != nil {
 		return err
-	}
-	used, stores := map[string]bool{}, map[string]bool{}
-	for _, src := range existing {
-		for _, key := range []string{"path", "repository"} {
-			if p := src.Config[key]; p != "" {
-				used[realPath(strings.TrimPrefix(p, "local:"))] = true
-			}
-		}
-		if src.Kind == "pbs" {
-			stores[src.Config["datastore"]] = true
-		}
 	}
 	found, partial := s.Svc.Discover(r.Context())
 	out := make([]foundSource, len(found))
@@ -44,6 +33,59 @@ func (s *Server) discoverSources(w http.ResponseWriter, r *http.Request, _ *prin
 		out[i] = foundSource{f, used[f.Path], f.Kind == "pbs" && stores[f.Values["datastore"]]}
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"found": out, "partial": partial, "roots": s.Svc.Roots()})
+	return nil
+}
+
+// connected tells which local folders and which datastores a source reads
+// already.
+func (s *Server) connected(ctx context.Context) (folders, stores map[string]bool, err error) {
+	existing, err := s.Store.Sources(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	folders, stores = map[string]bool{}, map[string]bool{}
+	for _, src := range existing {
+		for _, key := range []string{"path", "repository"} {
+			if p := src.Config[key]; p != "" {
+				folders[realPath(strings.TrimPrefix(p, "local:"))] = true
+			}
+		}
+		if src.Kind == "pbs" {
+			stores[src.Config["datastore"]] = true
+		}
+	}
+	return folders, stores, nil
+}
+
+// browseFolders lists the folders in one directory below the allowed roots,
+// for choosing where a backup is.
+func (s *Server) browseFolders(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	dir := r.URL.Query().Get("path")
+	if dir == "roots" {
+		dir = ""
+	}
+	list, err := s.Svc.Browse(dir)
+	if err != nil {
+		return bad("%s", err)
+	}
+	used, _, err := s.connected(r.Context())
+	if err != nil {
+		return err
+	}
+	connected := []string{}
+	for _, f := range list.Folders {
+		if used[f.Path] {
+			connected = append(connected, f.Path)
+		}
+	}
+	if used[list.Path] {
+		connected = append(connected, list.Path)
+	}
+	s.writeJSON(w, http.StatusOK, struct {
+		source.Folders
+		// Connected lists the folders shown here that a source reads already.
+		Connected []string `json:"connected"`
+	}{list, connected})
 	return nil
 }
 

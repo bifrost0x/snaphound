@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -214,4 +216,79 @@ func borgConfig(p string) bool {
 	defer f.Close()
 	line, _ := bufio.NewReader(io.LimitReader(f, 64)).ReadString('\n')
 	return strings.TrimSpace(line) == "[repository]"
+}
+
+// Folder is one directory in the list of the folder chooser.
+type Folder struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	// Found says what the directory holds, if that can be told from outside.
+	Found *Found `json:"found,omitempty"`
+}
+
+// Folders is what the folder chooser shows of one directory.
+type Folders struct {
+	Path string `json:"path"`
+	// Parent is empty where the allowed roots end.
+	Parent  string   `json:"parent"`
+	Found   *Found   `json:"found,omitempty"`
+	Folders []Folder `json:"folders"`
+	// Cut means that the directory has more entries than are listed.
+	Cut bool `json:"cut"`
+}
+
+const browseFolders = 300
+
+// Browse lists the directories in dir, which has to be below an allowed
+// root, and says which of them hold backups. An empty dir stands for the
+// roots themselves. Nothing but the names of directories leaves the server.
+func Browse(roots []string, dir string) (Folders, error) {
+	env := Env{AllowedRoots: roots}
+	out := Folders{Folders: []Folder{}}
+	if dir == "" {
+		if len(roots) != 1 {
+			for _, root := range roots {
+				if p, err := localPath(env, root); err == nil {
+					out.Folders = append(out.Folders, folderAt(p, p))
+				}
+			}
+			return out, nil
+		}
+		dir = roots[0]
+	}
+	p, err := localPath(env, dir)
+	if err != nil {
+		return out, err
+	}
+	l, ok := listDir(p)
+	if !ok {
+		return out, fmt.Errorf("the folder \"%s\" cannot be read", dir)
+	}
+	out.Path, out.Cut = p, l.cut
+	if _, err := localPath(env, filepath.Dir(p)); err == nil && filepath.Dir(p) != p {
+		out.Parent = filepath.Dir(p)
+	} else if len(roots) > 1 {
+		out.Parent = "roots"
+	}
+	if f, ok := recognise(p, l); ok {
+		out.Found = &f
+	}
+	sort.Strings(l.dirs)
+	if len(l.dirs) > browseFolders {
+		l.dirs, out.Cut = l.dirs[:browseFolders], true
+	}
+	for _, name := range l.dirs {
+		out.Folders = append(out.Folders, folderAt(name, filepath.Join(p, name)))
+	}
+	return out, nil
+}
+
+func folderAt(name, p string) Folder {
+	f := Folder{Name: name, Path: p}
+	if l, ok := listDir(p); ok {
+		if found, ok := recognise(p, l); ok {
+			f.Found = &found
+		}
+	}
+	return f
 }

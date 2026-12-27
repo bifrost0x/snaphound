@@ -123,8 +123,8 @@ Open <http://127.0.0.1:8484>, enter the setup code and create the administrator.
 loopback address until you change `SNAPHOUND_BIND`.
 
 *Connect a backup* lists what was found in the folder from `SNAPHOUND_BACKUPS`; the rest asks for an address and a
-password or token. To look for known malware from the first scan on, turn that on under *Protection* before. For ClamAV
-set `SNAPHOUND_CLAMD=clamav:3310` in `.env` and start with `docker compose --profile clamav up -d`.
+password or token. To look for known malware from the first scan on, turn that on under *Protection* before. The virus
+scanner ClamAV is switched on there as well; nothing has to be set for it.
 
 The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the main branch, a version number such as `0.1.1` stays on that release. To build it yourself, clone the
 repository, run `make image` and set `SNAPHOUND_IMAGE=snaphound:local` in `.env`. Dockhand can deploy the same file

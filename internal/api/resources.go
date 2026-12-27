@@ -74,6 +74,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/sources", s.guard(admin, s.createSource))
 	m.HandleFunc("POST "+v+"/sources/test", s.guard(admin, s.testSource))
 	m.HandleFunc("GET "+v+"/sources/discover", s.guard(admin, s.discoverSources))
+	m.HandleFunc("GET "+v+"/sources/browse", s.guard(admin, s.browseFolders))
 	m.HandleFunc("POST "+v+"/sources/pbs/certificate", s.guard(admin, s.pbsCertificate))
 	m.HandleFunc("POST "+v+"/sources/pbs/datastores", s.guard(admin, s.pbsDatastores))
 	m.HandleFunc("PUT "+v+"/sources/{id}", s.guard(admin, s.updateSource))
@@ -104,6 +105,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/channels/{id}/test", s.guard(admin, s.testChannel))
 
 	m.HandleFunc("PUT "+v+"/heartbeat", s.guard(admin, s.setHeartbeat))
+	m.HandleFunc("GET "+v+"/virustotal", s.guard(anyRole, s.getVirusTotal))
+	m.HandleFunc("PUT "+v+"/virustotal", s.guard(admin, s.setVirusTotal))
+	m.HandleFunc("PUT "+v+"/clamav", s.guard(admin, s.setClam))
 	m.HandleFunc("GET "+v+"/expected", s.guard(anyRole, s.listExpected))
 	m.HandleFunc("PUT "+v+"/expected", s.guard(admin, s.setExpected))
 
@@ -753,7 +757,7 @@ func (s *Server) recheckFindings(w http.ResponseWriter, r *http.Request, p *prin
 	if len(in.IDs) == 0 || len(in.IDs) > recheckLimit {
 		return bad("name 1 to %d findings", recheckLimit)
 	}
-	results, err := s.Svc.RecheckNow(r.Context(), in.IDs)
+	results, asked, err := s.Svc.RecheckNow(r.Context(), in.IDs)
 	if errors.Is(err, service.ErrNoEngines) {
 		return &httpError{http.StatusConflict, err.Error()}
 	}
@@ -779,8 +783,8 @@ func (s *Server) recheckFindings(w http.ResponseWriter, r *http.Request, p *prin
 		}
 		out = append(out, result{id, outcome})
 	}
-	s.audit(r, p, "finding.recheck", fmt.Sprintf("%d findings", len(in.IDs)), fmt.Sprintf("%d without a match any more", ruledOut))
-	s.writeJSON(w, http.StatusOK, map[string]any{"results": out})
+	s.audit(r, p, "finding.recheck", fmt.Sprintf("%d findings", len(in.IDs)), fmt.Sprintf("%d ruled out", ruledOut))
+	s.writeJSON(w, http.StatusOK, map[string]any{"results": out, "virustotal": asked})
 	return nil
 }
 
@@ -1158,6 +1162,54 @@ func (s *Server) setExpected(w http.ResponseWriter, r *http.Request, p *principa
 	}
 	s.audit(r, p, "expected.set", "", strconv.Itoa(len(in.Names)))
 	return s.listExpected(w, r, p)
+}
+
+func (s *Server) getVirusTotal(w http.ResponseWriter, r *http.Request, _ *principal) error {
+	on, err := s.Svc.VirusTotalOn(r.Context())
+	if err != nil {
+		return err
+	}
+	s.writeJSON(w, http.StatusOK, map[string]bool{"enabled": on})
+	return nil
+}
+
+func (s *Server) setVirusTotal(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Key string `json:"key"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	in.Key = strings.TrimSpace(in.Key)
+	if err := s.Svc.SetVirusTotalKey(r.Context(), in.Key); err != nil {
+		return bad("%s", err.Error())
+	}
+	detail := "key stored"
+	if in.Key == "" {
+		detail = "key removed"
+	}
+	s.audit(r, p, "virustotal.key", "", detail)
+	return s.getVirusTotal(w, r, p)
+}
+
+// setClam switches the virus scanner on or off.
+func (s *Server) setClam(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if err := s.Svc.SetClam(r.Context(), in.Enabled); err != nil {
+		return err
+	}
+	detail := "off"
+	if in.Enabled {
+		detail = "on"
+	}
+	s.audit(r, p, "clamav.switch", "", detail)
+	s.writeJSON(w, http.StatusOK, s.Svc.Engines.Status())
+	return nil
 }
 
 func (s *Server) setHeartbeat(w http.ResponseWriter, r *http.Request, p *principal) error {

@@ -148,18 +148,26 @@ type Status struct {
 
 // Manager builds Sets and answers status queries.
 type Manager struct {
-	runDir   string
-	clamAddr string
+	runDir string
 
-	mu  sync.Mutex
-	cur *Set
-	st  Status
+	mu       sync.Mutex
+	clamAddr string
+	cur      *Set
+	st       Status
 }
 
 // NewManager creates a Manager. clamAddr is "host:port", a unix socket path,
 // or empty to disable ClamAV.
 func NewManager(runDir, clamAddr string) *Manager {
 	return &Manager{runDir: runDir, clamAddr: clamAddr, st: Status{Problem: "The signature engines have not been loaded yet."}}
+}
+
+// SetClam changes where clamd is reached; empty turns ClamAV off. It takes
+// effect with the next Build.
+func (m *Manager) SetClam(addr string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.clamAddr = addr
 }
 
 // The tokens of a rule in which the word include has no meaning, and the word
@@ -444,10 +452,13 @@ func (m *Manager) Status() Status {
 // ClamChanged reports whether ClamAV came up, went away or loaded other
 // signatures since the last Build.
 func (m *Manager) ClamChanged(ctx context.Context) bool {
-	if m.clamAddr == "" {
+	m.mu.Lock()
+	addr := m.clamAddr
+	m.mu.Unlock()
+	if addr == "" {
 		return false
 	}
-	v, err := clamVersion(ctx, m.clamAddr)
+	v, err := clamVersion(ctx, addr)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return (err == nil) != m.st.ClamAvailable || v != m.st.ClamVersion

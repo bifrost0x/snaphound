@@ -6,7 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A finding with a hash has a link that opens the hash on virustotal.com.
+- VirusTotal as a second source, off by default. With a key of your own under *Own rules → VirusTotal*, *Check again*
+  asks VirusTotal about a file whose finding still matches and has only one source. Three or more scanners that flag
+  it confirm the finding; a file known there for a month or more that no scanner flags rules it out. Only the SHA-256
+  is sent, never a file.
+
 ### Changed
+
+- Connecting a backup that lies in a folder no longer asks for a path. Snaphound shows the folders it can read, says
+  which of them hold backups or a repository of the chosen program, and takes one with a click. This goes for
+  folders and snapshots, Proxmox VE dumps, restic, Borg and Kopia; for a repository elsewhere it asks for the address
+  and then the password.
+
+- Sensitive data is looked for only in files people write: notes, tables, configuration, data, key files and scripts.
+  Fonts, drawings, logs and the resources of programs no longer show up with card numbers. A private key counts
+  only with the key behind the line that announces it. Stored findings that no longer fit are removed at the first
+  start; `docs/detection.md` has the list.
+
+- The virus scanner is a switch under *Protection*, off by default. The compose file starts ClamAV without a profile
+  and without a setting; it sleeps with next to no memory until the switch is on, and again once it is off. An
+  installation that set `SNAPHOUND_CLAMD` before keeps scanning with ClamAV until somebody uses the switch.
+
+- *Home* shows the state of all machines at once and no longer that of the machine chosen in the list below. A machine
+  in the list opens its own page with its backups.
+- A virtual machine from Proxmox Backup Server is one entry on *Home* and under *Machines*, with the worse result of
+  its files and its disks, where it was two before.
+- A machine whose findings are all marked as seen no longer turns *Home* red. It is listed as *Infected, seen* or
+  *Suspicious, seen*; its backups keep their result.
+
+- The hound shows what Snaphound is doing: it sniffs along the ground while a backup is read, barks at a finding,
+  wags when everything is clean and tilts its head while it waits for the first source. With reduced motion it
+  holds the pose and does not move.
+
+- A backup that was removed from its source is no longer listed, and its findings go with it once no backup that is
+  left holds their file. Before, both stayed with the note *no longer in the repository*. If the backups come back,
+  so do they; nothing is deleted from the database.
 
 - On a phone the panel of a finding keeps its two options for a false positive behind one line, so that the details
   stay readable above the buttons.

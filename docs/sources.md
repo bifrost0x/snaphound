@@ -7,6 +7,11 @@ what guarantees it.
 snapshot directories in them. Links are not followed. The search only reads names and, for Borg, its
 configuration file. Everything else is asked for step by step; what is rarely needed is under *More options*.
 
+Choosing a kind instead asks, for a backup in a folder, which folder it is. Snaphound lists the folders below
+`SNAPHOUND_ALLOWED_ROOTS` one level at a time and says for each whether it holds backups or a repository; only the
+names of folders are read for this. A folder it does not recognise can still be taken, and a path can be entered by
+hand. With Docker the folders are those below `SNAPHOUND_BACKUPS`.
+
 *Machines → Connected backups* tells whether Snaphound's own access could delete backups. It is known for Proxmox
 Backup Server, from the rights of the token, and for local directories. For everything else it cannot be told without trying, so the page
 says that. It does not tell what other users of the storage may do.
@@ -48,8 +53,10 @@ datastores the token may read are then offered in a list.
   notes of the group or, without those, of the newest backup, where Proxmox VE writes the name of the guest. The gate
   for copies accepts the ID alone as before.
 - Container and host backups are read file by file, in both archive formats.
-- Virtual machines are listed as two machines. One compares the disks by block and reads block contents only when an unusual
-  share of them changed. The other, named `vm/100 (files)`, holds the files inside the disks; see below.
+- A virtual machine is read in two ways. One compares the disks by block and reads block contents only when an unusual
+  share of them changed. The other holds the files inside the disks; see below. *Home* and *Machines* list it once,
+  with the worse result of the two, and its page links to the comparison of the disks. Findings and alerts name the
+  half they belong to; the one with the files is called `vm/100 (files)`.
 - Host backups that hold file archives and disk images are read for the files only. Those with nothing but disk
   images are listed as a machine of their own.
 - Hard links are listed once, under the name that holds the data.
