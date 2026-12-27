@@ -21,10 +21,11 @@ All notable changes to this project are documented here. The format follows
   folders and snapshots, Proxmox VE dumps, restic, Borg and Kopia; for a repository elsewhere it asks for the address
   and then the password.
 
-- Sensitive data is looked for only in files people write: notes, tables, configuration, data, key files and scripts.
-  Fonts, drawings, logs and the resources of programs no longer show up with card numbers. A private key counts
-  only with the key behind the line that announces it. Stored findings that no longer fit are removed at the first
-  start; `docs/detection.md` has the list.
+- Sensitive data is looked for in the files people write, and only in those. New are Word, Excel, PowerPoint,
+  OpenDocument and PDF files, whose text is unpacked for it; the documents of the newest backup of each machine are
+  read once after the update. No longer looked at are fonts, drawings, logs and the resources of programs, which
+  showed up with card numbers. A private key counts only with the key behind the line that announces it. Stored
+  findings that no longer fit are removed at the first start; `docs/detection.md` has the list.
 
 - The virus scanner is a switch under *Protection*, off by default. The compose file starts ClamAV without a profile
   and without a setting; it sleeps with next to no memory until the switch is on, and again once it is off. An

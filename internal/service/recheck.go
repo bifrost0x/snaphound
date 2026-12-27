@@ -29,6 +29,9 @@ func (s *Service) recheckLoop(ctx context.Context) {
 		if err := s.RecheckFindings(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Warn("read the files of findings again", "error", err)
 		}
+		if err := s.readStoredDocuments(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Warn("read the documents of stored backups", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return

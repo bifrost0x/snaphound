@@ -14,6 +14,7 @@ import (
 func run(t *testing.T, name string, data []byte, chunk int) Result {
 	t.Helper()
 	a := New(true)
+	a.Named(name)
 	for len(data) > 0 {
 		n := min(chunk, len(data))
 		if _, err := a.Write(data[:n]); err != nil {

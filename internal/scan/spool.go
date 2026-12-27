@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 
 	"github.com/bifrost0x/snaphound/internal/analyze"
@@ -92,23 +91,6 @@ func (c *checks) start(ctx context.Context, sp *spool) {
 func (c *checks) wait() error {
 	c.wg.Wait()
 	return c.err
-}
-
-func topCategory(counts map[string]int) string {
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if counts[keys[i]] != counts[keys[j]] {
-			return counts[keys[i]] > counts[keys[j]]
-		}
-		return keys[i] < keys[j]
-	})
-	if len(keys) == 0 {
-		return ""
-	}
-	return keys[0]
 }
 
 // nameIndicators inspects the names of added and renamed files: ransom note

@@ -89,3 +89,26 @@ func (s *Store) ReviseSensitive(ctx context.Context, still func(path string, cou
 	})
 	return removed, err
 }
+
+// EachVersionIn calls fn for every file that the backup with that sequence
+// number of a workload holds.
+func (s *Store) EachVersionIn(ctx context.Context, workloadID, seq int64, fn func(id int64, path string, size int64, sha string) error) error {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT id, path, size, sha256 FROM file_versions
+		 WHERE workload_id = ? AND first_seq <= ? AND (last_seq IS NULL OR last_seq >= ?) AND sha256 <> ''`, workloadID, seq, seq)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, size int64
+		var path, sha string
+		if err := rows.Scan(&id, &path, &size, &sha); err != nil {
+			return err
+		}
+		if err := fn(id, path, size, sha); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}

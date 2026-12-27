@@ -251,20 +251,29 @@ No list is loaded unless you add it.
 ## Sensitive data
 
 Snaphound points out files that hold private keys, access tokens, IBANs and card numbers, so that you know which
-backups to guard. They are no alarm and do not change the result of a backup. It looks only into text, in its first
-mebibyte, and only in files that people write and edit:
+backups to guard. They are no alarm and do not change the result of a backup. It looks into the files that people
+write and edit, and into nothing else:
 
-- Keys and tokens: notes and tables (`txt`, `md`, `csv`), configuration and data (`json`, `yaml`, `toml`, `ini`,
-  `conf`, `env`, `xml`, `sql`), key files (`pem`, `key`, `ppk`), scripts and source code, and files without an
-  extension or with a name that begins with a dot, such as `id_ed25519`, `.env` and `.netrc`.
-- IBANs and card numbers: the same files with an extension. Not those without one.
+- Text, in its first mebibyte: notes and tables (`txt`, `md`, `csv`, `rtf`, `html`), configuration and data (`json`,
+  `yaml`, `toml`, `ini`, `conf`, `env`, `xml`, `sql`), key files (`pem`, `key`, `ppk`), scripts and source code.
+- Documents up to 16 MiB: Word, Excel and PowerPoint (`docx`, `xlsx`, `pptx` and the older `doc`, `xls`, `ppt`),
+  OpenDocument (`odt`, `ods`, `odp`) and PDF. Their text is unpacked in memory; no file is written and no other
+  program is started.
+- Files without an extension or with a name that begins with a dot, such as `id_ed25519`, `.env` and `.netrc`, for
+  keys and tokens only.
 
 Everything else that happens to be text is left out: fonts, drawings, logs, and the resources of programs and games.
-Their long runs of digits pass every check a card number has to pass. A private key counts only if the key follows
-the line that announces it; the line alone also stands in lists of file types.
+Nobody writes into those, and their long runs of digits pass every check a card number has to pass. A private key
+counts only if the key follows the line that announces it; the line alone also stands in lists of file types.
 
-Findings that were stored under the earlier rule and no longer fit are removed with the first start of a version
-that has this rule. Word, Excel and PDF files are compressed and are not read for sensitive data.
+The rule holds for what is stored as well. Findings under the earlier rule that no longer fit are removed with the
+first start of a version that has this rule. The documents of the newest backup of each machine are read once in the
+background, so that they do not wait until somebody changes them; a machine whose source does not answer is tried
+again every five minutes.
+
+Not everything in a document can be read. A PDF that is a scan holds pictures and no text, an encrypted document
+shows nothing, and a PDF whose fonts come without the table that names their letters stays closed. In a
+spreadsheet a card number typed as a number and not as text is stored in a form that is not recognised.
 
 ## Incomplete snapshots
 

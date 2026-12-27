@@ -2,8 +2,10 @@ package analyze
 
 import (
 	"bytes"
+	"maps"
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -44,6 +46,7 @@ const (
 // programs, holds long runs of digits that pass for card numbers.
 var sensitiveExts = extSet(
 	"txt text md markdown rst adoc org rtf tex csv tsv eml vcf html htm " +
+		"docx docm dotx xlsx xlsm pptx odt ods odp pdf doc xls ppt " +
 		"json jsonc json5 yaml yml toml ini cfg conf cnf config properties env xml plist tf tfvars tfstate sql ldif reg " +
 		"pem key ppk asc p8 pk8 ovpn netrc npmrc pypirc pgpass " +
 		"sh bash zsh fish ps1 psm1 bat cmd py rb pl php js mjs cjs ts jsx tsx go java kt cs c h cpp rs swift lua r groovy gradle")
@@ -72,6 +75,18 @@ func SensitiveIn(name string) (secrets, numbers bool) {
 	}
 	// .env.local, .npmrc.bak
 	return base[0] == '.', false
+}
+
+// TopCategory names the category with the most hits, by which a finding is
+// called.
+func TopCategory(counts map[string]int) string {
+	top := ""
+	for _, k := range slices.Sorted(maps.Keys(counts)) {
+		if top == "" || counts[k] > counts[top] {
+			top = k
+		}
+	}
+	return top
 }
 
 // StillSensitive tells which of the categories found earlier in a file would

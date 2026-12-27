@@ -44,6 +44,15 @@ type Analyzer struct {
 	highBlk   int
 	head      []byte
 	sensitive bool
+	// doc keeps a document whole, so that its text can be taken out.
+	doc     []byte
+	keepDoc bool
+}
+
+// Named tells the Analyzer which file it reads, before the first Write. An
+// office document or a PDF is then read for sensitive data too.
+func (a *Analyzer) Named(name string) {
+	a.keepDoc = a.sensitive && IsDocument(name)
 }
 
 // New returns an Analyzer. When sensitive is true the first mebibyte of
@@ -57,6 +66,13 @@ func (a *Analyzer) Write(p []byte) (int, error) {
 	a.h.Write(p)
 	a.size += int64(n)
 
+	if a.keepDoc {
+		if len(a.doc)+n > docLimit {
+			a.keepDoc, a.doc = false, nil
+		} else {
+			a.doc = append(a.doc, p...)
+		}
+	}
 	if want := a.headLimit() - len(a.head); want > 0 {
 		if want > n {
 			want = n
@@ -124,8 +140,12 @@ func (a *Analyzer) Finish(name string) Result {
 	if a.blocks > 0 {
 		r.HighFraction = float64(a.highBlk) / float64(a.blocks)
 	}
-	if secrets, numbers := SensitiveIn(name); a.sensitive && secrets && r.Type.Class == ClassText {
-		r.Sensitive = FindSensitive(a.head)
+	text := a.head
+	if a.keepDoc {
+		text = DocumentText(name, a.doc)
+	}
+	if secrets, numbers := SensitiveIn(name); a.sensitive && secrets && (a.keepDoc || r.Type.Class == ClassText) {
+		r.Sensitive = FindSensitive(text)
 		if !numbers {
 			delete(r.Sensitive, SensIBAN)
 			delete(r.Sensitive, SensCard)
@@ -134,7 +154,7 @@ func (a *Analyzer) Finish(name string) Result {
 			if r.Excerpts == nil {
 				r.Excerpts = map[string]string{}
 			}
-			r.Excerpts[category] = Excerpt(a.head, category)
+			r.Excerpts[category] = Excerpt(text, category)
 		}
 	}
 	return r
