@@ -25,8 +25,8 @@ Snaphound reads the backups you already have, tells you when one goes bad, and n
 
 ![The page of a machine after an alarm](docs/screenshots/workload.png)
 
-The backups of a machine are a trail of paw prints, one per day with a backup and the newest on the right. The hound
-stands at the last clean one, marked green, and points when something bad comes after it. Drag the ring along the trail
+The backups of a machine are a trail of paw prints, one per day with a backup and the newest on the right. The last
+clean one is marked green, and the hound barks as long as something bad comes after it. Drag the ring along the trail
 to go back further; the page shows what a restore would bring and what you would lose.
 
 ## What it does

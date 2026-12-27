@@ -1,12 +1,15 @@
 /* Shell */
 
 .shell {
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
   overflow-x: clip;
 }
 
 .masthead {
   position: relative;
+  width: 100%;
   z-index: 3;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -244,6 +247,28 @@ main {
   padding: var(--main-top) 48px 80px;
 }
 
+/* Every page ends at the same horizon, in the colours of the page. */
+.horizon {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: 150px;
+  margin-top: auto;
+  overflow: hidden;
+}
+
+:root:not([data-theme='light']) .auth .hound {
+  --coat: #3a424a;
+  --coat-far: #272d32;
+  --coat-light: #67717a;
+}
+
+.auth .hound-ground,
+.auth .land {
+  --hound: clamp(220px, 24vw, 360px);
+  height: calc(var(--hound) * 0.6625);
+}
+
 /* Page header */
 
 .page-header {
@@ -324,59 +349,94 @@ main {
   height: auto;
 }
 
-.hound-fur {
-  fill: var(--fur);
+.hound-coat {
+  fill: var(--coat);
 }
 
-.hound-cream {
-  fill: var(--fur-cream);
+.hound-far {
+  fill: var(--coat-far);
 }
 
-.hound-shade {
-  fill: var(--fur-shade);
+.hound-light {
+  fill: var(--coat-light);
 }
 
-.hound-ear {
-  fill: var(--ear);
+.hound-tan {
+  fill: var(--tan);
+}
+
+.hound-tan-far {
+  fill: var(--tan-far);
 }
 
 .hound-nose {
-  fill: var(--nose);
+  fill: #0c0e10;
 }
 
-.hound-glint {
-  fill: #fff;
+.hound-iris {
+  fill: #e9a534;
+}
+
+.hound-tooth,
+.hound-stud {
+  fill: #f6efe2;
+}
+
+.hound-mouth {
+  fill: #4a1512;
+}
+
+.hound-tongue {
+  fill: #c97a6d;
+}
+
+.hound-shine {
+  fill: rgb(255 255 255 / 0.35);
+}
+
+.hound-line,
+.hound-edge,
+.hound-woof,
+.hound-collar {
+  fill: none;
+  stroke-linecap: round;
 }
 
 .hound-line {
-  fill: none;
-  stroke: var(--hair);
-  stroke-linecap: round;
+  stroke: #2b1208;
+  stroke-width: 3.2;
+}
+
+.hound-edge {
+  stroke: var(--coat-light);
   stroke-width: 3;
 }
 
-.hound-tail {
-  fill: none;
-  stroke: var(--ear);
-  stroke-linecap: round;
-  stroke-width: 20;
+.hound-woof {
+  stroke: var(--text);
+  stroke-width: 6;
 }
 
-.hound-tip {
-  stroke: var(--fur-cream);
+.hound-puff {
+  fill: var(--text);
+}
+
+.hound-shadow {
+  display: none;
 }
 
 .hound-collar {
-  fill: none;
-  stroke-width: 20;
+  stroke: var(--collar);
+  stroke-linecap: butt;
+  stroke-width: 17;
 }
 
 .collar-ok {
-  stroke: var(--collar);
+  --collar: #2fc489;
 }
 
 .collar-bad {
-  stroke: var(--collar-bad);
+  --collar: #e2402f;
 }
 
 .trail-prints {
@@ -533,23 +593,20 @@ main {
 }
 
 
-/* The front paws stand on the chosen print, as far as the window allows. */
+/* The hound walks within its own drawing, which starts at the left end of the ground. */
 .hound-ground {
-  --hound: clamp(132px, 15vw, 200px);
-  --at: calc(20px + (100% - 40px) * var(--place, 0.5) - 0.63 * var(--hound));
+  --hound: clamp(176px, 18vw, 264px);
   position: relative;
-  height: calc(var(--hound) * 0.693);
-  margin-top: 20px;
-  border-bottom: 2px solid var(--text);
+  height: calc(var(--hound) * 0.6625);
+  margin-top: max(8px, 158px - var(--hound) * 0.6625);
 }
 
 .hound-stage {
   position: absolute;
   bottom: 0;
-  left: clamp(0px, var(--at), 100% - var(--hound));
+  left: 0;
   width: var(--hound);
   overflow: visible;
-  transition: left 250ms var(--ease);
 }
 
 .stage-head {
@@ -999,44 +1056,18 @@ progress::-moz-progress-bar {
 
 .auth {
   display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 28px;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  gap: 40px;
   max-width: none;
   min-height: 100dvh;
-  padding: 24px 16px;
+  padding: 40px 0 0;
+  overflow: hidden;
 }
 
 .auth-box {
-  position: relative;
-  width: min(380px, 100%);
-}
-
-.auth-hound {
-  width: 168px;
-  border-bottom: 2px solid var(--text);
-}
-
-@media (min-width: 900px) {
-  .auth {
-    position: relative;
-    grid-template-columns: 1fr 1fr;
-    overflow: hidden;
-  }
-
-  .auth-box {
-    grid-column: 2;
-  }
-
-  .auth-hound {
-    position: absolute;
-    top: 50%;
-    right: 54%;
-    display: block;
-    width: min(38vw, 560px);
-    border-bottom: 2px solid var(--text);
-    translate: 0 -50%;
-  }
+  width: min(380px, 100% - 32px);
 }
 
 .auth-box h1 {
@@ -1132,9 +1163,6 @@ progress::-moz-progress-bar {
     padding: var(--main-top) 16px 48px;
   }
 
-  .auth {
-    padding: 24px 16px;
-  }
 }
 
 @media (max-width: 760px) {
@@ -1313,8 +1341,10 @@ progress::-moz-progress-bar {
 .shell:has(.scene) .topbar,
 .scene {
   --flood: #b4c8bc;
-  --hill-far: #a2b9ab;
-  --hill-near: #8da897;
+  --land-ridge: #a5bcae;
+  --land-mist: #c6d6cc;
+  --land-forest: #8aa695;
+  --land-ground: #6f8f7d;
   --text: #0b1f16;
   --muted: #21392d;
   --page: var(--flood);
@@ -1340,8 +1370,10 @@ progress::-moz-progress-bar {
 .shell:has(.scene-ok) .topbar,
 .scene-ok {
   --flood: #1c7350;
-  --hill-far: #186747;
-  --hill-near: #135a3e;
+  --land-ridge: #27805b;
+  --land-mist: #35906a;
+  --land-forest: #145c3f;
+  --land-ground: #0e4630;
   --text: #f3fbf5;
   --muted: #d6f1e2;
   --raised: rgb(243 251 245 / 0.14);
@@ -1361,8 +1393,10 @@ progress::-moz-progress-bar {
 .shell:has(.scene-bad) .topbar,
 .scene-bad {
   --flood: #a8342a;
-  --hill-far: #9a2b21;
-  --hill-near: #882119;
+  --land-ridge: #b54136;
+  --land-mist: #c25549;
+  --land-forest: #8b231a;
+  --land-ground: #6d1911;
   --text: #fff3e6;
   --muted: #ffd9cc;
   --raised: rgb(255 243 230 / 0.14);
@@ -1389,7 +1423,7 @@ progress::-moz-progress-bar {
 }
 
 .shell:has(.scene) .topbar {
-  border-color: var(--hill-near);
+  border-color: var(--land-forest);
 }
 
 .scene {
@@ -1399,23 +1433,47 @@ progress::-moz-progress-bar {
   padding-top: 22px;
 }
 
-.scene-hills {
+/* The land ends below the text, which needs the plain ground. */
+.land {
+  --hound: clamp(176px, 18vw, 264px);
   position: absolute;
   z-index: -1;
-  inset: auto auto 0 50%;
+  bottom: 0;
+  left: 50%;
   width: 100vw;
-  height: 62%;
+  height: max(150px, calc(var(--hound) * 0.6625));
+  overflow: hidden;
   translate: -50% 0;
 }
 
-.hill-far {
-  fill: var(--hill-far);
+.land path {
   transition: fill 250ms var(--ease);
 }
 
-.hill-near {
-  fill: var(--hill-near);
-  transition: fill 250ms var(--ease);
+.land-ridge {
+  fill: var(--land-ridge);
+}
+
+.land-mist {
+  fill: var(--land-mist);
+}
+
+.land-forest {
+  fill: var(--land-forest);
+}
+
+.land-ground {
+  fill: var(--land-ground);
+}
+
+.layer-mist {
+  animation: drift 160s linear infinite;
+}
+
+@keyframes drift {
+  to {
+    transform: translateX(1200px);
+  }
 }
 
 .scene .stage-title {
@@ -1439,192 +1497,8 @@ progress::-moz-progress-bar {
   padding-inline: 20px;
 }
 
-.scene .hound-ground {
-  margin-top: 8px;
-  border-bottom: 0;
-}
-
-/* The hills end below the text, which needs the plain ground. */
-.scene:has(.hound-ground) .scene-hills {
-  height: calc(clamp(132px, 15vw, 200px) * 0.62);
-}
-
 .scene + .goback {
   padding-top: 26px;
-}
-
-.hound-tail {
-  transform-origin: 128px 192px;
-}
-
-/* What the hound is doing. Every part turns about its own joint. */
-
-.hound-jaw {
-  fill: var(--fur-shade);
-  transform-origin: 70px 30px;
-}
-
-.hound-woof,
-.hound-puffs {
-  opacity: 0;
-}
-
-.hound-woof {
-  fill: none;
-  stroke: var(--text);
-  stroke-linecap: round;
-  stroke-width: 7;
-}
-
-.hound-puffs {
-  fill: var(--text);
-}
-
-.hound-eye {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: blink 5.2s ease-in-out infinite;
-}
-
-.hound-wag .hound-tail {
-  animation: wag 280ms ease-in-out infinite alternate;
-}
-
-.hound-idle .hound-tail {
-  animation: sway 2.6s ease-in-out infinite alternate;
-}
-
-.hound-wait .hound-head {
-  animation: tilt 4.5s ease-in-out infinite;
-}
-
-/* Nose to the ground, short breaths, and the tail keeps time. */
-.hound-sniff .hound-head {
-  animation: sniff 2.4s ease-in-out infinite;
-}
-
-.hound-sniff .hound-tail {
-  animation: wag 420ms ease-in-out infinite alternate;
-}
-
-.hound-sniff .hound-puffs circle {
-  animation: puff 1280ms ease-out infinite;
-}
-
-.hound-sniff .hound-puffs {
-  opacity: 0.75;
-}
-
-.hound-sniff .hound-puffs circle:nth-child(2) {
-  animation-delay: 220ms;
-}
-
-.hound-sniff .hound-puffs circle:nth-child(3) {
-  animation-delay: 440ms;
-}
-
-/* Three barks, then it holds the point until the next round. */
-.hound-bark .hound-head {
-  animation: bark-head 5s ease-out infinite;
-}
-
-.hound-bark .hound-jaw {
-  animation: bark-jaw 5s ease-out infinite;
-}
-
-.hound-bark .hound-woof {
-  animation: bark-sound 5s ease-out infinite;
-}
-
-.hound-bark .hound-tail {
-  animation: quiver 140ms linear infinite alternate;
-}
-
-@keyframes wag {
-  from {
-    transform: rotate(-6deg);
-  }
-
-  to {
-    transform: rotate(10deg);
-  }
-}
-
-@keyframes sway {
-  from {
-    transform: rotate(-2deg);
-  }
-
-  to {
-    transform: rotate(4deg);
-  }
-}
-
-@keyframes quiver {
-  from {
-    transform: rotate(-1.2deg);
-  }
-
-  to {
-    transform: rotate(1.2deg);
-  }
-}
-
-@keyframes blink {
-  0%,
-  94%,
-  100% {
-    transform: scaleY(1);
-  }
-
-  97% {
-    transform: scaleY(0.1);
-  }
-}
-
-@keyframes tilt {
-  0%,
-  55%,
-  100% {
-    transform: rotate(0deg);
-  }
-
-  65%,
-  90% {
-    transform: rotate(-11deg);
-  }
-}
-
-/* Along the ground to one side and back, with two short breaths at each end. */
-@keyframes sniff {
-  0%,
-  100% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-
-  8%,
-  20% {
-    transform: translate(0, 0) rotate(-5deg);
-  }
-
-  14%,
-  26% {
-    transform: translate(0, 0) rotate(1deg);
-  }
-
-  50% {
-    transform: translate(-22px, 12px) rotate(9deg);
-  }
-
-  58%,
-  70% {
-    transform: translate(-22px, 12px) rotate(4deg);
-  }
-
-  64%,
-  76% {
-    transform: translate(-22px, 12px) rotate(9deg);
-  }
 }
 
 @keyframes nod {
@@ -1637,90 +1511,13 @@ progress::-moz-progress-bar {
   }
 }
 
-@keyframes puff {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0);
-  }
-
-  25% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate(16px, 10px);
-  }
-}
-
-@keyframes bark-head {
-  0%,
-  8%,
-  16%,
-  24%,
-  100% {
-    transform: rotate(0deg);
-  }
-
-  4%,
-  12%,
-  20% {
-    transform: rotate(-13deg);
-  }
-}
-
-@keyframes bark-jaw {
-  0%,
-  8%,
-  16%,
-  24%,
-  100% {
-    transform: rotate(0deg);
-  }
-
-  4%,
-  12%,
-  20% {
-    transform: rotate(17deg);
-  }
-}
-
-@keyframes bark-sound {
-  0%,
-  8%,
-  16%,
-  24%,
-  100% {
-    opacity: 0;
-  }
-
-  4%,
-  12%,
-  20% {
-    opacity: 1;
-  }
-}
-
-.tile.tile-bad {
-  --text: #fff3e6;
-  --muted: #ffd9cc;
-  --border-strong: #ffd9cc;
-  --clean-fill: #7dffc4;
-  --suspicious-fill: #fff3e6;
-  --infected-fill: #fff3e6;
+.tile-bad .tile-state {
+  justify-self: start;
+  padding: 3px 12px;
+  border-radius: 99px;
   background: #a8342a;
-}
-
-.tile.tile-bad:hover {
-  background: #b63d32;
-}
-
-.tile-bad .tone-bad {
-  color: inherit;
-}
-
-.tile-bad + .tile {
-  border-top-color: transparent;
+  color: #fff3e6;
+  font-weight: 620;
 }
 
 .guard-list {
@@ -2274,7 +2071,7 @@ progress::-moz-progress-bar {
 }
 
 .auth-box:has(.setup-command) {
-  width: min(440px, 100%);
+  width: min(440px, 100% - 32px);
 }
 
 /* Commands that are longer than what they are for */
@@ -2415,4 +2212,25 @@ progress::-moz-progress-bar {
 
 .source-usage progress.low::-moz-progress-bar {
   background: var(--suspicious-fill);
+}
+
+/* The space that is left stands beside the state instead of below it. */
+@media (min-width: 900px) {
+  .source-card:has(.source-usage) {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+
+  .source-card:has(.source-usage) > * {
+    grid-column: 1 / -1;
+  }
+
+  .source-card:has(.source-usage) > :is(.source-state, .source-state + .muted) {
+    grid-column: 1;
+  }
+
+  .source-card > .source-usage {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    align-content: start;
+  }
 }

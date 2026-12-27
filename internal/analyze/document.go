@@ -64,8 +64,11 @@ func officeText(data []byte) []byte {
 		return nil
 	}
 	var out []byte
+	// Parts without text add nothing to out, and an archive can name one
+	// packed part any number of times.
+	unpacked := 0
 	for _, f := range zr.File {
-		if len(out) >= headSize {
+		if len(out) >= headSize || unpacked >= 16*headSize {
 			break
 		}
 		if !officePart.MatchString(f.Name) {
@@ -78,6 +81,7 @@ func officeText(data []byte) []byte {
 		// The limit is on what comes out, whatever the archive says its size is.
 		part, _ := io.ReadAll(io.LimitReader(r, 4*headSize))
 		r.Close()
+		unpacked += len(part)
 		part = xmlTag.ReplaceAll(xmlBreak.ReplaceAll(part, []byte("\n")), nil)
 		out = append(out, html.UnescapeString(string(part))...)
 		out = append(out, '\n')

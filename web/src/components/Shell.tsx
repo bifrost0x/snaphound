@@ -9,6 +9,7 @@ import { useSession, useSessionStatus } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { workOf } from '../lib/work';
 import { useFeedback } from './Dialog';
+import { Land } from './Scene';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
   IconClose,
@@ -43,7 +44,7 @@ const navigation: { to: string; label: string; icon: typeof IconOverview; also?:
 export function Wordmark() {
   return (
     <span className="wordmark">
-      <img src="/mark.svg" alt="" width="42" height="28" />
+      <img src="/mark.svg" alt="" width="51" height="34" />
       <span translate="no">
         snap<b>hound</b>
       </span>
@@ -201,6 +202,9 @@ export function Shell() {
           <Outlet />
         </ErrorBoundary>
       </main>
+      <div className="horizon">
+        <Land />
+      </div>
     </div>
   );
 }

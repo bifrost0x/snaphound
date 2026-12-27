@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,38 @@ func TestARestoredDeletionDoesNotComeBack(t *testing.T) {
 	f.use(newMem(keep(100), keep(40), keep(100), keep(80), keep(60)))
 	f.scanAll()
 	f.expect("clean", "suspicious", "clean", "clean", "clean")
+}
+
+// Files that are still listed but hold nothing are as lost as deleted ones.
+func TestEmptiedFilesStaySuspiciousUntilRestored(t *testing.T) {
+	good := docs(100, func(i int) []byte { return text(7000+i, "report") }, ".txt")
+	with := func(blank []byte, from, n int) map[string][]byte {
+		out := docs(100, func(i int) []byte {
+			if i >= from && i < from+n {
+				return blank
+			}
+			return text(7000+i, "report")
+		}, ".txt")
+		// An ordinary empty file that comes and goes has nothing to do with it.
+		out["d/new.lock"] = []byte{}
+		return out
+	}
+	zeros, none := make([]byte, 9000), []byte{}
+	f := newFixture(t)
+	f.use(newMem(good, with(zeros, 0, 100), with(zeros, 0, 100), with(none, 0, 100), good, with(none, 0, 10), good))
+	f.scanAll()
+	f.expect("clean", "suspicious", "suspicious", "suspicious", "clean", "clean", "clean")
+	snaps, err := f.st.Snapshots(context.Background(), 1, store.Page{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reasons string
+	for _, s := range snaps {
+		reasons += string(s.Stats)
+	}
+	if !strings.Contains(reasons, "100 files are still there but empty or filled with zeros") {
+		t.Errorf("the reason does not name the cause: %s", reasons)
+	}
 }
 
 // Each stretch of trouble on the trail is named after its own cause.

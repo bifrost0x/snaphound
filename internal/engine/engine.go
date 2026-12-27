@@ -150,6 +150,9 @@ type Status struct {
 type Manager struct {
 	runDir string
 
+	// building lets one Build run at a time. It takes seconds to minutes, in
+	// which mu has to stay free: the pages and the scans ask for the state.
+	building sync.Mutex
 	mu       sync.Mutex
 	clamAddr string
 	cur      *Set
@@ -203,15 +206,18 @@ var errInclude = errors.New("include directives are not allowed in rules")
 // no-op. Rules from a feed have a namespace of their own, so that their
 // names cannot clash with the others.
 func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string) (set *Set, err error) {
+	m.building.Lock()
+	defer m.building.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	clamAddr, cur := m.clamAddr, m.cur
+	m.mu.Unlock()
 	defer func() {
 		if err != nil {
-			m.st.Problem = "The enabled YARA rules could not be loaded."
+			m.Fail("The enabled YARA rules could not be loaded.")
 		}
 	}()
 
-	st := Status{ClamAddr: m.clamAddr, YaraRules: len(yaraRules) + len(feeds)}
+	st := Status{ClamAddr: clamAddr, YaraRules: len(yaraRules) + len(feeds)}
 	h := sha256.New()
 
 	if execx.Available("yara") {
@@ -238,7 +244,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 			set.yaraRules = append(set.yaraRules, arg)
 			// A running scan may be reading the current file; leave it
 			// alone when the rules are the same.
-			if m.cur != nil && slices.Contains(m.cur.yaraRules, arg) {
+			if cur != nil && slices.Contains(cur.yaraRules, arg) {
 				return nil
 			}
 			err := os.WriteFile(file, body, 0o600)
@@ -274,10 +280,10 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 		}
 	}
 	if len(set.yaraRules) > 0 {
-		if set.compiled, err = compile(ctx, m.cur, set.yaraRules, filepath.Join(m.runDir, "rules")); err != nil {
+		if set.compiled, err = compile(ctx, cur, set.yaraRules, filepath.Join(m.runDir, "rules")); err != nil {
 			return nil, err
 		}
-		m.dropOldRules(set)
+		m.dropOldRules(set, cur)
 	}
 	// Matches carry no namespace. A rule of the user always counts in full.
 	for _, r := range yaraRules {
@@ -287,19 +293,21 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 			}
 		}
 	}
-	if m.clamAddr != "" {
-		v, err := clamVersion(ctx, m.clamAddr)
+	if clamAddr != "" {
+		v, err := clamVersion(ctx, clamAddr)
 		if err == nil {
 			st.ClamAvailable, st.ClamVersion = true, v
-			set.clamAddr = m.clamAddr
+			set.clamAddr = clamAddr
 			h.Write([]byte("clam:" + v))
 		} else {
-			st.Problem = clamProblem(m.clamAddr, err)
+			st.Problem = clamProblem(clamAddr, err)
 		}
 	}
 	if len(set.yaraRules) > 0 || set.clamAddr != "" {
 		set.ID = hex.EncodeToString(h.Sum(nil)[:16])
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.cur, m.st = set, st
 	return set, nil
 }
@@ -404,7 +412,7 @@ func compile(ctx context.Context, cur *Set, rules []string, dir string) (string,
 const oldRules = 7 * 24 * time.Hour
 
 // dropOldRules removes the files of earlier rule sets.
-func (m *Manager) dropOldRules(set *Set) {
+func (m *Manager) dropOldRules(set, cur *Set) {
 	dir := filepath.Join(m.runDir, "rules")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -415,7 +423,7 @@ func (m *Manager) dropOldRules(set *Set) {
 			return s != nil && (filepath.Base(s.compiled) == e.Name() ||
 				slices.ContainsFunc(s.yaraRules, func(r string) bool { return strings.HasSuffix(r, e.Name()) }))
 		}
-		if info, err := e.Info(); err == nil && !used(set) && !used(m.cur) && time.Since(info.ModTime()) > oldRules {
+		if info, err := e.Info(); err == nil && !used(set) && !used(cur) && time.Since(info.ModTime()) > oldRules {
 			os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}

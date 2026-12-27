@@ -274,8 +274,11 @@ func (s *Stats) evaluate(samples []string) (score float64, finding *store.NewFin
 		}
 		if s.Encrypted >= encStrongCount && encRatio >= encStrongRatio {
 			suspicious = true
-			s.Reasons = append(s.Reasons, fmt.Sprintf(
-				"%d changed files lost their file structure, as after encryption", s.Encrypted))
+			reason := fmt.Sprintf("%d changed files lost their file structure, as after encryption", s.Encrypted)
+			if s.Emptied*2 >= s.Encrypted {
+				reason = fmt.Sprintf("%d files are still there but empty or filled with zeros", s.Emptied)
+			}
+			s.Reasons = append(s.Reasons, reason)
 		} else if stage1 && s.Encrypted >= encModerate {
 			suspicious = true
 			s.Reasons = append(s.Reasons, fmt.Sprintf(

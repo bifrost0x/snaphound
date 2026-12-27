@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Night, Workload } from '../api/types';
 import { daysSince, formatDay, formatTime, plural } from '../lib/format';
 import { stateLabel, verdictLabel } from '../lib/labels';
 import { isBad, trailOf, type Step } from '../lib/hound';
 import { Dialog } from './Dialog';
-import { Hound } from './Hound';
+import { Hound, moodOf } from './Hound';
 import { Scene, type Tone } from './Scene';
 import { RestoreCommand } from './RestoreCommand';
 import { caption, placeOf, Trail } from './Trail';
@@ -137,7 +137,7 @@ export function Stage({
 
   return (
     <section className="stage">
-      <Scene tone={tone} busy={reading}>
+      <Scene tone={tone}>
         <div className="stage-head">
           <div className="stage-text">
             {breadcrumb && (
@@ -165,11 +165,11 @@ export function Stage({
             </div>
           )}
         </div>
-        <div className="hound-ground" style={{ '--place': placeOf(at, steps.length) } as CSSProperties}>
+        <div className="hound-ground">
           <Hound
             className="hound-stage"
-            mood={reading ? 'sniff' : tone === 'bad' ? 'bark' : tone === 'ok' ? 'wag' : 'idle'}
-            pointing={!reading && steps.slice(Math.max(0, at)).some((r) => isBad(r.look))}
+            place={placeOf(at, steps.length)}
+            mood={moodOf(reading, tone)}
             collar={clean ? 'ok' : step && isBad(step.look) ? 'bad' : 'none'}
           />
         </div>

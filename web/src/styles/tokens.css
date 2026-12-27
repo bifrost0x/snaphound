@@ -25,14 +25,17 @@
   --suspicious-tint: rgb(238 95 76 / 0.15);
   --infected-tint: rgb(255 90 90 / 0.17);
 
-  --fur: #f2b483;
-  --fur-cream: #fff1df;
-  --collar: #00734d;
-  --collar-bad: #a3231d;
-  --hair: #9c5326;
-  --fur-shade: #c98550;
-  --ear: #7a3b1b;
-  --nose: #0b1511;
+  --coat: #24282d;
+  --coat-far: #15181b;
+  --coat-light: #4a525a;
+  --tan: #b4632c;
+  --tan-far: #7d421c;
+  --collar: #b9c4bf;
+
+  --land-ridge: #162a22;
+  --land-mist: #1f382d;
+  --land-forest: #1e382d;
+  --land-ground: #294a3c;
 
   --backdrop: rgb(4 12 8 / 0.66);
   --shadow-overlay: 0 12px 36px rgb(0 0 0 / 0.4);
@@ -80,11 +83,10 @@
   --suspicious-tint: rgb(194 58 44 / 0.12);
   --infected-tint: rgb(176 18 66 / 0.12);
 
-  --fur: #f6bd8e;
-  --hair: #b9642f;
-  --fur-shade: #d98f58;
-  --ear: #8a4420;
-  --nose: #14241d;
+  --land-ridge: #d1ddd5;
+  --land-mist: #edf3ef;
+  --land-forest: #b9cdc1;
+  --land-ground: #9cb6a7;
 
   --backdrop: rgb(20 36 29 / 0.42);
   --shadow-overlay: 0 12px 36px rgb(20 36 29 / 0.2);

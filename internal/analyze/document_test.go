@@ -32,6 +32,33 @@ func zipOf(t testing.TB, files map[string]string) []byte {
 	return b.Bytes()
 }
 
+// Parts that hold nothing but markup never fill the text, so only what was
+// unpacked can end the work.
+func TestOfficeFilesWithoutTextAreGivenUp(t *testing.T) {
+	blank := []byte(strings.Repeat("<a/>", headSize))
+	for parts, want := range map[int]string{2: "late", 5: ""} {
+		var b bytes.Buffer
+		zw := zip.NewWriter(&b)
+		for i := range parts + 1 {
+			w, err := zw.Create(fmt.Sprintf("word/header%d.xml", i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i == parts {
+				_, _ = w.Write([]byte("<a>late</a>"))
+			} else {
+				_, _ = w.Write(blank)
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(DocumentText("a.docx", b.Bytes()))); got != want {
+			t.Errorf("%d parts without text: got %q, want %q", parts, got, want)
+		}
+	}
+}
+
 // pdfOf writes a PDF the way most programs do: the letters of the page are
 // numbers of a font, and a table says which letter each number is.
 func pdfOf(text string) []byte {

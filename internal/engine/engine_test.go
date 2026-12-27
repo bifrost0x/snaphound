@@ -209,6 +209,39 @@ func TestNotReadyUntilTheRulesAreLoaded(t *testing.T) {
 	}
 }
 
+// The pages ask for the state while a build waits for clamd or the compiler.
+func TestTheStateIsReadableDuringABuild(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // accepts and never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	m := NewManager(t.TempDir(), ln.Addr().String())
+	ctx, cancel := context.WithCancel(context.Background())
+	built := make(chan struct{})
+	go func() {
+		defer close(built)
+		_, _ = m.Build(ctx, nil)
+	}()
+	conn, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan struct{})
+	go func() {
+		defer close(asked)
+		m.Status()
+	}()
+	select {
+	case <-asked:
+	case <-time.After(2 * time.Second):
+		t.Error("the state waits for the build")
+	}
+	cancel()
+	conn.Close()
+	<-built
+}
+
 // One slow file must not hide the files after it: yara exits with 0 and does
 // not mention what it left out.
 func TestYaraTimeoutIsNotClean(t *testing.T) {

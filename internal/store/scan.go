@@ -323,7 +323,9 @@ const minReplaced = 10
 //   - a new file whose high-entropy content contradicts its extension;
 //   - new files of random data without a known extension, if structured files
 //     disappeared from the same directory in similar number: encrypted under a
-//     new name.
+//     new name;
+//   - files that are empty or hold only zeros now, if they are a large part of
+//     the backup: wiped, or copied from a drive that failed.
 func (s *Store) MarkEncrypted(ctx context.Context, snapshotID, workloadID int64) (int64, error) {
 	var n int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -364,10 +366,45 @@ func (s *Store) MarkEncrypted(ctx context.Context, snapshotID, workloadID int64)
 		}
 		c, _ := res.RowsAffected()
 		d, err := markReplaced(ctx, tx, snapshotID, workloadID)
-		n = a + b + c + d
+		if err != nil {
+			return err
+		}
+		e, err := markEmptied(ctx, tx, snapshotID, workloadID)
+		n = a + b + c + d + e
 		return err
 	})
 	return n, err
+}
+
+// minEmptied and the share below are the limits for files that disappear. A
+// few emptied files are ordinary: programs do that to their logs every night.
+const minEmptied = 20
+
+// hollow matches staged files without content. A handful of equal bytes is a
+// marker some program wrote, not a wiped file.
+const hollow = `(stage_manifest.size = 0 OR stage_manifest.size >= 64 AND stage_manifest.flags & 1 <> 0 AND stage_manifest.entropy = 0)`
+
+func markEmptied(ctx context.Context, tx *sql.Tx, snapshotID, workloadID int64) (int64, error) {
+	const emptied = `snapshot_id = ? AND change IN ('M', 'U') AND ` + hollow + `
+		AND EXISTS (SELECT 1 FROM file_versions v WHERE v.id = (` + lastRead + `stage_manifest.path) AND v.size > 0 AND v.entropy >= 1.0)`
+	var n, before int64
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stage_manifest WHERE `+emptied, snapshotID, workloadID).Scan(&n); err != nil {
+		return 0, err
+	}
+	if n < minEmptied {
+		return 0, nil
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM file_versions v WHERE `+liveMatch, workloadID).Scan(&before); err != nil {
+		return 0, err
+	}
+	if n*10 < before*3 {
+		return 0, nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE stage_manifest SET flags = flags | 2 WHERE flags & 2 = 0 AND `+emptied, snapshotID, workloadID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // markReplaced compares directory by directory: elsewhere, files that come and
@@ -421,15 +458,16 @@ func (s *Store) CarryIncidents(ctx context.Context, snapshotID, workloadID int64
 			q    string
 			args []any
 		}{
-			// The same encrypted content, wherever it is now.
+			// The same encrypted content, wherever it is now. Files without
+			// content are all the same and say nothing about each other.
 			{`UPDATE stage_manifest SET flags = stage_manifest.flags | 128, incident = v.incident
 			  FROM (SELECT sha256, max(incident) AS incident FROM file_versions
 			        WHERE workload_id = ? AND incident > 0 AND flags & 130 <> 0 AND sha256 <> '' GROUP BY sha256) v
 			  WHERE stage_manifest.snapshot_id = ? AND stage_manifest.change <> ''
-			    AND stage_manifest.flags & 1 <> 0
+			    AND stage_manifest.flags & 1 <> 0 AND NOT ` + hollow + `
 			    AND v.sha256 = stage_manifest.sha256`, []any{workloadID, snapshotID}},
-			// An encrypted file replaced by other high-entropy data, and a
-			// file that still has the name the incident gave it. Versions
+			// An encrypted file replaced by other high-entropy data or by
+			// nothing, and a file that still has the name the incident gave it. Versions
 			// nobody could read in between say nothing and are passed over.
 			{`UPDATE stage_manifest SET incident = v.incident,
 			         flags = stage_manifest.flags | CASE WHEN v.flags & 130 <> 0 THEN 128 ELSE 0 END
@@ -438,7 +476,7 @@ func (s *Store) CarryIncidents(ctx context.Context, snapshotID, workloadID int64
 			  WHERE stage_manifest.snapshot_id = ? AND stage_manifest.change IN ('M', 'R', 'U')
 			    AND stage_manifest.incident = 0
 			    AND v.id = (` + lastRead + `CASE stage_manifest.change WHEN 'R' THEN stage_manifest.base ELSE stage_manifest.path END)
-			    AND (v.flags & 130 = 0 OR (stage_manifest.ftype = 'data' AND stage_manifest.high_frac >= 0.5))`,
+			    AND (v.flags & 130 = 0 OR (stage_manifest.ftype = 'data' AND stage_manifest.high_frac >= 0.5) OR ` + hollow + `)`,
 				[]any{workloadID, snapshotID, workloadID}},
 		} {
 			if _, err := tx.ExecContext(ctx, st.q, st.args...); err != nil {
@@ -483,6 +521,8 @@ type ScanFacts struct {
 	Unread        int64 `json:"unread"`
 	HighEntropy   int64 `json:"high_entropy"`
 	EntropyChange int64 `json:"entropy_change"`
+	// Emptied counts those of the encrypted files that have no content left.
+	Emptied int64 `json:"emptied,omitempty"`
 }
 
 func (s *Store) ScanFacts(ctx context.Context, snapshotID, workloadID int64) (ScanFacts, error) {
@@ -495,10 +535,11 @@ func (s *Store) ScanFacts(ctx context.Context, snapshotID, workloadID int64) (Sc
 		        coalesce(sum(change <> '' AND flags & 1 <> 0), 0),
 		        coalesce(sum(change <> '' AND flags & 1 = 0), 0),
 		        coalesce(sum(change <> '' AND flags & 16 <> 0), 0),
-		        coalesce(sum(change <> '' AND flags & 1 <> 0 AND high_frac >= 0.9), 0)
+		        coalesce(sum(change <> '' AND flags & 1 <> 0 AND high_frac >= 0.9), 0),
+		        coalesce(sum(change <> '' AND flags & 2 <> 0 AND `+hollow+`), 0)
 		 FROM stage_manifest WHERE snapshot_id = ?`, snapshotID).
 		Scan(&f.Files, &f.Added, &f.Modified, &f.Renamed, &f.Caught, &f.BytesChanged, &f.Encrypted,
-			&f.Analysed, &f.NotAnalysed, &f.Unchecked, &f.HighEntropy)
+			&f.Analysed, &f.NotAnalysed, &f.Unchecked, &f.HighEntropy, &f.Emptied)
 	if err != nil {
 		return f, err
 	}

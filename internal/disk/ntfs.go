@@ -74,6 +74,9 @@ func openNTFS(v *volume) (filesystem, error) {
 		if err != nil {
 			return nil, err
 		}
+		if checkRuns(v, fs.cluster, all.runs) != nil {
+			return nil, errCorrupt
+		}
 		fs.mft = all.runs
 	}
 	return fs, nil

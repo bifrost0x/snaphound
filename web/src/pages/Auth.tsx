@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api, errorText } from '../api/client';
 import type { Session, SetupState } from '../api/types';
 import { Hound } from '../components/Hound';
+import { Land } from '../components/Scene';
 import { Wordmark } from '../components/Shell';
 import { Button, CodeBox, Notice, TextField } from '../components/ui';
 import { useSessionStatus } from '../lib/session';
@@ -15,12 +16,17 @@ export function AuthPage({ title, intro, children }: { title: string; intro: str
   }, [title]);
   return (
     <main className="auth">
-      <Hound collar="ok" className="auth-hound" />
       <div className="auth-box">
         <Wordmark />
         <h1>{title}</h1>
         <p className="muted">{intro}</p>
         {children}
+      </div>
+      <div className="horizon">
+        <Land />
+        <div className="hound-ground">
+          <Hound className="hound-stage" mood="idle" place={0.25} collar="ok" />
+        </div>
       </div>
     </main>
   );
