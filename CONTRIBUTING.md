@@ -3,6 +3,7 @@
 ```sh
 make            # web interface and binary
 make test       # unit tests, vet, formatting
+make site       # product site with the documentation and guides, into _site
 make image e2e  # container image and end-to-end tests, needs Docker
 make image e2e BROWSER=1  # also opens every page in Chrome, after `make web`
 ```

@@ -1,10 +1,11 @@
 name: Pages
 
-# Publishes the directory site as the product site.
+# Builds the product site from the directory site, the documentation and the
+# guides, publishes it and tells search engines which pages changed.
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/**", "hack/site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -18,13 +19,29 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.changed.outputs.urls }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make site
+      # Compared with what is online now, before it is replaced.
+      - id: changed
+        run: |
+          base=https://bifrost0x.github.io/snaphound/
+          while read -r url; do
+            file=${url#"$base"}
+            case $file in ''|*/) file=${file}index.html ;; esac
+            curl -fsS --retry 3 "$url" 2>/dev/null | cmp -s - "_site/$file" || echo "$url"
+          done < _site/sitemap.txt | jq -Rnc '"urls=\([inputs])"' -r >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: site
+          path: _site
 
   deploy:
     needs: build
@@ -39,3 +56,25 @@ jobs:
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
         id: deployment
+
+  # IndexNow passes the addresses on to Bing and others. The key is public by
+  # design; it only proves that the sender can put a file on the site.
+  announce:
+    needs: [build, deploy]
+    if: ${{ needs.build.outputs.changed != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          URLS: ${{ needs.build.outputs.changed }}
+        # The site is online either way, so a refusal is a warning.
+        run: |
+          jq -nc --argjson urls "$URLS" '{
+            host: "bifrost0x.github.io",
+            key: "snaphound-indexnow",
+            keyLocation: "https://bifrost0x.github.io/snaphound/snaphound-indexnow.txt",
+            urlList: $urls
+          }' | curl -fsS --retry 3 --max-time 30 -H 'Content-Type: application/json; charset=utf-8' \
+            --data-binary @- https://api.indexnow.org/indexnow ||
+            echo "::warning::IndexNow did not accept the changed pages"

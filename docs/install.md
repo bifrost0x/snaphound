@@ -101,16 +101,27 @@ they are in `compose.yaml`.
 
 ## Proxmox VE
 
-`deploy/proxmox-lxc.sh` runs on the Proxmox VE host. It creates an unprivileged Debian 13 container and runs
-`install.sh` in it:
+Paste this into the shell of the Proxmox VE host, as root. It downloads the newest release, compares the checksums,
+creates an unprivileged Debian 13 container and installs Snaphound in it:
 
 ```sh
-cd deploy
-./proxmox-lxc.sh --binary ../snaphound --backups /tank/backups
+mkdir -p snaphound-install && cd snaphound-install
+base=https://github.com/bifrost0x/snaphound/releases/latest/download
+curl -fsSL --remote-name-all $base/proxmox-lxc.sh $base/install.sh $base/snaphound.service $base/SHA256SUMS
+version=$(sed -n 's/.* snaphound_\(.*\)_linux_amd64$/\1/p' SHA256SUMS)
+sha256sum -c --ignore-missing SHA256SUMS && bash proxmox-lxc.sh --version "$version"
 ```
 
-`--backups` is optional; for Proxmox Backup Server and other network sources leave it out. Users in an
-unprivileged container are shifted: ID 999 inside is 100999 on the host. Look up the ID with
+At the end it prints the address and the setup code. The container takes the next free ID, an address from DHCP on
+`vmbr0` and 16 GB on `local-lvm`; `bash proxmox-lxc.sh --help` lists the options to change that. The checksums come from
+the same place as the files, so they show a damaged download, not a forged release.
+
+For local repositories add `--backups` with their directory on the host, for example `--backups /tank/backups`. For
+Proxmox Backup Server and other network sources it is not needed. The container gets the newest release; this
+documentation follows the main branch and can be ahead of it. With a binary you built yourself use
+`deploy/proxmox-lxc.sh --binary ../snaphound` in a checkout instead of `--version`.
+
+Users in an unprivileged container are shifted: ID 999 inside is 100999 on the host. Look up the ID with
 `pct exec <id> -- id -u snaphound` and grant access on the host:
 
 ```sh

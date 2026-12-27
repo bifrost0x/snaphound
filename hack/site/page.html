@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} – Snaphound</title>
+<meta name="description" content="{{.Description}}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="canonical" href="{{.URL}}">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:type" content="article">
+<meta property="og:url" content="{{.URL}}">
+<meta property="og:image" content="{{.Base}}img/share.png">
+<meta name="theme-color" content="#e3ebe5">
+<link rel="icon" href="../img/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a href="../" class="brand"><img src="../img/logo.svg" alt="Snaphound" width="168" height="42"></a>
+  <nav aria-label="Main">
+    <a href="../">Overview</a>
+    <a href="https://github.com/bifrost0x/snaphound">GitHub</a>
+    <a href="../guides/">Guides</a>
+    <a href="../docs/">Docs</a>
+  </nav>
+</header>
+<main id="main" class="wrap article">
+{{.Body}}
+</main>
+<footer>
+  <div class="wrap">
+    <img src="../img/mark.svg" alt="" width="48" height="32">
+    <p>Snaphound is open source under Apache-2.0. Product names belong to their owners; no affiliation.</p>
+    <p><a href="../docs/install.html">Install</a> <a href="../guides/">Guides</a> <a href="../docs/">Documentation</a></p>
+  </div>
+</footer>
+</body>
+</html>

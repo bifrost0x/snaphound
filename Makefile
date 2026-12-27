@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 IMAGE   ?= snaphound:local
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: all web build test image e2e
+.PHONY: all web build test site image e2e
 
 all: web build
 
@@ -17,6 +17,11 @@ test:
 	go vet ./...
 	go vet -tags e2e ./test/...
 	CGO_ENABLED=0 go test ./...
+
+# The product site, into _site.
+site:
+	rm -rf _site
+	cd hack/site && go vet ./... && go test ./... && go run . ../.. ../../_site
 
 image:
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE) .

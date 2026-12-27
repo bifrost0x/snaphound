@@ -23,7 +23,7 @@ Self-hosted inspection of Proxmox Backup Server, Proxmox VE dumps, restic, Kopia
 Backups fail quietly: a drive was not mounted, a folder was deleted, a file can no longer be read, or something encrypted your data.
 Snaphound reads the backups you already have, tells you when one goes bad, and names the last good one.
 
-![The start page after an alarm](docs/screenshots/overview.png)
+![The page of a machine after an alarm](docs/screenshots/workload.png)
 
 The backups of a machine are a trail of paw prints, one per day with a backup and the newest on the right. The hound
 stands at the last clean one, marked green, and points when something bad comes after it. Drag the ring along the trail
@@ -80,7 +80,7 @@ to go back further; the page shows what a restore would bring and what you would
 - **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. The kind, the
   count and a short excerpt of the place are stored, with the value and all digits around it masked.
 
-![Help after a finding](docs/screenshots/workload.png)
+![Home with the state of all machines](docs/screenshots/overview.png)
 
 ## What it is not
 
@@ -130,7 +130,7 @@ The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the main branch, a 
 repository, run `make image` and set `SNAPHOUND_IMAGE=snaphound:local` in `.env`. Dockhand can deploy the same file
 straight from Git; see [Install](docs/install.md#dockhand).
 
-On Proxmox VE, `deploy/proxmox-lxc.sh` creates an unprivileged LXC container; `deploy/install.sh` installs a
+On Proxmox VE, one block of commands [creates an unprivileged LXC container](docs/install.md#proxmox-ve); `deploy/install.sh` installs a
 hardened systemd service on Debian 13. See [docs/install.md](docs/install.md).
 
 ## Verdicts
@@ -159,6 +159,15 @@ how it did on real systems and simulated attacks.
 [Architecture](docs/architecture.md) ·
 [Security](SECURITY.md) ·
 [Contributing](CONTRIBUTING.md)
+
+## Guides
+
+They help without Snaphound too:
+[Alert when a Proxmox backup did not run](https://bifrost0x.github.io/snaphound/guides/proxmox-backup-server-missing-backup-alert.html) ·
+[Detect encrypted files in restic, Borg and Kopia backups](https://bifrost0x.github.io/snaphound/guides/detect-encrypted-files-in-backups.html) ·
+[Find the last clean backup after ransomware](https://bifrost0x.github.io/snaphound/guides/find-last-clean-backup.html) ·
+[Notice a half-empty backup](https://bifrost0x.github.io/snaphound/guides/half-empty-backup.html) ·
+[What a PBS verify job checks](https://bifrost0x.github.io/snaphound/guides/proxmox-backup-server-verify.html)
 
 ## License
 

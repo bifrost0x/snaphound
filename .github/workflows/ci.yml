@@ -103,6 +103,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: make web
       - run: make test
+      - run: make site
       - run: go test -race ./internal/...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: npm audit --audit-level=high
