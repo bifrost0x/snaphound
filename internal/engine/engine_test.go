@@ -318,6 +318,23 @@ rule SUSP_Mine
 		false
 }
 `
+	for name, want := range map[string]bool{
+		"SEKOIA_Tool_Nssm_Strings":                  true,
+		"DITEKSHEN_INDICATOR_TOOL_Dontsleep":        true,
+		"DITEKSHEN_INDICATOR_TOOL_HFS_Webserver":    true,
+		"SEKOIA_Tool_Cheat_Engine":                  true,
+		"SEKOIA_Tool_Paexec_Strings":                true,
+		"DITEKSHEN_INDICATOR_TOOL_Nsudo":            true,
+		"DITEKSHEN_INDICATOR_TOOL_Fastreverseproxy": true,
+		"DITEKSHEN_INDICATOR_RMM_Meshagent":         false,
+		"SEKOIA_Tool_Tacticalrmm_Installer_Strings": false,
+		"DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz":     false,
+		"SEKOIA_Tool_Lsass_Dump_Strings":            false,
+	} {
+		if got := weakRules("rule " + name + " { condition: false }")[name]; got != want {
+			t.Errorf("%s weak = %v, want %v", name, got, want)
+		}
+	}
 	weak := weakRules(feed)
 	if !weak["SUSP_Odd"] || !weak["SUSP_Mine"] || weak["MAL_Bad"] || weak["helper"] || !weak["VENDOR_Hacktool_Socat_Strings"] || len(weak) != 3 {
 		t.Errorf("weak rules: %v", weak)

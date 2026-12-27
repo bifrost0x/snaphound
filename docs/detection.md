@@ -215,9 +215,10 @@ rules are protected by HTTPS only, there is no signature. Many of them have no l
 
 Not every match of these rules makes a backup *infected*. Two kinds only add an entry of the kind *Indicator* to the
 findings and send no alert: rules that call a match suspicious and have a score below 75, and rules for socat, nping,
-nmap, nbtscan, microsocks, chisel, gost, frp, ngrok, Process Hacker and AdvancedRun. Otherwise an ordinary `socat` would
-mark every backup of a server. Attackers use these programs too, so have a look at the list now and then. Rules for
-tools made for attacks, such as Mimikatz, and your own rules count in full.
+nmap, nbtscan, microsocks, chisel, gost, frp, ngrok, Process Hacker, AdvancedRun, NSSM, Don't Sleep, HFS, Cheat Engine,
+PAExec and NSudo. Otherwise an ordinary `socat` would mark every backup of a server. Attackers use these programs too,
+so have a look at the list now and then. Rules for tools made for attacks, such as Mimikatz, rules for remote support
+software, which attackers install themselves, and your own rules count in full.
 
 Rules are stored in encoded form, so that a backup of Snaphound's own database does not match them.
 
@@ -311,6 +312,10 @@ but those strings is a weak match as well, while every other match of the same r
 rule: `DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz` matches `secur32.dll`, `msv1_0.dll` and `kerberos.dll` of Wine through
 the names of the logon types and two machine instructions. The files of Mimikatz itself hold more of its strings and
 stay malware. Findings that are already stored follow when their file is read again.
+
+One false alarm of the feed is known and stays: `CAPE_Risepro` matches `handle.exe` of Sysinternals. Nobody here could
+check against the malware itself what a narrower reading would lose, so the match counts in full. Put the hash on the
+list of known files after comparing it with the download from Microsoft.
 
 *Findings → Ruled out* lists what does not count, with the reason: marked by somebody, on the list of known files, on a
 machine that holds malware on purpose, or read again without a match. Nothing is deleted, and every one of them can be

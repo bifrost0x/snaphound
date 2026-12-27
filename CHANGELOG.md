@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
 - The rule `DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz` of YARA Forge called three libraries of Wine malware and made the
   backups of a machine with Wine infected. A match that rests only on the two strings it shares with them is now a
   weak match; the files of Mimikatz itself are found as before. Stored findings follow when their file is read again.
+- Rules for NSSM, Don't Sleep, HFS, Cheat Engine, PAExec and NSudo are weak rules, like the ones for `socat` and
+  `nmap`: a program that an administrator installs no longer makes a backup infected. Rules for remote support
+  software count in full as before.
 
 ## [0.1.1] - 2026-12-27
 

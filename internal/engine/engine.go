@@ -63,8 +63,9 @@ var (
 	suspRule  = regexp.MustCompile(`(?i)(?:^|_)(?:susp|sus|suspicious)(?:_|$)`)
 	toolRule  = regexp.MustCompile(`(?i)(?:^|_)(?:hktl|hacktool|tool)(?:_|$)`)
 	// commonTool names programs with an everyday use. Tools made for attacks,
-	// such as Mimikatz, are not among them.
-	commonTool = regexp.MustCompile(`(?i)(?:^|_)(?:socat|nping|nmap|nbtscan|microsocks|chisel|gost|frp|ngrok|processhacker|advancedrun)(?:_|$)`)
+	// such as Mimikatz, are not among them, and neither is remote support
+	// software: attackers install it themselves.
+	commonTool = regexp.MustCompile(`(?i)(?:^|_)(?:socat|nping|nmap|nbtscan|microsocks|chisel|gost|frp|fastreverseproxy|ngrok|processhacker|advancedrun|nssm|dontsleep|hfs|cheat_engine|paexec|nsudo)(?:_|$)`)
 )
 
 // looseStrings names, for rules of a feed that match ordinary software, the
