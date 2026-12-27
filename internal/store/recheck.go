@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // What the status_by of a finding says when no person ruled it out.
@@ -95,12 +96,28 @@ const (
 // ruled out. The order is random, so that findings whose backup does not
 // answer cannot keep the others waiting.
 func (s *Store) RecheckDue(ctx context.Context, set string, limit int) ([]RecheckItem, error) {
+	return s.recheckItems(ctx, `f.recheck_set <> ? AND (f.status <> ? OR f.status_by = ?) ORDER BY random() LIMIT ?`,
+		set, StatusFalsePositive, NoMatchBy, limit)
+}
+
+// RecheckItems lists the given findings as far as they have a file to read
+// again: findings of YARA and ClamAV with a content hash. Others are left out.
+func (s *Store) RecheckItems(ctx context.Context, ids []int64) ([]RecheckItem, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	return s.recheckItems(ctx, `f.id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
+}
+
+func (s *Store) recheckItems(ctx context.Context, where string, args ...any) ([]RecheckItem, error) {
 	rows, err := s.r.QueryContext(ctx,
 		`SELECT f.id, f.workload_id, f.engine, f.rule, v.path, f.sha256, v.size, v.first_seq, v.last_seq
 		 FROM findings f JOIN file_versions v ON v.id = f.file_version_id
-		 WHERE f.engine IN ('yara', 'clamav') AND f.sha256 <> '' AND f.recheck_set <> ?
-		   AND (f.status <> ? OR f.status_by = ?)
-		 ORDER BY random() LIMIT ?`, set, StatusFalsePositive, NoMatchBy, limit)
+		 WHERE f.engine IN ('yara', 'clamav') AND f.sha256 <> '' AND `+where, args...)
 	if err != nil {
 		return nil, err
 	}

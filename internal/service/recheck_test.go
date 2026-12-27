@@ -209,3 +209,57 @@ func TestMalwareFoundLaterInAnOldBackupIsReported(t *testing.T) {
 		t.Errorf("reported twice: %q %v", h.got(), err)
 	}
 }
+
+func TestAFindingIsCheckedAgainOnRequest(t *testing.T) {
+	var version, bad atomic.Value
+	version.Store("v1")
+	bad.Store("dropper")
+	t.Setenv("SNAPHOUND_CLAMD", fakeClamd(t, &version, &bad))
+	svc, _, snaps := setup(t)
+	ctx := context.Background()
+	put(t, filepath.Join(snaps, "2026-11-01", "tool.bin"), "a dropper, says the first signature")
+	run(t, svc)
+	list, _, err := svc.Store.Findings(ctx, store.FindingFilter{Kind: store.KindMalware}, store.Page{})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("findings %v %v", list, err)
+	}
+	id := list[0].ID
+
+	// The same signature still matches: the finding stays and says so.
+	got, err := svc.RecheckNow(ctx, []int64{id, 9999})
+	if err != nil || got[id] != store.RecheckMatched || got[9999] != RecheckNoFile {
+		t.Fatalf("checked again with the same signatures: %v %v", got, err)
+	}
+	f, _ := svc.Store.Finding(ctx, id)
+	if f.Status != store.StatusOpen || f.Evidence == nil || f.Evidence.ReadAgain == nil || f.Evidence.Confirmed {
+		t.Errorf("a finding that matched again: %s, evidence %+v", f.Status, f.Evidence)
+	}
+
+	// The signature was withdrawn; nobody waits for the next round.
+	version.Store("v2")
+	bad.Store("something else")
+	if err := svc.ReloadRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.RecheckNow(ctx, []int64{id})
+	if err != nil || got[id] != store.RecheckGone {
+		t.Fatalf("checked again without the signature: %v %v", got, err)
+	}
+	f, _ = svc.Store.Finding(ctx, id)
+	if f.Status != store.StatusFalsePositive || f.StatusBy != store.NoMatchBy {
+		t.Errorf("a finding no rule matches is %s by %q", f.Status, f.StatusBy)
+	}
+
+	// A finding somebody marked as seen is read, and left as it is.
+	version.Store("v3")
+	bad.Store("dropper")
+	if err := svc.ReloadRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = svc.RecheckNow(ctx, []int64{id}); err != nil || got[id] != store.RecheckMatched {
+		t.Fatalf("checked again with the signature back: %v %v", got, err)
+	}
+	if f, _ = svc.Store.Finding(ctx, id); f.Status != store.StatusOpen {
+		t.Errorf("a finding that matches again is %s", f.Status)
+	}
+}

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, errorText, query } from '../api/client';
 import type { Finding, FindingStatus, Overview, Page, Workload } from '../api/types';
 import { useFeedback } from '../components/Dialog';
-import { FindingDrawer, RuleName, presence, ruledOutReason, secondCheck } from '../components/FindingDrawer';
+import { FindingDrawer, RuleName, checkAgain, presence, ruledOutReason, secondCheck } from '../components/FindingDrawer';
 import {
   Async,
   Button,
@@ -116,6 +116,27 @@ export function Findings() {
     const what = to === 'false_positive' ? 'marked as false positive' : 'marked as seen';
     if (failure) toast(`${done} of ${plural(picked.length, 'finding')} ${what}. The rest failed: ${failure}`, 'error');
     else toast(`${plural(done, 'finding')} ${what}`);
+  };
+
+  /** Reads the files of the chosen findings again and says what came of it. */
+  const checkAll = async () => {
+    setBusy(true);
+    try {
+      const outcomes = await checkAgain(picked);
+      const count = (o: string) => outcomes.filter((x) => x === o).length;
+      const parts = [
+        count('ruled_out') > 0 && `${count('ruled_out')} ruled out`,
+        count('matched') > 0 && `${count('matched')} still match and stay`,
+        count('unread') > 0 && `${count('unread')} could not be read`,
+        count('no_file') > 0 && `${count('no_file')} have no file to read again`,
+      ].filter(Boolean);
+      await findings.reload();
+      setPicked([]);
+      toast(`Read again: ${parts.join(', ')}`);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
   };
 
   const headSeq = (id: number) => workloads.data?.find((w) => w.id === id)?.head_seq;
@@ -247,7 +268,10 @@ export function Findings() {
                 {picked.length > 0 ? (
                   <div className="bulk" role="group" aria-label="Chosen findings">
                     <strong>{picked.length} chosen</strong>
-                    <Button small busy={busy} onClick={() => setAll('acknowledged')}>
+                    <Button small busy={busy} onClick={checkAll}>
+                      Check again
+                    </Button>
+                    <Button small disabled={busy} onClick={() => setAll('acknowledged')}>
                       Mark as seen
                     </Button>
                     <Button small disabled={busy} onClick={() => setAll('false_positive')}>

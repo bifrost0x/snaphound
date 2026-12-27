@@ -53,11 +53,57 @@ func (s *Service) RecheckFindings(ctx context.Context) error {
 	if err != nil || len(items) == 0 {
 		return err
 	}
+	_, err = s.recheck(ctx, set, items)
+	return err
+}
+
+// ErrNoEngines says that neither YARA rules nor ClamAV are ready to check with.
+var ErrNoEngines = errors.New("no malware rules are active, so there is nothing to check a file with")
+
+// What RecheckNow says about a finding, next to the results of the store.
+const (
+	// RecheckNoFile: the finding has no file content to read again, or its
+	// rule is switched off.
+	RecheckNoFile = -1
+)
+
+// RecheckNow reads the files of the given findings again at once, as
+// RecheckFindings does in its own time, and says what came of each. A
+// finding is ruled out only when no rule of today matches its content.
+func (s *Service) RecheckNow(ctx context.Context, ids []int64) (map[int64]int, error) {
+	set, _ := s.Engines.Ready()
+	if !set.Active() {
+		return nil, ErrNoEngines
+	}
+	items, err := s.Store.RecheckItems(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	results, err := s.recheck(ctx, set, items)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]int, len(ids))
+	for _, id := range ids {
+		out[id] = RecheckNoFile
+	}
+	for _, it := range items {
+		if r, ok := results[it.ID]; ok {
+			out[it.ID] = r
+		}
+	}
+	return out, nil
+}
+
+// recheck reads the files of the items again and records what it found. The
+// result names every item that was read or tried; one whose rule is switched
+// off, or whose backup did not answer, is missing from it.
+func (s *Service) recheck(ctx context.Context, set *engine.Set, items []store.RecheckItem) (map[int64]int, error) {
 	// A rule that is only switched off has not changed its mind about a file.
 	// Its findings wait, unread, until it is on again or deleted.
 	off, err := s.Store.DisabledYara(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	paused := map[string]bool{}
 	for _, body := range off {
@@ -74,21 +120,29 @@ func (s *Service) RecheckFindings(ctx context.Context) error {
 		results[it.ID] = store.RecheckUnread
 		byWorkload[it.WorkloadID] = append(byWorkload[it.WorkloadID], it)
 	}
+	failed := map[int64]bool{}
 	for id, list := range byWorkload {
 		if err := s.recheckWorkload(ctx, set, id, list, results); err != nil {
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return nil, ctx.Err()
 			}
 			s.Log.Warn("read the files of findings again", "workload", id, "error", err)
 			// A backup or an engine that did not answer is asked again later.
 			for _, it := range list {
 				if results[it.ID] == store.RecheckUnread {
 					delete(results, it.ID)
+					failed[it.ID] = true
 				}
 			}
 		}
 	}
-	return s.Store.RecheckDone(ctx, set.ID, results)
+	if err := s.Store.RecheckDone(ctx, set.ID, results); err != nil {
+		return nil, err
+	}
+	for id := range failed {
+		results[id] = store.RecheckUnread
+	}
+	return results, nil
 }
 
 func (s *Service) recheckWorkload(ctx context.Context, set *engine.Set, id int64, items []store.RecheckItem, results map[int64]int) error {
