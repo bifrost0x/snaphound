@@ -334,3 +334,45 @@ rule SUSP_Mine
 		t.Error("a rule of the user must count in full, a weak rule of the feed must not")
 	}
 }
+
+func TestAMatchOfNothingButLooseStringsIsWeak(t *testing.T) {
+	loose := []string{"$a", "$f9"}
+	for out, want := range map[string]bool{
+		"Rule /f\n0x10:$a: 61 61\n0x40:$f9: Cached\n": true,
+		"Rule /f\n0x10:$a: 61 61\n0x40:$b: 62\n":      false,
+		"Rule /f\n0x10:$a1: 61\n":                     false,
+		"Rule /f\n":                                   false,
+		"":                                            false,
+		"Rule /f\n0x10\n":                             false,
+	} {
+		if got := onlyLoose([]byte(out), loose); got != want {
+			t.Errorf("onlyLoose(%q) = %v, want %v", out, got, want)
+		}
+	}
+	if !execx.Available("yara") {
+		t.Skip("yara is not installed")
+	}
+	looseStrings["Loose_Rule"] = []string{"$a"}
+	t.Cleanup(func() { delete(looseStrings, "Loose_Rule") })
+	feed := `rule Loose_Rule { strings: $a = "everyday" $b = "telltale" condition: any of them }`
+	set, err := NewManager(t.TempDir(), "").Build(context.Background(), nil, feed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{"plain": "an everyday file", "real": "everyday and telltale"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := set.ScanDir(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := res.Matches["plain"]; len(m) != 1 || !m[0].Weak {
+		t.Errorf("only the loose string: %+v", m)
+	}
+	if m := res.Matches["real"]; len(m) != 1 || m[0].Weak {
+		t.Errorf("a string beyond the loose one: %+v", m)
+	}
+}

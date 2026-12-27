@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- On a phone the panel of a finding keeps its two options for a false positive behind one line, so that the details
+  stay readable above the buttons.
+
+### Fixed
+
+- The rule `DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz` of YARA Forge called three libraries of Wine malware and made the
+  backups of a machine with Wine infected. A match that rests only on the two strings it shares with them is now a
+  weak match; the files of Mimikatz itself are found as before. Stored findings follow when their file is read again.
+
 ## [0.1.1] - 2026-12-27
 
 ### Added

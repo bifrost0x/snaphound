@@ -306,6 +306,12 @@ once per machine.
 administrators use as well. They change no verdict, raise no alert and are not counted as open findings, on Home, in
 the menu or in `snaphound_open_findings`. They are kept and searchable, because next to a real finding they can matter.
 
+A few rules of the feed match ordinary software through strings that say nothing alone. A match that rests on nothing
+but those strings is a weak match as well, while every other match of the same rule counts in full. Today that is one
+rule: `DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz` matches `secur32.dll`, `msv1_0.dll` and `kerberos.dll` of Wine through
+the names of the logon types and two machine instructions. The files of Mimikatz itself hold more of its strings and
+stay malware. Findings that are already stored follow when their file is read again.
+
 *Findings → Ruled out* lists what does not count, with the reason: marked by somebody, on the list of known files, on a
 machine that holds malware on purpose, or read again without a match. Nothing is deleted, and every one of them can be
 opened again.

@@ -163,6 +163,7 @@ func TestAFindingTakesTheRankItsRuleHasToday(t *testing.T) {
 		return out
 	}
 	clam := []engine.Match{{Engine: "clamav", Rule: "Win.Trojan.X"}}
+	loose := []engine.Match{{Engine: "yara", Rule: "Family_A", Weak: true}}
 	for name, c := range map[string]struct {
 		engine, rule string
 		matches      []engine.Match
@@ -172,6 +173,8 @@ func TestAFindingTakesTheRankItsRuleHasToday(t *testing.T) {
 		"its rule matches":                     {"yara", "Family_A", yara("Family_A"), store.RecheckStrong},
 		"its rule is weak today":               {"yara", "SUSP_Thing", yara("SUSP_Thing"), store.RecheckWeak},
 		"a weak rule that counts in full now":  {"yara", "Was_Weak", yara("Was_Weak"), store.RecheckStrong},
+		"its rule matches loosely":             {"yara", "Family_A", loose, store.RecheckWeak},
+		"only a loose match of another rule":   {"yara", "Family_B", loose, store.RecheckGone},
 		"only a weak rule is left":             {"yara", "Family_A", yara("HKTL_socat"), store.RecheckGone},
 		"another rule calls it malware":        {"yara", "Family_A", yara("HKTL_socat", "Family_B"), store.RecheckMatched},
 		"the other engine calls it malware":    {"yara", "Family_A", clam, store.RecheckMatched},
