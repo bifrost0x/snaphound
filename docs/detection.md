@@ -88,6 +88,13 @@ kept. While the newest backup of a machine is bad, the page shows when the last 
 goes out three days before. This is an estimate: it needs at least one removal, and it does not know the settings of
 your backup program. Snaphound cannot stop the deletion.
 
+A backup that is no longer in its source is no longer shown, and a finding leaves with the last backup that held its
+file. A machine is then judged by the newest backup that is left. One that has none left stays listed as *No backup
+left*, and the warning about an overdue backup still comes. Nothing is deleted from Snaphound's database: if the
+backups come back, because a datastore was only not mounted, they and their findings are there again without a new scan.
+Unusual changes stay visible after their backup is gone for as long as the next backup is not clean, because they
+explain why. A sync that fails removes nothing.
+
 ## Simulated attack
 
 ![Simulated attack](screenshots/self-test.png)
@@ -242,6 +249,33 @@ confirmed. Two public ones:
 
 No list is loaded unless you add it.
 
+## Sensitive data
+
+Snaphound points out files that hold private keys, access tokens, IBANs and card numbers, so that you know which
+backups to guard. They are no alarm and do not change the result of a backup. It looks into the files that people
+write and edit, and into nothing else:
+
+- Text, in its first mebibyte: notes and tables (`txt`, `md`, `csv`, `rtf`, `html`), configuration and data (`json`,
+  `yaml`, `toml`, `ini`, `conf`, `env`, `xml`, `sql`), key files (`pem`, `key`, `ppk`), scripts and source code.
+- Documents up to 16 MiB: Word, Excel and PowerPoint (`docx`, `xlsx`, `pptx`, their templates and macro variants,
+  and the older `doc`, `xls`, `ppt`), OpenDocument (`odt`, `ods`, `odp`) and PDF. Their text is unpacked in memory;
+  no file is written and no other program is started.
+- Files without an extension or with a name that begins with a dot, such as `id_ed25519`, `.env` and `.netrc`, for
+  keys and tokens only.
+
+Everything else that happens to be text is left out: fonts, drawings, logs, and the resources of programs and games.
+Nobody writes into those, and their long runs of digits pass every check a card number has to pass. A private key
+counts only if the key follows the line that announces it; the line alone also stands in lists of file types.
+
+The rule holds for what is stored as well. Findings under the earlier rule that no longer fit are removed with the
+first start of a version that has this rule. The documents of the newest backup of each machine are read once in the
+background, so that they do not wait until somebody changes them; a machine whose source does not answer is tried
+again every five minutes.
+
+Not everything in a document can be read. A PDF that is a scan holds pictures and no text, an encrypted document
+shows nothing, and a PDF whose fonts come without the table that names their letters stays closed. In a
+spreadsheet a card number typed as a number and not as text is stored in a form that is not recognised.
+
 ## Incomplete snapshots
 
 A snapshot is shown as *incomplete* instead of clean when a file could not be read to the end, when an engine
@@ -257,7 +291,9 @@ after seven complete snapshots.
 ## Triage
 
 Marking a finding as seen takes it off the list of open ones; the verdict stays, because the file is still in the
-backup. Marking it as a false positive removes it from the verdict.
+backup. Once every finding of a machine is seen, *Home* no longer raises the alarm for it: the machine is listed as
+*Infected, seen* or *Suspicious, seen* and its page says so. A report from outside keeps the alarm until it is taken
+back. Marking a finding as a false positive removes it from the verdict.
 
 ### Known files
 
@@ -295,6 +331,14 @@ lists a second time and says what it found, in the list and in the finding:
 - **Check again.** An administrator can start that reading at once, for one finding in its panel or for the chosen
   ones in the list, instead of waiting for the next change of the rules. The outcome is the same: a finding no rule
   of today matches is ruled out, one that still matches stays, also when it has only one source.
+
+- **VirusTotal**, if you want it. Every finding with a hash has a link that opens the hash on virustotal.com. With a
+  key of your own under *Own rules → VirusTotal*, *Check again* also asks VirusTotal about a file whose finding still
+  matches and has only one source. Three or more scanners that flag the file confirm the finding. If VirusTotal has known
+  the file for a month or more, at least 30 scanners looked at it and none flags it, the finding is ruled out and listed
+  under *Ruled out* with that reason; reopen it there if you disagree. A file that VirusTotal has never seen, or has
+  known only for days, rules nothing out: malware written for one target is unknown there. Only the SHA-256 is sent.
+  Without a key nothing is asked, and the background reading never asks. A free key answers four questions a minute.
 
 All of this covers what was found before, not only new backups: after an upgrade every stored finding of YARA and
 ClamAV is read again, a few hundred at a time, and the mark of a machine and the lists work on every finding it has.

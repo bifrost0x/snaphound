@@ -22,9 +22,9 @@ func init() {
 		Description: "The dump directory of a Proxmox VE storage, for backups made without a Proxmox Backup Server. " +
 			"Containers are read file by file; virtual machines are listed.",
 		Fields: []Field{
-			{Key: "path", Label: "Dump directory", Type: "text", Required: true,
+			{Key: "path", Label: "Folder with the dumps", Type: "text", Required: true,
 				Placeholder: "/repos/pve/dump",
-				Help:        "The directory that holds the vzdump-lxc-… and vzdump-qemu-… files."},
+				Help:        "The folder with the vzdump-lxc-… and vzdump-qemu-… files."},
 		},
 	}, openVzdump)
 }

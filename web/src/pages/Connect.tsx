@@ -5,24 +5,15 @@ import type { Discovery, FoundSource, Source, SourceInput, SourceKind } from '..
 import { useFeedback } from '../components/Dialog';
 import { IconCheck, IconChevronRight } from '../components/icons';
 import { PBSSetup } from '../components/PBSSetup';
+import { GuidedSetup } from '../components/GuidedSetup';
 import { SourceForm } from '../components/SourceForm';
 import { PathText, visible, visibleText } from '../components/text';
 import { Async, Button, ButtonLink, Empty, PageHeader } from '../components/ui';
 import { plural } from '../lib/format';
-import { connect } from '../lib/source';
+import { choices, connect, kindTitle } from '../lib/source';
 import { useApi } from '../lib/useApi';
 
-/** The kinds in the words of somebody who makes backups, the most common first. */
-const choices: { id: string; title: string; text: string }[] = [
-  { id: 'pbs', title: 'Proxmox Backup Server', text: 'Virtual machines, containers and hosts' },
-  { id: 'vzdump', title: 'Proxmox VE without a backup server', text: 'The dump directory of a storage' },
-  { id: 'dir', title: 'Folders and snapshots', text: 'rsnapshot, rsync, ZFS, Btrfs, Snapper' },
-  { id: 'restic', title: 'restic', text: 'Also Backrest, Autorestic and resticprofile' },
-  { id: 'borg', title: 'Borg', text: 'Also Vorta and borgmatic' },
-  { id: 'kopia', title: 'Kopia', text: 'Folder, S3, B2 or SFTP' },
-];
-
-const titleOf = (kind: SourceKind) => choices.find((c) => c.id === kind.id)?.title ?? kind.name;
+const titleOf = (kind: SourceKind) => (kindTitle(kind.id) === kind.id ? kind.name : kindTitle(kind.id));
 
 function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: string; onConnected: () => Promise<void> }) {
   const { toast } = useFeedback();
@@ -97,7 +88,7 @@ function Picker({ kinds }: { kinds: SourceKind[] }) {
         ) : (
           <ul className="found-list">
             {found.map((f) => (
-              <FoundRow key={f.path} item={f} name={choices.find((c) => c.id === f.kind)?.title ?? f.kind} onConnected={discovery.reload} />
+              <FoundRow key={f.path} item={f} name={kindTitle(f.kind)} onConnected={discovery.reload} />
             ))}
           </ul>
         )}
@@ -127,10 +118,11 @@ function Picker({ kinds }: { kinds: SourceKind[] }) {
 
 const intro: Record<string, string> = {
   pbs: 'Three questions: the address, a token that can only read, and the datastore.',
-  dir: 'The folder that has one subfolder per backup.',
-  restic: 'The location and password you use with restic.',
-  borg: 'The location and passphrase you use with Borg.',
-  kopia: 'The location and password you use with Kopia.',
+  dir: 'One question: the folder. Snaphound shows you the folders it can read.',
+  vzdump: 'One question: the folder with the dumps. Snaphound shows you the folders it can read.',
+  restic: 'Where the repository is, then the password you use with restic.',
+  borg: 'Where the repository is, then the passphrase you use with Borg.',
+  kopia: 'Where the repository is, then the password you use with Kopia.',
 };
 
 export function SourceNew() {
@@ -155,7 +147,7 @@ export function SourceNew() {
           ) : kind.id === 'pbs' ? (
             <PBSSetup key={location.key} kind={kind} preset={preset} />
           ) : (
-            <SourceForm key={location.key} kind={kind} preset={preset} />
+            <GuidedSetup key={location.key} kind={kind} preset={preset} />
           )
         }
       </Async>

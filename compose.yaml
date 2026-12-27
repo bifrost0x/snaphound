@@ -1,7 +1,9 @@
 # Snaphound
 #
-#   docker compose up -d                      service only
-#   docker compose --profile clamav up -d     with ClamAV as a second engine
+#   docker compose up -d
+#
+# The virus scanner ClamAV is part of it and sleeps until it is switched on
+# under Protection.
 #
 # Settings go into a .env file next to this one; see .env.example.
 name: snaphound
@@ -38,8 +40,19 @@ services:
 
   clamav:
     image: clamav/clamav:1.5
-    profiles: [clamav]
     restart: unless-stopped
+    # It loads no signatures and uses next to no memory until the virus
+    # scanner is switched on under Protection. Switched off, it ends and
+    # sleeps again.
+    entrypoint: ["/sbin/tini", "--", "/bin/sh", "-c"]
+    command:
+      - |
+        switch() { wget -qO- -T 5 http://snaphound:8484/healthz 2>/dev/null | grep -o '"clamav":"[a-z]*"'; }
+        until [ "$$(switch)" = '"clamav":"on"' ]; do sleep 20; done
+        /bin/sh /init &
+        until [ "$$(switch)" = '"clamav":"off"' ] || ! kill -0 $$! 2>/dev/null; do sleep 20; done
+    healthcheck:
+      disable: true
     # It starts as root, prepares its directories and becomes the user clamav.
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]

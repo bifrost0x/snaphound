@@ -217,10 +217,89 @@ export function Rules() {
               );
             })}
             <KnownFiles isAdmin={isAdmin} />
+            <VirusTotal isAdmin={isAdmin} />
           </div>
         )}
       </Async>
     </>
+  );
+}
+
+/** The key for asking VirusTotal about a file when a finding is checked again. Off until a key is stored. */
+function VirusTotal({ isAdmin }: { isAdmin: boolean }) {
+  const state = useApi<{ enabled: boolean }>('/virustotal');
+  const { toast } = useFeedback();
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const store = async (value: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.put('/virustotal', { key: value });
+      await state.reload();
+      setKey('');
+      toast(value ? 'Key stored. VirusTotal is asked when you check a finding again' : 'Key removed. VirusTotal is no longer asked');
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Panel flush title="VirusTotal">
+      <Async state={state}>
+        {(vt) => (
+          <form
+            className="panel-intro form form-wide"
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void store(key.trim());
+            }}
+          >
+            <p className="muted">
+              Off unless you store a key. With a key, <i>Check again</i> asks VirusTotal about a file whose finding still matches and
+              rests on one source. Three or more scanners that flag it confirm the finding. If VirusTotal has known the file for a
+              month or more, at least 30 scanners looked at it and none flags it, the finding is ruled out. Only the SHA-256 is sent,
+              never a file. VirusTotal learns which hashes you ask about; malware made for you alone is unknown there, and that
+              rules nothing out.
+            </p>
+            <p>
+              <strong>{vt.enabled ? 'A key is stored.' : 'No key is stored.'}</strong>
+            </p>
+            {isAdmin && (
+              <TextField
+                label={vt.enabled ? 'Replace the key' : 'API key'}
+                help="From your account at virustotal.com. A free key answers four questions a minute. It is stored encrypted and never shown again."
+                mono
+                type="password"
+                autoComplete="off"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+              />
+            )}
+            {error && (
+              <Notice tone="error" title="Not saved">
+                {error}
+              </Notice>
+            )}
+            {isAdmin && (
+              <div className="button-row">
+                <Button type="submit" variant="primary" busy={busy} disabled={!key.trim()}>
+                  Store key
+                </Button>
+                {vt.enabled && (
+                  <Button busy={busy} onClick={() => void store('')}>
+                    Remove key
+                  </Button>
+                )}
+              </div>
+            )}
+          </form>
+        )}
+      </Async>
+    </Panel>
   );
 }
 

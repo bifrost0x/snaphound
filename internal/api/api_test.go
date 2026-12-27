@@ -387,6 +387,48 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 		t.Errorf("check again without engines: %d", code)
 	}
 
+	// VirusTotal is off until a key of the right form is stored, and the key never comes back.
+	var vt struct {
+		Enabled bool   `json:"enabled"`
+		Key     string `json:"key"`
+	}
+	if code := e.do("GET", "/api/v1/virustotal", nil, &vt); code != 200 || vt.Enabled {
+		t.Errorf("virustotal at first: %d %+v", code, vt)
+	}
+	if code := e.do("PUT", "/api/v1/virustotal", map[string]any{"key": "short"}, nil); code != 400 {
+		t.Errorf("a key of the wrong form: %d", code)
+	}
+	if code := e.do("PUT", "/api/v1/virustotal", map[string]any{"key": strings.Repeat("0a", 32)}, &vt); code != 200 || !vt.Enabled || vt.Key != "" {
+		t.Errorf("a key: %d %+v", code, vt)
+	}
+	if code := e.do("PUT", "/api/v1/virustotal", map[string]any{"key": ""}, &vt); code != 200 || vt.Enabled {
+		t.Errorf("no key: %d %+v", code, vt)
+	}
+
+	// The virus scanner is off until it is switched on, and /healthz tells its container.
+	var health struct {
+		Clam string `json:"clamav"`
+	}
+	var engines struct {
+		Addr string `json:"clamav_address"`
+	}
+	if code := e.do("GET", "/healthz", nil, &health); code != 200 || health.Clam != "off" {
+		t.Errorf("health at first: %d %+v", code, health)
+	}
+	t.Setenv("SNAPHOUND_CLAMD", "127.0.0.1:1")
+	if code := e.do("PUT", "/api/v1/clamav", map[string]any{"enabled": true}, &engines); code != 200 || engines.Addr != "127.0.0.1:1" {
+		t.Errorf("virus scanner on: %d %+v", code, engines)
+	}
+	if e.do("GET", "/healthz", nil, &health); health.Clam != "on" {
+		t.Errorf("health with the scanner on: %+v", health)
+	}
+	if code := e.do("PUT", "/api/v1/clamav", map[string]any{"enabled": false}, &engines); code != 200 || engines.Addr != "" {
+		t.Errorf("virus scanner off: %d %+v", code, engines)
+	}
+	if e.do("GET", "/healthz", nil, &health); health.Clam != "off" {
+		t.Errorf("health with the scanner off, although the address is set: %+v", health)
+	}
+
 	if code := e.do("PUT", "/api/v1/expected", map[string]any{"names": []string{"two\nlines"}}, nil); code != 400 {
 		t.Errorf("an expected machine over two lines: %d", code)
 	}

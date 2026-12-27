@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // What the status_by of a finding says when no person ruled it out.
@@ -13,6 +15,9 @@ const (
 	HeldBy = "machine holds malware on purpose"
 	// NoMatchBy: the file was read again and no rule matches it any more.
 	NoMatchBy = "recheck: today's rules no longer match"
+	// VirusTotalBy marks a finding that was ruled out because VirusTotal has
+	// known its file for a while and no scanner there flags it.
+	VirusTotalBy = "virustotal: known for a month or more, flagged by no scanner"
 )
 
 // signatureEngines are the engines whose findings rest on what a file holds.
@@ -96,7 +101,7 @@ const (
 // ruled out. The order is random, so that findings whose backup does not
 // answer cannot keep the others waiting.
 func (s *Store) RecheckDue(ctx context.Context, set string, limit int) ([]RecheckItem, error) {
-	return s.recheckItems(ctx, `f.recheck_set <> ? AND (f.status <> ? OR f.status_by = ?) ORDER BY random() LIMIT ?`,
+	return s.recheckItems(ctx, `f.gone = 0 AND f.recheck_set <> ? AND (f.status <> ? OR f.status_by = ?) ORDER BY random() LIMIT ?`,
 		set, StatusFalsePositive, NoMatchBy, limit)
 }
 
@@ -211,6 +216,55 @@ func (s *Store) RecheckDone(ctx context.Context, set string, results map[int64]i
 				return err
 			}
 			if err := alertLater(ctx, tx, snapshotID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Opinion is what VirusTotal says about a file.
+type Opinion struct {
+	// Known is false for a file VirusTotal has never seen.
+	Known bool
+	// Flagged counts the scanners that call the file malicious or suspicious,
+	// Scanners the ones that looked at it.
+	Flagged, Scanners int
+	// First is when VirusTotal first got the file.
+	First time.Time
+}
+
+// SetOpinion notes on the findings what VirusTotal says about their file.
+// With ruleOut the ones that are open no longer count.
+func (s *Store) SetOpinion(ctx context.Context, ids []int64, o Opinion, ruleOut bool) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		n := now()
+		for _, id := range ids {
+			first := ""
+			if o.Known {
+				first = strconv.FormatInt(o.First.Unix(), 10)
+			}
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE findings SET detail = json_set(detail, '$.vt_known', ?, '$.vt_flagged', ?, '$.vt_scanners', ?,
+				   '$.vt_first', ?, '$.vt_asked', ?) WHERE id = ?`,
+				strconv.FormatBool(o.Known), strconv.Itoa(o.Flagged), strconv.Itoa(o.Scanners), first,
+				strconv.FormatInt(n, 10), id); err != nil {
+				return err
+			}
+			if !ruleOut {
+				continue
+			}
+			var workloadID int64
+			err := tx.QueryRowContext(ctx,
+				`UPDATE findings SET status = ?, status_by = ?, status_at = ? WHERE id = ? AND status = ? RETURNING workload_id`,
+				StatusFalsePositive, VirusTotalBy, n, id, StatusOpen).Scan(&workloadID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if err := recomputeVerdicts(ctx, tx, workloadID); err != nil {
 				return err
 			}
 		}

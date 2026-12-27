@@ -180,3 +180,52 @@ func TestPlacesAreKnown(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowseStaysBelowTheRootsAndSaysWhatAFolderHolds(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	root, _ = filepath.EvalSymlinks(root)
+	tree(t, root,
+		"nas/restic/config=x", "nas/restic/data", "nas/restic/index", "nas/restic/keys", "nas/restic/snapshots",
+		"daily/2026-12-01", "daily/2026-12-02", "photos/cats", "note.txt=x")
+	tree(t, outside, "s/2026-12-01", "s/2026-12-02")
+	linked := os.Symlink(outside, filepath.Join(root, "link")) == nil
+
+	top, err := Browse([]string{root}, "")
+	if err != nil || top.Path != root || top.Parent != "" {
+		t.Fatalf("the root: %+v %v", top, err)
+	}
+	kinds := map[string]string{}
+	for _, f := range top.Folders {
+		kinds[f.Name] = ""
+		if f.Found != nil {
+			kinds[f.Name] = f.Found.Kind
+		}
+	}
+	if kinds["daily"] != "dir" || kinds["nas"] != "" || kinds["photos"] != "" || len(kinds) < 3 {
+		t.Errorf("folders of the root: %v", kinds)
+	}
+	if _, isFile := kinds["note.txt"]; isFile {
+		t.Error("a file is listed")
+	}
+	nas, err := Browse([]string{root}, filepath.Join(root, "nas"))
+	if err != nil || nas.Parent != root || len(nas.Folders) != 1 || nas.Folders[0].Found == nil || nas.Folders[0].Found.Kind != "restic" {
+		t.Errorf("one level down: %+v %v", nas, err)
+	}
+	for _, p := range []string{outside, filepath.Join(root, ".."), "relative", "/"} {
+		if _, err := Browse([]string{root}, p); err == nil {
+			t.Errorf("%s is listed although it is outside the root", p)
+		}
+	}
+	if linked {
+		if _, err := Browse([]string{root}, filepath.Join(root, "link")); err == nil {
+			t.Error("a link out of the root is followed")
+		}
+	}
+	two, err := Browse([]string{root, outside}, "")
+	if err != nil || two.Path != "" || len(two.Folders) != 2 {
+		t.Errorf("two roots: %+v %v", two, err)
+	}
+	if in, err := Browse([]string{root, outside}, outside); err != nil || in.Parent != "roots" {
+		t.Errorf("below one of two roots: %+v %v", in, err)
+	}
+}

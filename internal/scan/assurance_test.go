@@ -488,7 +488,8 @@ func TestDirectoriesWrittenAgainAreNewSnapshots(t *testing.T) {
 		}
 		ids, _ := f.st.WorkloadIDs(context.Background(), nil)
 		list, err := f.st.Snapshots(context.Background(), ids[0], store.Page{})
-		if err != nil || len(list) != 2 || list[0].Verdict != "suspicious" || list[1].Verdict != "clean" || list[0].Name != name {
+		// The directory as it was before is gone from the source and no longer listed.
+		if err != nil || len(list) != 1 || list[0].Verdict != "suspicious" || list[0].Name != name {
 			t.Errorf("%s: %+v %v", name, list, err)
 		}
 	}

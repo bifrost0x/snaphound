@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -173,9 +174,16 @@ type Evidence struct {
 	BothEngines bool `json:"both_engines"`
 	// Unusual is set when the same backup has a finding about unusual changes.
 	Unusual bool `json:"unusual"`
+	// Flagged is the number of scanners at VirusTotal that flag the content,
+	// when it was asked; three or more confirm a finding.
+	Flagged int `json:"flagged"`
 	// ReadAgain is when the file was last read again and a rule still matched.
 	ReadAgain *time.Time `json:"read_again"`
 }
+
+// ConfirmingScanners is how many scanners at VirusTotal have to flag a file
+// for that to count as a second source. One or two are often wrong.
+const ConfirmingScanners = 3
 
 // FindingFilter narrows a findings query. Zero values do not filter.
 type FindingFilter struct {
@@ -201,6 +209,7 @@ func (f FindingFilter) where() (string, []any) {
 	var conds []string
 	var args []any
 	add := func(c string, a ...any) { conds = append(conds, c); args = append(args, a...) }
+	add("f.gone = 0")
 	if f.WorkloadID != 0 {
 		add("f.workload_id = ?", f.WorkloadID)
 	}
@@ -266,7 +275,13 @@ func scanFinding(row interface{ Scan(...any) error }) (Finding, error) {
 	switch f.Engine {
 	case "yara", "clamav", "hashlist":
 		ev.BothEngines = engines > 1
-		ev.Confirmed = ev.HashList != "" || ev.BothEngines || ev.Unusual
+		var vt struct {
+			Flagged string `json:"vt_flagged"`
+		}
+		if json.Unmarshal([]byte(detail), &vt) == nil {
+			ev.Flagged, _ = strconv.Atoi(vt.Flagged)
+		}
+		ev.Confirmed = ev.HashList != "" || ev.BothEngines || ev.Unusual || ev.Flagged >= ConfirmingScanners
 		if readAgain > 0 {
 			t := unix(readAgain)
 			ev.ReadAgain = &t
@@ -458,7 +473,7 @@ type BrokenDump struct {
 func (s *Store) BrokenDumps(ctx context.Context, since time.Time) ([]BrokenDump, error) {
 	rows, err := s.r.QueryContext(ctx,
 		`SELECT f.id, f.snapshot_id, w.name, f.path FROM findings f JOIN workloads w ON w.id = f.workload_id
-		 WHERE f.status = 'open' AND f.engine = ? AND f.severity = 'high' AND f.created_at >= ?
+		 WHERE f.status = 'open' AND f.gone = 0 AND f.engine = ? AND f.severity = 'high' AND f.created_at >= ?
 		 ORDER BY f.id LIMIT 500`, EngineIntegrity, since.Unix())
 	if err != nil {
 		return nil, err

@@ -22,14 +22,14 @@ func init() {
 		Description: "A directory that holds one subdirectory per snapshot: rsnapshot and rsync --link-dest " +
 			"trees, ZFS .zfs/snapshot, Btrfs or Snapper snapshot folders, or any mounted backup.",
 		Fields: []Field{
-			{Key: "path", Label: "Snapshot root", Type: "text", Required: true,
+			{Key: "path", Label: "Folder with the backups", Type: "text", Required: true,
 				Placeholder: "/repos/tank/.zfs/snapshot",
-				Help:        "Every direct subdirectory is treated as one snapshot."},
-			{Key: "subdir", Label: "Subdirectory inside each snapshot", Type: "text", More: true,
+				Help:        "The folder that has one subfolder per backup."},
+			{Key: "subdir", Label: "Subfolder inside each backup", Type: "text", More: true,
 				Placeholder: "snapshot",
 				Help:        "Snapper keeps the data in <number>/snapshot, for example."},
 			{Key: "name", Label: "Machine name", Type: "text", More: true,
-				Help: "Defaults to the name of the snapshot root."},
+				Help: "Without one it is the name of the folder."},
 		},
 	}, openDir)
 }
