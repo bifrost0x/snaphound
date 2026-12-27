@@ -7,16 +7,15 @@ import type {
   Channel,
   ChannelInput,
   ChannelKind,
-  ReportInterval,
+  Guide,
+  Overview,
   Role,
-  Severity,
   SystemInfo,
-  TelegramChat,
   TestResult,
   User,
 } from '../api/types';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { DynamicFields, initialValues } from '../components/DynamicFields';
+import { ChannelSetup } from '../components/ChannelForm';
 import { EngineList } from '../components/EngineStatus';
 import { IconPlus } from '../components/icons';
 import {
@@ -37,7 +36,7 @@ import {
   TextField,
 } from '../components/ui';
 import { formatUptime } from '../lib/format';
-import { severities, severityLabel } from '../lib/labels';
+import { severityLabel } from '../lib/labels';
 import { useIsAdmin, useSession, useSessionStatus } from '../lib/session';
 import { setTheme, useTheme, type ThemeChoice } from '../lib/theme';
 import { useApi } from '../lib/useApi';
@@ -104,167 +103,19 @@ function SectionHead({ children, action }: { children: ReactNode; action?: React
   );
 }
 
-function ChannelDialog({
-  kinds,
-  channel,
-  onClose,
-  onSaved,
-}: {
-  kinds: ChannelKind[];
-  channel?: Channel;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [kindId, setKindId] = useState(channel?.kind ?? kinds[0]?.id ?? '');
-  const fields = kinds.find((k) => k.id === kindId)?.fields ?? [];
-  const [name, setName] = useState(channel?.name ?? '');
-  const [values, setValues] = useState(() => initialValues(fields, channel?.config));
-  const [minSeverity, setMinSeverity] = useState<Severity>(channel?.min_severity ?? 'medium');
-  const [enabled, setEnabled] = useState(channel?.enabled ?? true);
-  const [report, setReport] = useState<ReportInterval>(channel ? channel.report : 'weekly');
-  const { toast } = useFeedback();
-  const setup = kinds.find((k) => k.id === kindId)?.setup ?? [];
-  const form = useSubmit(async () => {
-    const input: ChannelInput = { name: name.trim(), kind: kindId, values, min_severity: minSeverity, enabled, report };
-    if (channel) await api.put(`/channels/${channel.id}`, input);
-    else {
-      const made = await api.post<{ id: number }>('/channels', input);
-      if (enabled) {
-        // The channel exists by now; a failed test shows on its card.
-        const res = await api.post<TestResult>(`/channels/${made.id}/test`).catch(() => null);
-        if (res?.ok) toast('Channel added. Check that the test message has arrived.');
-        else toast('Channel added, but the test message failed', 'error');
-      }
-    }
-    onSaved();
-  });
-
-  return (
-    <FormDialog
-      title={channel ? 'Edit channel' : 'Add channel'}
-      submitLabel={channel ? 'Save changes' : enabled ? 'Add and send test' : 'Add channel'}
-      form={form}
-      onClose={onClose}
-    >
-      {!channel && (
-        <SelectField
-          label="Type"
-          value={kindId}
-          onChange={(e) => {
-            setKindId(e.target.value);
-            setValues(initialValues(kinds.find((k) => k.id === e.target.value)?.fields ?? []));
-          }}
-        >
-          {kinds.map((k) => (
-            <option key={k.id} value={k.id}>
-              {k.name}
-            </option>
-          ))}
-        </SelectField>
-      )}
-      {!channel && setup.length > 0 && (
-        <ol className="setup-steps">
-          {setup.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ol>
-      )}
-      <TextField label="Name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-      <DynamicFields
-        fields={fields}
-        values={values}
-        secretSet={channel?.secret_set ?? []}
-        onChange={(key, value) => setValues((prev) => ({ ...prev, [key]: value }))}
-      />
-      {kindId === 'telegram' && (
-        <ChatFinder channelId={channel?.id} token={values.token ?? ''} onPick={(chat) => setValues((prev) => ({ ...prev, chat }))} />
-      )}
-      <SelectField
-        label="Notify from severity"
-        help="Less severe events are not sent."
-        value={minSeverity}
-        onChange={(e) => setMinSeverity(e.target.value as Severity)}
-      >
-        {severities.map((s) => (
-          <option key={s} value={s}>
-            {severityLabel[s]}
-          </option>
-        ))}
-      </SelectField>
-      <SelectField
-        label="Regular report"
-        help="A summary on Monday or the first of the month, whatever the severity. If it stays away, something is wrong with Snaphound itself."
-        value={report}
-        onChange={(e) => setReport(e.target.value as ReportInterval)}
-      >
-        <option value="weekly">Every week</option>
-        <option value="monthly">Every month</option>
-        <option value="">None</option>
-      </SelectField>
-      <Checkbox label="Enabled" checked={enabled} onChange={setEnabled} />
-    </FormDialog>
-  );
-}
-
-/** Looks up who wrote to the bot, because Telegram shows chat IDs nowhere. */
-function ChatFinder({ channelId, token, onPick }: { channelId?: number; token: string; onPick: (chat: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [chats, setChats] = useState<TelegramChat[] | null>(null);
-  const find = async () => {
-    setBusy(true);
-    setError('');
-    setChats(null);
-    try {
-      const list = await api.post<TelegramChat[]>('/channels/telegram-chats', { id: channelId ?? 0, token });
-      setChats(list);
-      const [only, more] = list;
-      if (only && !more) onPick(only.id);
-    } catch (err) {
-      setError(errorText(err));
-    }
-    setBusy(false);
-  };
-  return (
-    <div className="chat-finder">
-      <Button small busy={busy} disabled={!token && !channelId} onClick={find}>
-        Find my chat
-      </Button>
-      {error && (
-        <Notice tone="error">
-          <span className="verbatim">{error}</span>
-        </Notice>
-      )}
-      {chats?.length === 0 && <p className="help">Nobody has written to the bot in the last day. Send it a message and try again.</p>}
-      {chats && chats.length > 0 && (
-        <ul>
-          {chats.map((c) => (
-            <li key={c.id}>
-              <Button small onClick={() => onPick(c.id)}>
-                {visible(c.name || c.id)}
-              </Button>{' '}
-              <span className="muted">
-                {c.type}, {c.id}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 function ChannelCard({
   channel: c,
   kind,
   isAdmin,
   onEdit,
+  onConfirm,
   onChanged,
 }: {
   channel: Channel;
   kind?: ChannelKind;
   isAdmin: boolean;
   onEdit: () => void;
+  onConfirm: () => void;
   onChanged: () => Promise<void>;
 }) {
   const { confirm, toast } = useFeedback();
@@ -358,7 +209,19 @@ function ChannelCard({
           'No message has been sent yet.'
         )}
       </p>
-      {test?.ok && <Notice tone="success">The service accepted the message. Check that it has arrived on your device.</Notice>}
+      {!error && c.enabled && c.last_ok_at && !c.arrived && isAdmin && (
+        <Notice
+          title="Has it arrived?"
+          action={
+            <Button small variant="primary" onClick={onConfirm}>
+              Confirm
+            </Button>
+          }
+        >
+          The service accepted the message. Only you can see whether it got to you.
+        </Notice>
+      )}
+      {test?.ok && c.arrived && <Notice tone="success">The service accepted the message.</Notice>}
       {!test?.ok && error && (
         <Notice tone="error" title={test ? 'The message could not be sent' : 'The last notification failed'}>
           <span className="verbatim">{error}</span>
@@ -384,25 +247,86 @@ function ChannelCard({
   );
 }
 
+/** Where a tap on a message leads. */
+function MessageLink({ guide, onChanged }: { guide: Guide; onChanged: () => Promise<void> }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [url, setUrl] = useState<string | null>(null);
+  const form = useSubmit(async () => {
+    await api.put('/guide/link', { url: (url ?? '').trim() });
+    await onChanged();
+    setUrl(null);
+    toast('Saved');
+  });
+  return (
+    <Panel
+      title="Where a tap on a message leads"
+      actions={
+        isAdmin &&
+        !guide.link_fixed &&
+        url === null && (
+          <Button small onClick={() => setUrl(guide.link || location.origin)}>
+            {guide.link ? 'Change' : 'Set'}
+          </Button>
+        )
+      }
+    >
+      {url === null ? (
+        <p className="prose">
+          {guide.link ? (
+            <>
+              To the machine it is about, at <PathText>{guide.link}</PathText>.{guide.link_fixed && ' The address comes from SNAPHOUND_PUBLIC_URL.'}
+            </>
+          ) : (
+            'Nowhere: the messages hold no link, because Snaphound does not know its own address.'
+          )}
+        </p>
+      ) : (
+        <form className="stack" onSubmit={form.submit}>
+          <TextField
+            label="Address of Snaphound"
+            type="url"
+            mono
+            help="As your phone reaches it. Leave it empty for messages without a link."
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          {form.error && <Notice tone="error">{form.error}</Notice>}
+          <div className="button-row">
+            <Button type="submit" variant="primary" busy={form.busy}>
+              Save
+            </Button>
+            <Button onClick={() => setUrl(null)}>Cancel</Button>
+          </div>
+        </form>
+      )}
+    </Panel>
+  );
+}
+
 function Notifications() {
   const isAdmin = useIsAdmin();
   const channels = useApi<Channel[]>('/channels');
   const kinds = useApi<ChannelKind[]>('/channel-kinds');
-  const [editing, setEditing] = useState<Channel | 'new' | null>(null);
+  const overview = useApi<Overview>('/overview');
+  const [open, setOpen] = useState<{ id: number; edit: boolean } | 'new' | null>(null);
   const add = isAdmin && (
-    <Button variant="primary" disabled={!kinds.data} onClick={() => setEditing('new')}>
+    <Button variant="primary" onClick={() => setOpen('new')}>
       <IconPlus />
       Add channel
     </Button>
   );
+  const reload = async () => {
+    await Promise.all([channels.reload(), overview.reload()]);
+  };
   return (
     <>
       {channels.data && channels.data.length > 0 && add && <div className="button-row section-actions">{add}</div>}
       <Async state={channels}>
         {(list) =>
           list.length === 0 ? (
-            <Empty title="No notification channels" action={add}>
-              Without a channel you only learn about a suspicious backup by opening this interface.
+            <Empty title="Nobody is told yet" action={add}>
+              Without a channel you only learn about a bad backup by opening this interface.
             </Empty>
           ) : (
             <div className="source-list">
@@ -412,24 +336,20 @@ function Notifications() {
                   channel={c}
                   kind={kinds.data?.find((k) => k.id === c.kind)}
                   isAdmin={isAdmin}
-                  onEdit={() => setEditing(c)}
-                  onChanged={channels.reload}
+                  onEdit={() => setOpen({ id: c.id, edit: true })}
+                  onConfirm={() => setOpen({ id: c.id, edit: false })}
+                  onChanged={reload}
                 />
               ))}
+              {overview.data && <MessageLink guide={overview.data.guide} onChanged={overview.reload} />}
             </div>
           )
         }
       </Async>
-      {editing && kinds.data && (
-        <ChannelDialog
-          kinds={kinds.data}
-          channel={editing === 'new' ? undefined : editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            void channels.reload();
-          }}
-        />
+      {open && (
+        <Dialog title={open === 'new' ? 'How should Snaphound reach you?' : open.edit ? 'Change the channel' : 'Does it arrive?'} onClose={() => setOpen(null)}>
+          <ChannelSetup start={open === 'new' ? undefined : open} onChanged={() => void reload()} onDone={() => setOpen(null)} />
+        </Dialog>
       )}
     </>
   );

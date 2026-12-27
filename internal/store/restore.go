@@ -70,6 +70,27 @@ func (s *Store) SampleFiles(ctx context.Context, workloadID, maxSize int64, limi
 	return storedFiles(rows)
 }
 
+// PracticeFile returns a random file of the newest scanned snapshot that a
+// person can open and judge, or nil.
+func (s *Store) PracticeFile(ctx context.Context, workloadID, maxSize int64) (*StoredFile, error) {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT path, size, sha256, 0 FROM file_versions v WHERE `+liveMatch+`
+		   AND v.flags & 163 = 1 AND v.sha256 <> '' AND v.size BETWEEN 200 AND ?
+		   AND (path LIKE '%.pdf' OR path LIKE '%.jpg' OR path LIKE '%.jpeg' OR path LIKE '%.png' OR path LIKE '%.docx'
+		     OR path LIKE '%.xlsx' OR path LIKE '%.odt' OR path LIKE '%.ods' OR path LIKE '%.txt' OR path LIKE '%.md')
+		   AND NOT EXISTS (SELECT 1 FROM findings f WHERE f.file_version_id = v.id AND f.status <> 'false_positive')
+		 ORDER BY path LIKE '%/usr/%' OR path LIKE '%/node_modules/%' OR path LIKE '%/.%', random() LIMIT 1`,
+		workloadID, maxSize)
+	if err != nil {
+		return nil, err
+	}
+	files, err := storedFiles(rows)
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	return &files[0], nil
+}
+
 // StoredFile is a file of a scanned snapshot, as far as a restore needs it.
 type StoredFile struct {
 	Path   string

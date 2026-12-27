@@ -132,12 +132,12 @@ func (s *Service) announceOverdue(ctx context.Context) error {
 	}
 	for _, id := range order {
 		group := groups[id]
-		ev := notify.Event{Type: "backup_overdue", Severity: "high", Time: time.Now().UTC(), URL: s.link("/workloads")}
+		ev := notify.Event{Type: "backup_overdue", Severity: "high", Time: time.Now().UTC(), URL: s.Link("/workloads")}
 		if len(group) == 1 {
 			w := group[0]
 			ev.Workload = w.Name
 			ev.Title = "No new backup of " + w.Name
-			ev.URL = s.link("/workloads/" + strconv.FormatInt(w.ID, 10))
+			ev.URL = s.Link("/workloads/" + strconv.FormatInt(w.ID, 10))
 		} else {
 			ev.Title = fmt.Sprintf("No new backups of %d machines in %s", len(group), group[0].SourceName)
 		}
@@ -147,7 +147,7 @@ func (s *Service) announceOverdue(ctx context.Context) error {
 			newest[w.ID] = w.NewestAt.Unix()
 			if i < 20 {
 				ev.Reasons = append(ev.Reasons, fmt.Sprintf("%s: last backup %s, usually one %s",
-					w.Name, w.NewestAt.Format("2006-01-02 15:04 MST"), every(w.EverySec)))
+					w.Name, s.stamp(*w.NewestAt), every(w.EverySec)))
 			}
 		}
 		if n := len(group) - 20; n > 0 {
@@ -220,7 +220,7 @@ func (s *Service) queueReports(ctx context.Context, at time.Time) error {
 // Report sums up what happened since a point in time. It also tells the
 // reader that Snaphound itself still runs.
 func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, error) {
-	ev := notify.Event{Type: "report", Severity: "info", Time: time.Now().UTC(), URL: s.link("/")}
+	ev := notify.Event{Type: "report", Severity: "info", Time: time.Now().UTC(), URL: s.Link("/")}
 	list, err := s.Store.Machines(ctx, 0)
 	if err != nil {
 		return ev, err

@@ -28,6 +28,7 @@ type hook struct {
 	mu     sync.Mutex
 	titles []string
 	texts  []string // message and reasons
+	links  []string
 	down   atomic.Bool
 }
 
@@ -41,10 +42,12 @@ func (h *hook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Title   string   `json:"title"`
 		Message string   `json:"message"`
 		Reasons []string `json:"reasons"`
+		URL     string   `json:"url"`
 	}
 	_ = json.Unmarshal(body, &ev)
 	h.mu.Lock()
 	h.titles = append(h.titles, ev.Title)
+	h.links = append(h.links, ev.URL)
 	h.texts = append(h.texts, ev.Message+"\n"+strings.Join(ev.Reasons, "\n"))
 	h.mu.Unlock()
 }

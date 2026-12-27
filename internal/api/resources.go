@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -105,6 +106,12 @@ func (s *Server) routes() {
 	m.HandleFunc("POST "+v+"/channels/{id}/test", s.guard(admin, s.testChannel))
 
 	m.HandleFunc("PUT "+v+"/heartbeat", s.guard(admin, s.setHeartbeat))
+	m.HandleFunc("PUT "+v+"/guide/steps/{step}", s.guard(admin, s.skipStep))
+	m.HandleFunc("PUT "+v+"/guide/link", s.guard(admin, s.setLink))
+	m.HandleFunc("PUT "+v+"/guide/zone", s.guard(admin, s.setZone))
+	m.HandleFunc("PUT "+v+"/channels/{id}/arrived", s.guard(admin, s.setArrived))
+	m.HandleFunc("GET "+v+"/practice", s.guard(admin, s.pickPractice))
+	m.HandleFunc("POST "+v+"/practice", s.guard(admin, s.savePractice))
 	m.HandleFunc("GET "+v+"/virustotal", s.guard(anyRole, s.getVirusTotal))
 	m.HandleFunc("PUT "+v+"/virustotal", s.guard(admin, s.setVirusTotal))
 	m.HandleFunc("PUT "+v+"/clamav", s.guard(admin, s.setClam))
@@ -177,9 +184,18 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 	if err != nil {
 		return err
 	}
+	guide, err := s.Svc.Guide(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range channels {
+		if c.Enabled && slices.Contains(guide.Arrived, c.ID) && notify.Rank(c.MinSeverity) <= notify.Rank("high") {
+			alerts.Arrived++
+		}
+	}
 	s.writeJSON(w, http.StatusOK, map[string]any{
-		"heartbeat": beat,
-		"summary":   o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
+		"heartbeat": beat, "guide": guide,
+		"summary": o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
 		"record": record, "alerts": alerts, "nights": nights, "working": s.Svc.Working(),
 	})
 	return nil
@@ -206,6 +222,7 @@ type alertState struct {
 	Channels int `json:"channels"` // enabled ones that take all serious alerts
 	Partial  int `json:"partial"`  // enabled ones that take only critical alerts
 	Proven   int `json:"proven"`   // whose last message was accepted
+	Arrived  int `json:"arrived"`  // whose message somebody has seen arrive
 	Failing  int `json:"failing"`
 	Reports  int `json:"reports"` // enabled ones with a regular report
 }
@@ -1610,6 +1627,8 @@ type channelView struct {
 	// that are set.
 	Config    map[string]string `json:"config"`
 	SecretSet []string          `json:"secret_set"`
+	// Arrived is set once somebody has seen a message arrive.
+	Arrived bool `json:"arrived"`
 }
 
 func (s *Server) viewChannel(c store.Channel) channelView {
@@ -1637,9 +1656,14 @@ func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, p *princip
 	if err != nil {
 		return err
 	}
+	guide, err := s.Svc.Guide(r.Context())
+	if err != nil {
+		return err
+	}
 	out := make([]channelView, 0, len(list))
 	for _, c := range list {
 		v := s.viewChannel(c)
+		v.Arrived = slices.Contains(guide.Arrived, c.ID)
 		if p.Role != store.RoleAdmin {
 			// The address of a webhook or topic is often all it takes to
 			// post to it.
@@ -1778,6 +1802,9 @@ func (s *Server) updateChannel(w http.ResponseWriter, r *http.Request, p *princi
 		if err := s.Store.ForgetChannelResult(ctx, id); err != nil {
 			return err
 		}
+		if err := s.Svc.SetArrived(ctx, id, false); err != nil {
+			return err
+		}
 	}
 	s.audit(r, p, "channel.update", "channel:"+in.Name, "")
 	s.writeJSON(w, http.StatusNoContent, nil)
@@ -1814,7 +1841,8 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, p *principa
 	err = s.Svc.SendTo(r.Context(), c, notify.Event{
 		// As loud as a real alert, or the test would prove nothing.
 		Type: "test", Severity: "high", Title: "Snaphound test notification",
-		Message: "If you can read this, alerts about your backups reach you.", Time: time.Now().UTC(),
+		Message: "If you can read this, alerts about your backups reach you. Go back to Snaphound and confirm that it has arrived.",
+		URL:     s.Svc.Link("/"), Time: time.Now().UTC(),
 	})
 	return s.writeResult(w, err)
 }

@@ -83,7 +83,7 @@ func (s *Service) runReadTest(ctx context.Context, wl store.Workload) error {
 	var last ReadTest
 	_ = json.Unmarshal(before[wl.ID].Result, &last)
 	ev := &notify.Event{
-		Type: "read_test", Severity: "high", Workload: wl.Name, URL: s.link("/workloads/" + strconv.FormatInt(wl.ID, 10)),
+		Type: "read_test", Severity: "high", Workload: wl.Name, URL: s.Link("/workloads/" + strconv.FormatInt(wl.ID, 10)),
 		Title: "A backup of " + wl.Name + " cannot be read back",
 	}
 	res, err := s.readTest(tctx, wl)

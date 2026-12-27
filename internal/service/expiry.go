@@ -43,9 +43,9 @@ func (s *Service) announceExpiry(ctx context.Context) error {
 		body, err := json.Marshal(notify.Event{
 			Type: "clean_backup_expires", Severity: "critical", Time: time.Now().UTC(), Workload: w.Name,
 			Title: "The last clean backup of " + w.Name + " will soon be deleted",
-			Message: "It was taken " + stamp(*w.LastCleanAt) + ". Going by earlier ones, your backup program deletes it around " +
-				stamp(*w.LastCleanUntil) + ". Every newer backup has a finding. Stop the clean-up of old backups or protect this one.",
-			URL: s.link("/workloads/" + strconv.FormatInt(w.ID, 10)),
+			Message: "It was taken " + s.stamp(*w.LastCleanAt) + ". Going by earlier ones, your backup program deletes it around " +
+				s.stamp(*w.LastCleanUntil) + ". Every newer backup has a finding. Stop the clean-up of old backups or protect this one.",
+			URL: s.Link("/workloads/" + strconv.FormatInt(w.ID, 10)),
 		})
 		if err != nil {
 			return err
@@ -57,4 +57,14 @@ func (s *Service) announceExpiry(ctx context.Context) error {
 	return nil
 }
 
-func stamp(t time.Time) string { return t.Format("2006-01-02 15:04 MST") }
+// stamp writes a time as somebody reads it off the clock. A container mostly
+// runs in UTC; then the zone of whoever set up the messages counts.
+func (s *Service) stamp(t time.Time) string {
+	t = t.Local()
+	if name, _ := t.Zone(); name == "UTC" {
+		if zone := s.zone.Load(); zone != nil {
+			t = t.In(zone)
+		}
+	}
+	return t.Format("2006-01-02 15:04 MST")
+}

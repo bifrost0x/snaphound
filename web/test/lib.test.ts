@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Overview, RuleItem, Snapshot, Workload } from '../src/api/types.ts';
 import { copiesOf } from '../src/lib/copies.ts';
 import { seenOf } from '../src/lib/coverage.ts';
+import { firstSteps, nextStep } from '../src/lib/firstSteps.ts';
 import { guards } from '../src/lib/guards.ts';
 import { headline } from '../src/lib/headline.ts';
 import { Life } from '../src/lib/life.ts';
@@ -20,8 +21,9 @@ function overview(workloads: Workload[], verdicts: object, rest: object = {}) {
     summary: { sources: 1, workloads: workloads.length, verdicts, source_errors: 0 },
     workloads,
     engines: { yara_available: true, yara_rules: 5, clamav_available: true, clamav_address: 'clamav:3310' },
-    alerts: { channels: 1, failing: 0 },
+    alerts: { channels: 1, failing: 0, arrived: 1 },
     heartbeat: { on: true, trouble: '', error: '' },
+    guide: { skipped: [], practice: { ok: true, at: new Date().toISOString() }, expected: 1, missing: [], link: '', link_fixed: false },
     ...rest,
   } as unknown as Overview;
 }
@@ -74,7 +76,8 @@ test('a guard is on only while it works', () => {
     { clean: 1 },
     {
       engines: { yara_available: true, yara_rules: 5, clamav_available: false, clamav_address: 'clamav:3310' },
-      alerts: { channels: 2, failing: 1 },
+      alerts: { channels: 2, failing: 1, arrived: 1 },
+      guide: { skipped: [], practice: { ok: false, at: new Date().toISOString() }, expected: 0, missing: [] },
       heartbeat: { on: true, trouble: 'Scans stand still.', error: '' },
     },
   );
@@ -86,11 +89,37 @@ test('a guard is on only while it works', () => {
     { clean: 1 },
     {
       engines: { yara_available: true, yara_rules: 0, clamav_available: false, clamav_address: '' },
-      alerts: { channels: 0, failing: 0 },
+      alerts: { channels: 0, failing: 0, arrived: 0 },
+      guide: { skipped: [], practice: null, expected: 0, missing: [] },
       heartbeat: { on: false, trouble: '', error: '' },
     },
   );
-  assert.deepEqual(Object.values(states(none)), ['on', 'off', 'off', 'on', 'off', 'off']);
+  assert.deepEqual(Object.values(states(none)), ['on', 'off', 'off', 'off', 'on', 'off', 'off']);
+
+  const unheard = overview([machine()], { clean: 1 }, { alerts: { channels: 1, failing: 0, arrived: 0 } });
+  assert.equal(states(unheard)['Messages to you'], 'warn');
+  const uncovered = overview([machine()], { clean: 1 }, { guide: { ...good.guide, expected: 2, missing: ['nas'] } });
+  assert.equal(states(uncovered)['Missing backups'], 'warn');
+});
+
+test('the setup leads to the first step that is open and can be done', () => {
+  const next = (o: Overview, now?: number) => nextStep(firstSteps(o, now))?.key;
+  const bare = { engines: { yara_rules: 0, clamav_address: '' }, alerts: { channels: 0, failing: 0, arrived: 0 }, heartbeat: { on: false } };
+  const guide = (skipped: string[], rest: object = {}) => ({ ...bare, guide: { skipped, practice: null, expected: 0, missing: [], ...rest } });
+  const empty = { sources: 0, workloads: 0, verdicts: {} };
+  assert.equal(next(overview([], {}, { ...guide([]), summary: empty })), 'backup');
+  assert.equal(next(overview([], {}, guide([]))), 'tell');
+  // A channel alone is not enough: somebody has to see a message arrive.
+  assert.equal(next(overview([], {}, { ...guide([]), alerts: { channels: 1, failing: 0, arrived: 0 } })), 'tell');
+  assert.equal(next(overview([], {}, guide(['tell']))), 'malware');
+  // Without machines and without a clean backup two steps have to wait.
+  assert.equal(next(overview([], {}, guide(['tell', 'malware']))), 'self');
+  assert.equal(next(overview([], {}, guide(['tell', 'malware', 'self']))), undefined);
+  assert.equal(next(overview([machine()], {}, guide(['tell', 'malware']))), 'machines');
+  assert.equal(next(overview([machine()], {}, guide(['tell', 'malware', 'machines', 'self']))), 'practice');
+  const whole = overview([machine()], {});
+  assert.equal(next(whole), undefined);
+  assert.equal(next(whole, Date.now() + 200 * 86_400_000), 'practice');
 });
 
 test('the trail always shows the backup to go back to', () => {

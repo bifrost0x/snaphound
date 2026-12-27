@@ -36,18 +36,18 @@ func (s *Service) announceFailedChecks(ctx context.Context) error {
 			Type: "backup_damaged", Severity: "high", Time: time.Now().UTC(),
 			Title:   fmt.Sprintf("%s found damaged data in %d backups", group[0].SourceName, len(group)),
 			Message: "The backup server checked these backups and found data that is missing or does not match. Such a backup may not restore. Look at the verify task on the server.",
-			URL:     s.link("/workloads"),
+			URL:     s.Link("/workloads"),
 		}
 		if len(group) == 1 {
 			ev.Workload = group[0].WorkloadName
 			ev.Title = "A backup of " + group[0].WorkloadName + " is damaged"
-			ev.URL = s.link("/workloads/" + strconv.FormatInt(group[0].WorkloadID, 10))
+			ev.URL = s.Link("/workloads/" + strconv.FormatInt(group[0].WorkloadID, 10))
 		}
 		keys := make([]string, 0, len(group))
 		for i, f := range group {
 			keys = append(keys, "verify:"+strconv.FormatInt(f.SnapshotID, 10))
 			if i < 20 {
-				ev.Reasons = append(ev.Reasons, f.WorkloadName+", "+stamp(f.TakenAt))
+				ev.Reasons = append(ev.Reasons, f.WorkloadName+", "+s.stamp(f.TakenAt))
 			}
 		}
 		if more := len(group) - 20; more > 0 {
@@ -109,7 +109,7 @@ func (s *Service) announceStorage(ctx context.Context) error {
 			Type: "storage_full", Severity: "high", Time: time.Now().UTC(),
 			Title:   "The storage of " + src.Name + " is running full",
 			Message: storageText(u) + " A backup that finds no room fails or is cut short.",
-			URL:     s.link("/sources"),
+			URL:     s.Link("/sources"),
 		})
 		if err != nil {
 			return err
@@ -162,7 +162,7 @@ func (s *Service) announceSizes(ctx context.Context) error {
 			Title: fmt.Sprintf("The newest backup of %s is much larger than usual", w.Name),
 			Message: fmt.Sprintf("It holds %s, the ones before it about %s. If nothing large was added on purpose, look at what changed.",
 				bytesText(w.Size.Newest), bytesText(w.Size.Usual)),
-			URL: s.link("/snapshots/" + strconv.FormatInt(w.Size.SnapshotID, 10)),
+			URL: s.Link("/snapshots/" + strconv.FormatInt(w.Size.SnapshotID, 10)),
 		}
 		if w.Size.Unusual == "smaller" {
 			ev.Severity = "high"
@@ -222,8 +222,8 @@ func (s *Service) announceServer(ctx context.Context) error {
 		if err := once(notify.Event{
 			Type: "backup_changed_hands", Workload: c.WorkloadName,
 			Title:   "A backup of " + c.WorkloadName + " differs from the ones before it",
-			Message: "In the backup of " + stamp(c.TakenAt) + " on " + c.SourceName + ", " + c.What() + ". If nobody changed the backup job, somebody else wrote this backup.",
-			URL:     s.link("/snapshots/" + strconv.FormatInt(c.SnapshotID, 10)),
+			Message: "In the backup of " + s.stamp(c.TakenAt) + " on " + c.SourceName + ", " + c.What() + ". If nobody changed the backup job, somebody else wrote this backup.",
+			URL:     s.Link("/snapshots/" + strconv.FormatInt(c.SnapshotID, 10)),
 		}, c.Key()); err != nil {
 			return err
 		}
@@ -258,7 +258,7 @@ func (s *Service) announceServer(ctx context.Context) error {
 				Title: fmt.Sprintf("%s has not checked %s for two weeks", src.Name, plural(n, "backup")),
 				Message: "The backup server verified other backups, but these wait for their check for more than 14 days. " +
 					"Look whether the verify job still runs and covers them.",
-				URL: s.link("/sources"),
+				URL: s.Link("/sources"),
 			}, key); err != nil {
 				return err
 			}
@@ -281,14 +281,14 @@ func (s *Service) announceServer(ctx context.Context) error {
 			Type:    "server_task_failed",
 			Title:   fmt.Sprintf("%s failed on %s", plural(len(fresh), "task"), src.Name),
 			Message: "The backup server reports tasks that ended with an error. A failed backup, prune, sync or garbage collection leaves backups missing or the storage filling up.",
-			URL:     s.link("/sources"),
+			URL:     s.Link("/sources"),
 		}
 		for i, t := range fresh {
 			if i == 10 {
 				ev.Reasons = append(ev.Reasons, fmt.Sprintf("and %d more", len(fresh)-10))
 				break
 			}
-			ev.Reasons = append(ev.Reasons, fmt.Sprintf("%s %s, %s: %s", taskName(t.Kind), t.Target, stamp(t.At), t.Status))
+			ev.Reasons = append(ev.Reasons, fmt.Sprintf("%s %s, %s: %s", taskName(t.Kind), t.Target, s.stamp(t.At), t.Status))
 		}
 		if err := once(ev, keys...); err != nil {
 			return err
@@ -334,7 +334,7 @@ func (s *Service) announceDumps(ctx context.Context) error {
 			Type: "dump_incomplete", Severity: "high", Time: time.Now().UTC(), Workload: g.workload,
 			Title:   "A database dump in a backup of " + g.workload + " is not whole",
 			Message: "A dump or database file in this backup was cut short or is damaged. It cannot be restored from this backup as it is. Look whether the dump job still finishes before the backup starts.",
-			Reasons: g.paths, URL: s.link("/snapshots/" + strconv.FormatInt(id, 10)),
+			Reasons: g.paths, URL: s.Link("/snapshots/" + strconv.FormatInt(id, 10)),
 		}
 		if len(g.paths) > 1 {
 			ev.Title = fmt.Sprintf("%d database dumps in a backup of %s are not whole", len(g.paths), g.workload)

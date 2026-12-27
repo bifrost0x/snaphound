@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A guided setup. After the administrator is created it asks one question at a time: where the backups are, how messages
+  reach you, whether to look for known malware, whether every machine is there, who notices when Snaphound stops, and
+  whether you get a file back. Each step can be left out; *Home* shows the next one that is open. An existing
+  installation finds it under *Protection → Go through the setup again*.
+- A channel ends with a test message and the question whether it has arrived, with what to check if not. *Messages to you*
+  counts as on only once somebody has confirmed it, **also for channels that exist already**.
+- While nobody would hear of an alarm, every page says so to administrators.
+- Practising a restore: Snaphound picks a file from a clean backup, you download and open it. *Protection* shows when
+  that was, and asks again after half a year.
+- Alerts can carry a link without `SNAPHOUND_PUBLIC_URL`: the address is offered when a channel is set up and can be changed
+  under *Messages to you*.
+- ntfy: a topic on the public server that nobody can guess, made up with a click.
 - A finding with a hash has a link that opens the hash on virustotal.com.
 - VirusTotal as a second source, off by default. With a key of your own under *Own rules → VirusTotal*, *Check again*
   asks VirusTotal about a file whose finding still matches and has only one source. Three or more scanners that flag
@@ -23,6 +35,11 @@ All notable changes to this project are documented here. The format follows
   changes was never seen. After the update this happens once where an engine is on.
 
 ### Changed
+
+- *Home* names machines on the list of those that should have a backup and have none, and is not green while there are any.
+  Before, only the page *Machines* and one alert did.
+- The alert about a bad backup says when the last clean one was taken and asks to keep it from being deleted. Its link leads
+  to the page of the machine instead of the page of the backup, and its times are local ones instead of UTC.
 
 - The compose file publishes the web interface on every address of the host, where it was only `127.0.0.1` before.
   **If a reverse proxy on the same host is in front, set `SNAPHOUND_BIND=127.0.0.1` in `.env` before you update**, or

@@ -4,7 +4,7 @@ import type { Activity, Overview as OverviewData, RuleItem, Workload } from '../
 import { EngineNotice } from '../components/EngineStatus';
 import { FirstSteps } from '../components/FirstSteps';
 import { Working } from '../components/Working';
-import { IconCheck, IconPlus, IconUnknown, IconWarning } from '../components/icons';
+import { IconCheck, IconUnknown, IconWarning } from '../components/icons';
 import { Hound, useMood } from '../components/Hound';
 import { Dots } from '../components/Trail';
 import { Scene } from '../components/Scene';
@@ -30,7 +30,7 @@ import { alarms, isBad, machinesOf, type Machine } from '../lib/machines';
 import { doingNow } from '../lib/work';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
-import { visible } from '../components/text';
+import { visible, visibleText } from '../components/text';
 
 export function LastClean({ workload: w }: { workload: Workload }) {
   if (!w.last_clean_id || !w.last_clean_at) {
@@ -115,7 +115,9 @@ function Machines({ overview: o, children }: { overview: OverviewData; children:
   const list = machinesOf(o.workloads).sort((a, b) => urgency(a) - urgency(b));
   const loud = list.filter(alarms);
   const seen = list.filter((w) => isBad(w) && !alarms(w));
-  const calm = list.every((w) => w.verdict === 'clean' && w.latest_id !== null && !w.overdue && !w.unscanned);
+  const calm =
+    o.guide.missing.length === 0 &&
+    list.every((w) => w.verdict === 'clean' && w.latest_id !== null && !w.overdue && !w.unscanned);
   const working = o.working.length > 0 || o.summary.scanning > 0;
   const tone = loud.length > 0 ? 'bad' : calm ? 'ok' : 'none';
   const shown = all ? list : list.slice(0, SHOWN);
@@ -205,12 +207,26 @@ export function Overview() {
     );
   }
 
-  const { summary, workloads, activity, engines } = overview.data;
+  const { summary, workloads, activity, engines, guide } = overview.data;
   const watch = guards(overview.data, rules.data ?? []);
   const on = watch.filter((g) => g.state === 'on').length;
   const notices = (
     <>
       {engines.problem && <EngineNotice engines={engines} />}
+      {guide.missing.length > 0 && (
+        <Notice
+          tone="warning"
+          title={guide.missing.length === 1 ? `${visibleText(guide.missing[0]!)} has no backup` : `${guide.missing.length} machines have no backup`}
+          action={
+            <ButtonLink small to="/workloads">
+              Show
+            </ButtonLink>
+          }
+        >
+          {guide.missing.length === 1 ? 'It is' : 'They are'} on your list of machines that should have one, but no connected backup holds{' '}
+          {guide.missing.length === 1 ? 'it' : 'them'}.
+        </Notice>
+      )}
       {summary.source_errors > 0 && (
         <Notice
           tone="warning"
@@ -240,14 +256,13 @@ export function Overview() {
                     <h1 className="stage-title">Show me your backups</h1>
                     <p className="stage-lead">
                       Snaphound reads each one, without changing it, and tells you which was the last clean one.
-                      {isAdmin ? ' Three steps get you there.' : ' An administrator has to connect them first.'}
+                      {isAdmin ? ' A few questions get you there.' : ' An administrator has to connect them first.'}
                     </p>
                   </div>
                   {isAdmin && (
                     <div className="button-row">
-                      <ButtonLink to="/sources/new" variant="primary">
-                        <IconPlus />
-                        Connect a backup
+                      <ButtonLink to="/start" variant="primary">
+                        Start
                       </ButtonLink>
                     </div>
                   )}
@@ -256,7 +271,7 @@ export function Overview() {
                   <Hound className="hound-stage" mood="wait" place={0.5} />
                 </div>
               </Scene>
-              {isAdmin && <FirstSteps overview={overview.data!} />}
+              {isAdmin && <FirstSteps overview={overview.data!} onChanged={overview.reload} />}
             </section>
           ) : (
             <div className="stack-lg">
@@ -282,7 +297,7 @@ export function Overview() {
                   {notices}
                 </>
               )}
-              {isAdmin && <FirstSteps overview={overview.data!} />}
+              {isAdmin && <FirstSteps overview={overview.data!} onChanged={overview.reload} />}
               <div className="overview-columns">
                 <Panel title="Recent scans" flush>
                   {activity.length > 0 ? (

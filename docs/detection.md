@@ -127,6 +127,13 @@ Files flagged as infected or encrypted are left out. Each file is compared with 
 different is listed in `SNAPHOUND-INCOMPLETE.txt` in the archive. Owners, permissions and links are not kept; use the
 command of the backup program for those. Every download is in the audit log.
 
+## Practising a restore
+
+*Protection → Restore* picks a document or picture at random from the newest clean backup of a machine. You download it,
+open it and say whether it is what it should be. Snaphound cannot see that itself: the read test only shows that a file is
+the same as at the scan. The answer is kept with its date, and after 180 days *Home* and *Protection* ask for another try.
+Practise the restore of a whole machine as well, with the command on its page and onto a spare machine.
+
 ## The backup server's own check
 
 Proxmox Backup Server can verify its backups: it reads every chunk and compares checksums. Snaphound reads the result
