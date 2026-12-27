@@ -50,9 +50,6 @@ export function machinesOf(list: Workload[]): Machine[] {
   return out;
 }
 
-/** Every backup of the machine was removed from where it was kept. */
-export const emptied = (w: Workload) => w.snapshots === 0;
-
 export const isBad = (w: Workload) => w.verdict === 'infected' || w.verdict === 'suspicious';
 
 /**

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -127,6 +128,16 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	return w, nil
 }
 
+// inBackups tells whether a workload w still has a backup in its source. One
+// without any is not shown; it is back when one of its backups is.
+const inBackups = `EXISTS (SELECT 1 FROM snapshots p WHERE p.workload_id = w.id AND p.gone = 0)`
+
+// Machines lists the workloads that still have a backup in their source.
+func (s *Store) Machines(ctx context.Context, sourceID int64) ([]WorkloadSummary, error) {
+	list, err := s.WorkloadSummaries(ctx, sourceID)
+	return slices.DeleteFunc(list, func(w WorkloadSummary) bool { return w.Snapshots == 0 }), err
+}
+
 // WorkloadSummaries lists all workloads, the ones needing attention first.
 func (s *Store) WorkloadSummaries(ctx context.Context, sourceID int64) ([]WorkloadSummary, error) {
 	q := workloadSummarySelect
@@ -225,13 +236,13 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 	err := s.r.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM sources),
 		(SELECT count(*) FROM sources WHERE last_error <> '' AND enabled = 1),
-		(SELECT count(*) FROM workloads),
+		(SELECT count(*) FROM workloads w WHERE `+inBackups+`),
 		(SELECT count(*) FROM snapshots WHERE gone = 0),
 		(SELECT count(*) FROM snapshots WHERE state = 'scanned' AND gone = 0),
 		(SELECT count(*) FROM snapshots WHERE state = 'pending' AND gone = 0),
 		(SELECT count(*) FROM snapshots WHERE state = 'scanning'),
 		(SELECT count(*) FROM snapshots WHERE state = 'failed' AND gone = 0),
-		(SELECT count(*) FROM file_versions WHERE last_seq IS NULL),
+		(SELECT count(*) FROM file_versions WHERE last_seq IS NULL AND workload_id IN (SELECT w.id FROM workloads w WHERE `+inBackups+`)),
 		(SELECT max(scanned_at) FROM snapshots),
 		(SELECT count(DISTINCT file_version_id) FROM findings WHERE kind = 'sensitive' AND status = 'open' AND gone = 0)`).
 		Scan(&o.Sources, &o.SourceErrors, &o.Workloads, &o.Snapshots, &o.Scanned, &o.Pending, &o.Scanning,
@@ -243,7 +254,7 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 
 	rows, err := s.r.QueryContext(ctx,
 		`SELECT coalesce((SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq = w.head_seq),
-		                 'unknown') v, count(*) FROM workloads w GROUP BY v`)
+		                 'unknown') v, count(*) FROM workloads w WHERE `+inBackups+` GROUP BY v`)
 	if err != nil {
 		return o, err
 	}
@@ -297,7 +308,7 @@ func (s *Store) RecentActivity(ctx context.Context, limit int) ([]Activity, erro
 		`SELECT sn.id, sn.workload_id, w.name, sn.taken_at, sn.scanned_at, sn.state, sn.verdict, sn.score,
 		        sn.stats, sn.error
 		 FROM snapshots sn JOIN workloads w ON w.id = sn.workload_id
-		 WHERE sn.state IN ('scanned', 'failed', 'scanning')
+		 WHERE sn.gone = 0 AND sn.state IN ('scanned', 'failed', 'scanning')
 		 ORDER BY coalesce(sn.scanned_at, sn.discovered_at) DESC, sn.taken_at DESC, sn.id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -461,7 +472,7 @@ func (s *Store) SearchFiles(ctx context.Context, query string, workloadID int64,
 		   (SELECT taken_at FROM snapshots sn WHERE sn.workload_id = v.workload_id AND sn.seq = v.first_seq),
 		   (SELECT taken_at FROM snapshots sn WHERE sn.workload_id = v.workload_id AND sn.seq = v.last_seq)
 		 FROM file_versions v JOIN workloads w ON w.id = v.workload_id
-		 WHERE `+cond+` ORDER BY v.path, v.workload_id, v.first_seq DESC LIMIT ? OFFSET ?`,
+		 WHERE `+inBackups+` AND `+cond+` ORDER BY v.path, v.workload_id, v.first_seq DESC LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...)
 	if err != nil {
 		return nil, err

@@ -73,6 +73,7 @@ func (s *Service) readBack(ctx context.Context, wl store.Workload, sn store.Snap
 }
 
 func (s *Service) runReadTest(ctx context.Context, wl store.Workload) error {
+	defer s.begin(WorkReadTest)()
 	tctx, cancel := context.WithTimeout(ctx, readTestTimeout)
 	defer cancel()
 	before, err := s.Store.ReadTests(ctx)

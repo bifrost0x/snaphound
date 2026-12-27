@@ -37,9 +37,6 @@ test('the headline calls nothing clean that was not checked', () => {
   assert.equal(headline(overview([a, machine({ verdict: 'unknown' })], {})), '1 of 2 machines are clean, 1 incomplete');
   assert.equal(headline(overview([a, machine({ overdue: true })], {})), '2 of 2 machines are clean, 1 without a new backup');
   assert.equal(headline(overview([], {}, { summary: { sources: 0, workloads: 0, verdicts: {} } })), 'No backups connected yet');
-  const gone = machine({ snapshots: 0, latest_id: null, verdict: 'unknown' });
-  assert.equal(headline(overview([gone], {})), 'Your machine has no backup left');
-  assert.equal(headline(overview([a, gone], {})), '1 of 2 machines are clean, 1 without a backup left');
 });
 
 test('findings marked as seen end the alarm, a report from outside does not', () => {

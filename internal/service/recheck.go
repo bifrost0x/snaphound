@@ -157,6 +157,7 @@ func (s *Service) recheck(ctx context.Context, set *engine.Set, items []store.Re
 }
 
 func (s *Service) recheckWorkload(ctx context.Context, set *engine.Set, id int64, items []store.RecheckItem, results map[int64]int) error {
+	defer s.begin(WorkRecheck)()
 	wl, err := s.Store.Workload(ctx, id)
 	if err != nil || wl.Kind != source.KindFiles {
 		return err

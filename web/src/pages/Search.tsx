@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, query } from '../api/client';
-import type { FileVersion } from '../api/types';
+import type { FileVersion, Workload } from '../api/types';
 import { IconChevronRight, IconSearch } from '../components/icons';
 import { Async, Button, DateTime, Notice, PageHeader, Pagination } from '../components/ui';
 import { formatBytes, plural } from '../lib/format';
+import { machinesOf } from '../lib/machines';
 import { hashFile } from '../lib/sha256';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -59,8 +60,14 @@ function Machine({ id, files }: { id: number; files: FileVersion[] }) {
 }
 
 function Answer({ files, more, name, byContent }: { files: FileVersion[]; more: boolean; name: string; byContent: boolean }) {
+  const all = useApi<Workload[]>('/workloads');
+  // The disks of a virtual machine count as the machine that has its files.
+  const owner = new Map(machinesOf(all.data ?? []).flatMap((m) => (m.disks ? [[m.disks.id, m.id] as const] : [])));
   const machines = new Map<number, FileVersion[]>();
-  for (const f of files) machines.set(f.workload_id, [...(machines.get(f.workload_id) ?? []), f]);
+  for (const f of files) {
+    const id = owner.get(f.workload_id) ?? f.workload_id;
+    machines.set(id, [...(machines.get(id) ?? []), f]);
+  }
   if (files.length === 0) {
     return (
       <div className="answer">
