@@ -5,13 +5,14 @@ import { errorText } from '../api/client';
 import type { Overview } from '../api/types';
 import { formatNumber } from '../lib/format';
 import { severities } from '../lib/labels';
-import { useSession, useSessionStatus } from '../lib/session';
+import { useIsAdmin, useSession, useSessionStatus } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { workOf } from '../lib/work';
 import { useFeedback } from './Dialog';
 import { Land } from './Scene';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
+  IconBell,
   IconClose,
   IconFindings,
   IconMenu,
@@ -121,7 +122,7 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
  * The alarm on every page that does not show it itself. Home and the page of
  * an affected machine say it in their own heading.
  */
-function AlarmStrip({ overview: o, pathname }: { overview: Overview; pathname: string }) {
+export function AlarmStrip({ overview: o, pathname }: { overview: Overview; pathname: string }) {
   // Findings marked as seen end the alarm, here as on Home.
   const bad = machinesOf(o.workloads).filter(alarms);
   const shown = (w: Machine) => pathname === `/workloads/${w.id}` || pathname === `/workloads/${w.disks?.id}`;
@@ -135,6 +136,27 @@ function AlarmStrip({ overview: o, pathname }: { overview: Overview; pathname: s
         {one ? (one.verdict === 'infected' ? 'has malware in its backups' : 'has suspicious backups') : 'have malware or suspicious backups'}
       </span>
       <span className="alarm-strip-go">Show the last clean backup</span>
+    </Link>
+  );
+}
+
+/**
+ * Says on every page that an alarm would go unheard. It goes away once
+ * messages get through, or once somebody says that they are not needed.
+ */
+function SilenceStrip({ overview: o, pathname }: { overview: Overview; pathname: string }) {
+  const isAdmin = useIsAdmin();
+  const { alerts, guide, summary } = o;
+  const none = alerts.channels === 0 && !guide.skipped.includes('tell') && summary.sources > 0;
+  if (!isAdmin || pathname === '/settings/notifications' || !(none || alerts.failing > 0)) return null;
+  return (
+    <Link className="alarm-strip silence-strip" to={none ? '/start?step=tell' : '/settings/notifications'}>
+      <IconBell />
+      <span>
+        {none ? <strong>Nobody is told when a backup goes bad.</strong> : <strong>Messages do not get through.</strong>}{' '}
+        {!none && 'An alarm may not reach you.'}
+      </span>
+      <span className="alarm-strip-go">{none ? 'Set up messages' : 'Show why'}</span>
     </Link>
   );
 }
@@ -179,6 +201,7 @@ export function Shell() {
         <Navigation overview={overview.data} />
       </div>
       {overview.data && <AlarmStrip overview={overview.data} pathname={pathname} />}
+      {overview.data && <SilenceStrip overview={overview.data} pathname={pathname} />}
       <dialog
         ref={drawer}
         className="nav-drawer"

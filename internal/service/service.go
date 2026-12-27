@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -78,7 +77,10 @@ type Service struct {
 	// lastPass is when all due sources were last read.
 	lastPass atomic.Int64
 	feedURL  string
-	wg       sync.WaitGroup
+	// linkTo is the address that messages point to.
+	linkTo atomic.Pointer[string]
+	zone   atomic.Pointer[time.Location]
+	wg     sync.WaitGroup
 
 	workMu sync.Mutex
 	works  map[string]work // by kind
@@ -140,6 +142,16 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 		feedURL: yaraForgeURL,
 	}
 	s.Scanner = &scan.Scanner{Store: st, Engines: engines, Options: cfg.Scan, Log: log}
+	link, err := st.Setting(context.Background(), linkSetting)
+	if err != nil {
+		return nil, fmt.Errorf("read the address for messages: %w", err)
+	}
+	s.linkTo.Store(&link)
+	zone, err := st.Setting(context.Background(), zoneSetting)
+	if err != nil {
+		return nil, fmt.Errorf("read the time zone of messages: %w", err)
+	}
+	s.useZone(zone)
 	on, err := s.ClamOn(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("read the switch of the virus scanner: %w", err)
@@ -473,7 +485,7 @@ func (s *Service) Sync(ctx context.Context, src store.Source) (store.SyncResult,
 			Type: "source_error", Severity: "high",
 			Title:   "Backup source unreachable: " + src.Name,
 			Message: "Snaphound could not read " + src.Name + ": " + errText + ". Its new backups are not checked until this is fixed.",
-			URL:     s.link("/sources"),
+			URL:     s.Link("/sources"),
 		})
 	}
 	if res.Unscanned > 0 {
@@ -671,8 +683,8 @@ func (s *Service) announce(ctx context.Context) error {
 			ev = &notify.Event{
 				Type: "snapshot_unscanned", Severity: "high", Workload: wl.Name, Snapshot: sn.Name,
 				Title:   "A backup of " + wl.Name + " could not be scanned",
-				Message: "There is no verdict for the snapshot taken " + sn.TakenAt.Format("2006-01-02 15:04 MST") + ".",
-				Reasons: []string{sn.Error}, URL: s.link("/snapshots/" + strconv.FormatInt(sn.ID, 10)),
+				Message: "There is no result for the backup taken " + s.stamp(sn.TakenAt) + ".",
+				Reasons: []string{sn.Error}, URL: s.Link("/snapshots/" + strconv.FormatInt(sn.ID, 10)),
 			}
 		case "date":
 			// One message per source, however many snapshots it is about.
@@ -688,7 +700,7 @@ func (s *Service) announce(ctx context.Context) error {
 				Type: "snapshot_unscanned", Severity: "high",
 				Title:   "New snapshots are not scanned: " + p.SourceName,
 				Message: "The date of these snapshots does not fit the history of the machine. Check the clock of the machine that made them.",
-				Reasons: list, URL: s.link("/workloads"),
+				Reasons: list, URL: s.Link("/workloads"),
 			}
 		default:
 			if ev, err = s.verdictEvent(ctx, wl, sn); err != nil {
@@ -714,34 +726,43 @@ func (s *Service) verdictEvent(ctx context.Context, wl store.Workload, sn store.
 	if len(threats) == 0 {
 		return s.incompleteEvent(ctx, wl, sn)
 	}
+	// The page of the machine says what to do now and restores the last clean backup.
 	ev := &notify.Event{
 		Type: "verdict", Workload: wl.Name, Snapshot: sn.Name, Verdict: sn.Verdict,
-		URL: s.link("/snapshots/" + strconv.FormatInt(sn.ID, 10)),
+		URL: s.Link("/workloads/" + strconv.FormatInt(wl.ID, 10)),
 	}
 	var st scan.Stats
 	known := json.Unmarshal(sn.Stats, &st) == nil
 	if threats[store.KindMalware]+threats[store.KindIOC] > 0 {
 		ev.Severity = "critical"
 		ev.Title = "Malware found in a backup of " + wl.Name
-		ev.Message = "The snapshot taken " + sn.TakenAt.Format("2006-01-02 15:04 MST") + " contains files that match a signature or hash indicator."
+		ev.Message = "The backup taken " + s.stamp(sn.TakenAt) + " contains files that match a signature or a list of known malware."
 	} else if known && st.Lost && !st.Alarm {
 		ev.Severity = st.LossSeverity()
 		ev.Title = "Many files are missing from a backup of " + wl.Name
-		ev.Message = "The snapshot taken " + sn.TakenAt.Format("2006-01-02 15:04 MST") +
+		ev.Message = "The backup taken " + s.stamp(sn.TakenAt) +
 			" holds far fewer files than the one before. They were deleted, or a drive was not mounted during the backup."
 	} else {
 		ev.Severity = "high"
 		ev.Title = "Suspicious changes in a backup of " + wl.Name
-		ev.Message = "The snapshot taken " + sn.TakenAt.Format("2006-01-02 15:04 MST") + " looks like it captured an encryption event."
+		ev.Message = "The backup taken " + s.stamp(sn.TakenAt) + " looks as if files were encrypted or destroyed before it."
 	}
 	if known {
 		ev.Reasons = st.Reasons
 	}
-	if summary, err := s.Store.WorkloadSummary(ctx, wl.ID); err == nil && summary.LastCleanAt != nil {
-		ev.Reasons = append(ev.Reasons, "Last clean snapshot: "+summary.LastCleanAt.Format("2006-01-02 15:04 MST"))
-		if summary.LastCleanUntil != nil {
-			ev.Reasons = append(ev.Reasons, "It will probably be deleted around "+stamp(*summary.LastCleanUntil))
-		}
+	summary, err := s.Store.WorkloadSummary(ctx, wl.ID)
+	if err != nil {
+		return ev, nil //nolint:nilerr // the alert is worth more than its last sentence
+	}
+	if summary.LastCleanAt == nil {
+		ev.Message += " No clean backup of this machine is known."
+		return ev, nil
+	}
+	ev.Message += " Do not let your backup program delete old backups until you know more: the last clean one was taken " +
+		s.stamp(*summary.LastCleanAt) + "."
+	ev.Reasons = append(ev.Reasons, "Last clean backup: "+s.stamp(*summary.LastCleanAt))
+	if summary.LastCleanUntil != nil {
+		ev.Reasons = append(ev.Reasons, "It will probably be deleted around "+s.stamp(*summary.LastCleanUntil))
 	}
 	return ev, nil
 }
@@ -766,8 +787,8 @@ func (s *Service) incompleteEvent(ctx context.Context, wl store.Workload, sn sto
 		Type: "snapshot_incomplete", Severity: "high", Workload: wl.Name, Snapshot: sn.Name, Verdict: sn.Verdict,
 		Title: "A backup of " + wl.Name + " is incomplete",
 		Message: fmt.Sprintf("In the snapshot taken %s, %s could not be read. They may be missing from a restore, and nobody knows what they hold.",
-			sn.TakenAt.Format("2006-01-02 15:04 MST"), plural(n, "file")),
-		Reasons: paths, URL: s.link("/snapshots/" + strconv.FormatInt(sn.ID, 10)),
+			s.stamp(sn.TakenAt), plural(n, "file")),
+		Reasons: paths, URL: s.Link("/snapshots/" + strconv.FormatInt(sn.ID, 10)),
 	}, nil
 }
 
@@ -775,11 +796,12 @@ func (s *Service) incompleteEvent(ctx context.Context, wl store.Workload, sn sto
 // incomplete one is news again.
 const incompleteQuiet = 7
 
-func (s *Service) link(path string) string {
-	if s.cfg.PublicURL == "" {
+func (s *Service) Link(path string) string {
+	base := s.linkBase()
+	if base == "" {
 		return ""
 	}
-	return strings.TrimRight(s.cfg.PublicURL, "/") + path
+	return base + path
 }
 
 // ChannelConfig unseals a channel's configuration.

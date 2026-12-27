@@ -49,20 +49,22 @@ func (s *Service) SetExpected(ctx context.Context, names []string) error {
 	return s.Store.SetSetting(ctx, expectedSetting, string(raw))
 }
 
+func (s *Service) expectedNames(ctx context.Context) (names []string, err error) {
+	raw, err := s.Store.Setting(ctx, expectedSetting)
+	if err == nil && raw != "" {
+		err = json.Unmarshal([]byte(raw), &names)
+	}
+	return names, err
+}
+
 // Expected returns the machines that should have a backup and whether a
 // connected backup holds each. A name matches the whole name of a machine,
 // or the ID or the name on either side of the dot Proxmox machines carry:
 // "webserver" and "vm/121" both match "vm/121 · webserver".
 func (s *Service) Expected(ctx context.Context) ([]Expected, error) {
-	raw, err := s.Store.Setting(ctx, expectedSetting)
+	names, err := s.expectedNames(ctx)
 	if err != nil {
 		return nil, err
-	}
-	var names []string
-	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &names); err != nil {
-			return nil, err
-		}
 	}
 	out := make([]Expected, 0, len(names))
 	if len(names) == 0 {
@@ -140,7 +142,7 @@ func (s *Service) announceExpected(ctx context.Context) error {
 		return nil
 	}
 	ev := notify.Event{
-		Type: "machine_unprotected", Severity: "high", Time: time.Now().UTC(), URL: s.link("/workloads"),
+		Type: "machine_unprotected", Severity: "high", Time: time.Now().UTC(), URL: s.Link("/workloads"),
 		Title:   plural(len(missing), "machine") + " on your list has no backup",
 		Message: "These machines should have a backup, and no connected backup holds one under this name.",
 		Reasons: missing,

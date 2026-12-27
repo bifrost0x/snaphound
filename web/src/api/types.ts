@@ -305,6 +305,31 @@ export interface Heartbeat {
   trouble: string;
 }
 
+/** What the setup knows beyond what the instance shows by itself. */
+export interface Guide {
+  /** Steps somebody marked as not needed. */
+  skipped: string[];
+  /** Channels whose message somebody has seen arrive. */
+  arrived: number[];
+  practice: { at: string; workload: string; path: string; ok: boolean } | null;
+  /** How many machines are on the list of those that should have a backup. */
+  expected: number;
+  /** Those of them that no connected backup holds. */
+  missing: string[];
+  /** The address that messages point to; a fixed one comes from the environment. */
+  link: string;
+  link_fixed: boolean;
+}
+
+export interface PracticeFile {
+  workload_id: number;
+  workload_name: string;
+  snapshot_id: number;
+  taken_at: string;
+  path: string;
+  size: number;
+}
+
 export interface Overview {
   heartbeat: Heartbeat;
   summary: OverviewSummary;
@@ -312,7 +337,8 @@ export interface Overview {
   workloads: Workload[];
   engines: EngineStatus;
   record: Record90;
-  alerts: { channels: number; partial: number; proven: number; failing: number; reports: number };
+  alerts: { channels: number; partial: number; proven: number; arrived: number; failing: number; reports: number };
+  guide: Guide;
   /** Per workload ID, oldest first. */
   nights: Record<string, Night[]>;
   /** The kinds of work that go on now or ended a moment ago. */
@@ -592,6 +618,8 @@ export interface Channel {
   last_error: string;
   /** When the destination last accepted a message. */
   last_ok_at: string | null;
+  /** Somebody has seen a message arrive. */
+  arrived: boolean;
   report: ReportInterval;
   created_at: string;
 }

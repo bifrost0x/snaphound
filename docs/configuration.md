@@ -11,7 +11,7 @@ interface.
 | `SNAPHOUND_ALLOWED_ROOTS` | `/backups` | directories local repositories may be in, separated by `:` |
 | `SNAPHOUND_MASTER_KEY` | | base64 key that encrypts stored credentials; replaces the key file |
 | `SNAPHOUND_MASTER_KEY_FILE` | `<data>/master.key` | key file, created on first start |
-| `SNAPHOUND_PUBLIC_URL` | | external address; used in alerts and accepted as origin |
+| `SNAPHOUND_PUBLIC_URL` | | external address; used in alerts and accepted as origin. Without it the address for alerts is set in the web interface |
 | `SNAPHOUND_SECURE_COOKIES` | on with HTTPS | mark the session cookie `Secure` |
 | `SNAPHOUND_TRUSTED_PROXIES` | | comma-separated networks whose `X-Forwarded-For` is believed |
 | `SNAPHOUND_TLS_CERT`, `SNAPHOUND_TLS_KEY` | | serve HTTPS directly |
@@ -42,6 +42,9 @@ without one.
 | `GET /api/v1/workloads/{id}/incident-report` | any | what is known about the trouble of a machine, as a text file; see [detection.md](detection.md#the-incident-report) |
 | `GET /api/v1/workloads/{id}/canaries`, `PUT` with `{"paths": ["…"]}` | any, admin | the canary files of a machine; see [detection.md](detection.md#canary-files) |
 | `GET /api/v1/expected`, `PUT` with `{"names": ["…"]}` | any, admin | the machines that should have a backup and whether one exists; see [detection.md](detection.md#machines-without-any-backup) |
+| `PUT /api/v1/guide/link` with `{"url": "…"}` | admin | the address that messages lead to, an empty one leaves the link out |
+| `PUT /api/v1/channels/{id}/arrived` with `{"arrived": true}` | admin | records that a message of the channel was seen to arrive |
+| `GET /api/v1/practice`, `POST` with `{"workload_id": 1, "path": "…", "ok": true}` | admin | a file to restore for practice, and how it went; see [detection.md](detection.md#practising-a-restore) |
 | `GET /api/v1/known-files`, `PUT` with `{"body": "…"}` | any, admin | the list of known files; the text is one SHA-256 per line with an optional label and replaces the list; see [detection.md](detection.md#known-files) |
 
 Alert channels are described in [notifications.md](notifications.md).

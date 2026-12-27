@@ -13,6 +13,7 @@ import { SecondFactor, Settings } from './pages/Settings';
 import { SnapshotPage } from './pages/Snapshot';
 import { SourceEdit, SourceNew } from './pages/Connect';
 import { Sources } from './pages/Sources';
+import { Start } from './pages/Start';
 import { WorkloadPage, Workloads } from './pages/Workloads';
 
 function NotFound() {
@@ -109,7 +110,9 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<ReturnToOrigin />} />
-      <Route path="/setup" element={<Navigate to="/" replace />} />
+      {/* Whoever has just created the administrator goes on with the setup. */}
+      <Route path="/setup" element={<Navigate to="/start" replace />} />
+      <Route path="/start" element={<Start />} />
       <Route element={<Shell />}>
         <Route index element={<Overview />} />
         <Route path="workloads" element={<Workloads />} />

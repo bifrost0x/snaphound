@@ -34,8 +34,10 @@ to go back further; the page shows what a restore would bring and what you would
 **Is the backup there, complete and readable?**
 
 - **Notices missing backups.** Learns how often each machine is backed up and tells you when the next one does not
-  arrive.
-- **Notices deleted files.** An empty or half-empty backup raises an alarm instead of counting as clean.
+  arrive. With a list of the machines that should have a backup, it also names those that never had one.
+- **Notices deleted and emptied files.** An empty or half-empty backup raises an alarm instead of counting as clean, and
+  so does one whose files hold nothing but zeros, or one of an unusual size.
+- **Notices dumps that broke off.** A database dump, SQLite file or archive that ends early is a finding.
 - **Notices unreadable files.** A backup with files that cannot be read is incomplete, never clean. Once a week it
   compares random files of the newest backup with what the scan saw.
 - **Reads the backup server's own check.** A backup that Proxmox Backup Server verified and found damaged is not
@@ -44,15 +46,19 @@ to go back further; the page shows what a restore would bring and what you would
 
 **Which one is the last good one, and how do you get back to it?**
 
-- **Names the last clean snapshot** per machine, lets you download files from it and shows the native command to restore
-  all of it.
+- **Names the last clean backup** of each machine, lets you download files from it and shows the native command to
+  restore all of it.
 - **Helps on the day.** After a finding the page of the machine shows where it began, which newer files a restore would
-  lose, and what to do in which order.
+  lose, and what to do in which order. An incident report holds the same as a text file.
+- **Has you practise.** Picks a file from a clean backup for you to download and open, and reminds you after half a year.
 
 **Are you told in time?**
 
 - **Alerts** through ntfy, Gotify, Telegram, WhatsApp, a signed webhook, syslog or e-mail, and sends a weekly or monthly
-  report. See [docs/notifications.md](docs/notifications.md).
+  report. A message names the last clean backup and leads to the page of the machine.
+  See [docs/notifications.md](docs/notifications.md).
+- **Makes sure that they arrive.** Setting up a channel ends with a test message and the question whether you got it. As
+  long as nobody would hear of an alarm, every page says so.
 - **Warns before the last clean backup goes.** Learns how long your backup program keeps backups.
 - **Reports its own failure.** Sends a regular signal to a monitor of your choice and stops when it does not do its work.
 - **Guards the copy elsewhere.** One line in your script lets a copy start only after the newest backups were found clean.
@@ -60,10 +66,11 @@ to go back further; the page shows what a restore would bring and what you would
 
 **Signs of encryption**
 
-- **Finds encryption events.** Compares each snapshot with the one before it: how much changed, which files lost
+- **Finds encryption events.** Compares each backup with the one before it: how much changed, which files lost
   their structure and turned into random data, which were mass-renamed, whether ransom notes appeared.
   Measured on sets of 1,000 documents: an attack is noticed from 50 encrypted files in one night on, fewer in a single night mostly not, and one that was there before the first backup never.
   See [docs/measurements.md](docs/measurements.md).
+- **Watches canary files.** A file of your choice that nobody has a reason to change raises the alarm when it does.
 - **Looks into virtual machines.** Reads the files inside VM backups on Proxmox Backup Server without mounting them, also
   if they were encrypted on the client.
 - **Tests itself.** Once a week it simulates an attack on the index of every clean machine and shows from how many
@@ -72,20 +79,23 @@ to go back further; the page shows what a restore would bring and what you would
 **Known malware and search**
 
 - **Finds known malware in old backups.** Scans file contents with YARA rules, ClamAV and SHA-256 lists. About 5,000
-  public YARA rules can be switched on with one click. A hash list added today is matched against every snapshot
-  already indexed, without reading the backups again. A harmless file that a rule keeps matching goes on a list of
+  public YARA rules and ClamAV can each be switched on with one click, also later: the newest backup of each machine is
+  then checked in full. A hash list added today is matched against every backup already indexed, without reading it
+  again. A harmless file that a rule keeps matching goes on a list of
   known files once, by its hash, and is settled in every machine.
-- **Hunts.** Searches all indexed snapshots for a hash, a file name or a YARA rule and shows first and last
+- **Asks for a second opinion.** With a key of your own, a finding can be compared with VirusTotal. Off by default; only
+  the SHA-256 is sent, never a file.
+- **Hunts.** Searches all indexed backups for a hash, a file name or a YARA rule and shows first and last
   occurrence.
-- **Points out sensitive files**, such as private keys, access tokens, IBANs and card numbers. The kind, the
-  count and a short excerpt of the place are stored, with the value and all digits around it masked.
+- **Points out sensitive data** in the files people write, Office and PDF documents included: private keys, access
+  tokens, IBANs and card numbers. The kind, the count and a short excerpt of the place are stored, with the value and all digits around it masked.
 
 ![Home with the state of all machines](docs/screenshots/overview.png)
 
 ## What it is not
 
-- **Not a restore test.** It does not test whether a system boots from a backup or whether a database in it is
-  consistent. It reads files; it does not start machines.
+- **Not a boot test.** It does not test whether a system boots from a backup or whether the tables in a database are the
+  right ones. It reads files; it does not start machines.
 - **Not a guarantee.** A clean verdict means that nothing was found, with the rules loaded and within the measured
   limits.
 - **Not a backup program.** It never writes to a repository. It does not create or prune backups, and it does not
@@ -118,14 +128,17 @@ docker compose up -d
 docker compose exec snaphound snaphound setup-code
 ```
 
-Open `http://<address of the server>:8484`, enter the setup code and create the administrator. The last command needs the folder of
-`compose.yaml`; the page shows one that runs from anywhere on the Docker host. The port is open on
+Open `http://<address of the server>:8484`, enter the setup code and create the administrator. The last command needs the
+folder of `compose.yaml`; the page shows one that runs from anywhere on the Docker host. The port is open on
 every address of the host, without encryption. Behind a reverse proxy on the same host, set
 `SNAPHOUND_BIND=127.0.0.1` in `.env`.
 
-*Connect a backup* lists what was found in the folder from `SNAPHOUND_BACKUPS`; the rest asks for an address and a
-password or token. To look for known malware from the first scan on, turn that on under *Protection* before. The virus
-scanner ClamAV is switched on there as well; nothing has to be set for it.
+The setup then asks one question at a time: where your backups are, how messages reach you, whether to look for known
+malware, whether every machine is there, who notices when Snaphound stops, and whether you get a file back. Backups in the
+folder from `SNAPHOUND_BACKUPS` are found by themselves; the rest asks for an address and a password or token. Every step
+can be left out and done later; *Home* shows what is still open.
+
+![The setup asks how messages reach you](docs/screenshots/setup.png)
 
 The image is `ghcr.io/bifrost0x/snaphound`; `latest` follows the main branch, a version number such as `0.1.1` stays on that release. To build it yourself, clone the
 repository, run `make image` and set `SNAPHOUND_IMAGE=snaphound:local` in `.env`. Dockhand can deploy the same file
@@ -155,6 +168,7 @@ how it did on real systems and simulated attacks.
 [Configuration](docs/configuration.md) ·
 [Sources](docs/sources.md) ·
 [Detection](docs/detection.md) ·
+[Notifications](docs/notifications.md) ·
 [Copy elsewhere](docs/offsite.md) ·
 [Measurements](docs/measurements.md) ·
 [Architecture](docs/architecture.md) ·

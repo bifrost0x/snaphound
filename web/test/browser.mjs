@@ -39,7 +39,9 @@ for (const width of [390, 1440]) {
     '/search',
     '/hunts',
     '/sources',
-  ].concat('/sources/new', '/protection', '/rules', '/settings/account');
+  ].concat('/sources/new', '/protection', '/rules', '/settings/account', '/settings/notifications', '/start?step=done').concat(
+    ['backup', 'tell', 'malware', 'machines', 'self', 'practice'].map((step) => `/start?step=${step}`),
+  );
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
     for (at of pages) {

@@ -4,6 +4,7 @@ import { api, errorText } from '../api/client';
 import type { Source, SourceInput, SourceKind, TestResult } from '../api/types';
 import { formatInterval, humanize } from '../lib/format';
 import { connect, defaultName, fieldsAt, placeOf, usesMore, valuesAt } from '../lib/source';
+import { useSetupPath } from '../lib/setupPath';
 import { useFeedback } from './Dialog';
 import { DynamicFields, initialValues } from './DynamicFields';
 import { Button, ButtonLink, Checkbox, Notice, SelectField, TextField } from './ui';
@@ -21,6 +22,7 @@ interface Draft {
 /** Checks that the backup can be opened, then stores it. */
 export function useSourceDraft(kind: SourceKind, source?: Source, preset: Record<string, string> = {}) {
   const navigate = useNavigate();
+  const path = useSetupPath();
   const { toast } = useFeedback();
   const [draft, setDraft] = useState<Draft>(() => ({
     name: source?.name ?? '',
@@ -67,7 +69,7 @@ export function useSourceDraft(kind: SourceKind, source?: Source, preset: Record
       if (source) await api.put(`/sources/${source.id}`, input);
       else await connect(input);
       toast(source ? 'Saved' : 'Connected. The first scan starts now.');
-      navigate(source ? '/sources' : '/');
+      navigate(source ? '/sources' : path.done);
     } catch (err) {
       setProblem({ text: errorText(err), from });
       setBusy(false);

@@ -11,12 +11,14 @@ import { PathText, visible, visibleText } from '../components/text';
 import { Async, Button, ButtonLink, Empty, PageHeader } from '../components/ui';
 import { plural } from '../lib/format';
 import { choices, connect, kindTitle } from '../lib/source';
+import { useSetupPath } from '../lib/setupPath';
 import { useApi } from '../lib/useApi';
 
-const titleOf = (kind: SourceKind) => (kindTitle(kind.id) === kind.id ? kind.name : kindTitle(kind.id));
+export const titleOf = (kind: SourceKind) => (kindTitle(kind.id) === kind.id ? kind.name : kindTitle(kind.id));
 
 function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: string; onConnected: () => Promise<void> }) {
   const { toast } = useFeedback();
+  const { base } = useSetupPath();
   const [busy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
@@ -55,7 +57,7 @@ function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: str
           Connect
         </Button>
       ) : (
-        <ButtonLink to={`/sources/new?kind=${f.kind}`} state={{ preset: f.values }} variant={f.same_name ? 'default' : 'primary'}>
+        <ButtonLink to={`${base}?kind=${f.kind}`} state={{ preset: f.values }} variant={f.same_name ? 'default' : 'primary'}>
           {f.kind === 'pbs' ? 'Connect' : 'Enter password'}
         </ButtonLink>
       )}
@@ -63,7 +65,8 @@ function FoundRow({ item: f, name, onConnected }: { item: FoundSource; name: str
   );
 }
 
-function Picker({ kinds }: { kinds: SourceKind[] }) {
+function Picker({ kinds, onConnected }: { kinds: SourceKind[]; onConnected?: () => void }) {
+  const { base } = useSetupPath();
   const discovery = useApi<Discovery>('/sources/discover');
   const known = choices.filter((c) => kinds.some((k) => k.id === c.id));
   const found = [...(discovery.data?.found ?? [])].sort(
@@ -88,7 +91,10 @@ function Picker({ kinds }: { kinds: SourceKind[] }) {
         ) : (
           <ul className="found-list">
             {found.map((f) => (
-              <FoundRow key={f.path} item={f} name={kindTitle(f.kind)} onConnected={discovery.reload} />
+              <FoundRow key={f.path} item={f} name={kindTitle(f.kind)} onConnected={async () => {
+                  onConnected?.();
+                  await discovery.reload();
+                }} />
             ))}
           </ul>
         )}
@@ -101,7 +107,7 @@ function Picker({ kinds }: { kinds: SourceKind[] }) {
         <ul className="choices">
           {known.map((c) => (
             <li key={c.id}>
-              <Link to={`/sources/new?kind=${c.id}`} className="choice">
+              <Link to={`${base}?kind=${c.id}`} className="choice">
                 <span>
                   <strong>{c.title}</strong>
                   <span className="muted">{c.text}</span>
@@ -116,7 +122,7 @@ function Picker({ kinds }: { kinds: SourceKind[] }) {
   );
 }
 
-const intro: Record<string, string> = {
+export const intro: Record<string, string> = {
   pbs: 'Three questions: the address, a token that can only read, and the datastore.',
   dir: 'One question: the folder. Snaphound shows you the folders it can read.',
   vzdump: 'One question: the folder with the dumps. Snaphound shows you the folders it can read.',
@@ -128,9 +134,7 @@ const intro: Record<string, string> = {
 export function SourceNew() {
   const kinds = useApi<SourceKind[]>('/source-kinds');
   const [params] = useSearchParams();
-  const location = useLocation();
   const selected = params.get('kind');
-  const preset = (location.state as { preset?: Record<string, string> } | null)?.preset;
   const kind = kinds.data?.find((k) => k.id === selected);
   return (
     <>
@@ -140,18 +144,26 @@ export function SourceNew() {
         documentTitle={kind ? titleOf(kind) : 'Connect a backup'}
         description={kind ? (intro[kind.id] ?? kind.description) : 'Snaphound only reads. It never changes or deletes a backup.'}
       />
-      <Async state={kinds}>
-        {(list) =>
-          !kind ? (
-            <Picker kinds={list} />
-          ) : kind.id === 'pbs' ? (
-            <PBSSetup key={location.key} kind={kind} preset={preset} />
-          ) : (
-            <GuidedSetup key={location.key} kind={kind} preset={preset} />
-          )
-        }
-      </Async>
+      <Connecting />
     </>
+  );
+}
+
+/** Finds or asks for a backup and connects it. Which kind is in the address. */
+export function Connecting({ onConnected }: { onConnected?: () => void }) {
+  const kinds = useApi<SourceKind[]>('/source-kinds');
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const preset = (location.state as { preset?: Record<string, string> } | null)?.preset;
+  return (
+    <Async state={kinds}>
+      {(list) => {
+        const kind = list.find((k) => k.id === params.get('kind'));
+        if (!kind) return <Picker kinds={list} onConnected={onConnected} />;
+        const Setup = kind.id === 'pbs' ? PBSSetup : GuidedSetup;
+        return <Setup key={location.key} kind={kind} preset={preset} />;
+      }}
+    </Async>
   );
 }
 

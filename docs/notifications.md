@@ -1,7 +1,16 @@
 # Notifications
 
-Channels are set up under *Protection → Messages to you*. Adding one sends a test message right away. "Accepted" means that
-the service took the message; only your phone can tell whether it arrived.
+Channels are set up in the guided setup or under *Protection → Messages to you*. Adding one sends a test message right
+away. "Accepted" means that the service took the message; only you can see whether it arrived, so Snaphound asks. Until
+somebody has confirmed it, *Messages to you* does not count as on. A channel whose address or credentials change has to be
+confirmed again.
+
+While backups are connected and no channel is set up, or messages do not get through, every page says so to administrators.
+
+A message about a machine leads to its page when Snaphound knows its own address. The setup offers the one you use at that
+moment; *Where a tap on a message leads* changes it, and `SNAPHOUND_PUBLIC_URL` sets it for good. Times are in the time
+zone of the server. If that has none, as a container without `TZ`, they are in the one of the browser that set up the
+channel.
 
 | Event | Severity |
 | --- | --- |
@@ -42,7 +51,8 @@ again. Without an address nothing is sent.
 ## ntfy
 
 Enter the address of the topic, for example `https://ntfy.example.com/backups`, and an access token if the topic is
-protected. On the public server anyone who knows the name of a topic can read it.
+protected. Subscribe to the same topic in the app. On the public server anyone who knows the name of a topic can read it;
+**Make up a topic on ntfy.sh** fills in one that nobody can guess.
 
 ## Gotify
 

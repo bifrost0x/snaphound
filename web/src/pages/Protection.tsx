@@ -5,8 +5,8 @@ import type { Heartbeat, Overview, RuleItem } from '../api/types';
 import { useFeedback } from '../components/Dialog';
 import { IconCheck, IconChevronRight, IconUnknown, IconWarning } from '../components/icons';
 import { RecordLine } from '../components/Protection';
-import { visible, visibleText } from '../components/text';
-import { Async, Button, ButtonLink, Notice, PageHeader, Switch, TextField } from '../components/ui';
+import { PathText, visible, visibleText } from '../components/text';
+import { Async, Button, ButtonLink, Notice, PageHeader, RelativeTime, Switch, TextField } from '../components/ui';
 import { plural } from '../lib/format';
 import { blindSpots, feedSwitch, finished, guards, type GuardState } from '../lib/guards';
 import { scannedMachines } from '../lib/coverage';
@@ -44,7 +44,7 @@ function Guard({
 }
 
 /** Public YARA rules as a switch. Nothing is downloaded before somebody turns it on. */
-function MalwareGuard({
+export function MalwareGuard({
   state,
   overview: o,
   rules,
@@ -132,7 +132,7 @@ function MalwareGuard({
   );
 }
 
-function ClamGuard({ overview: { engines, workloads }, onChanged }: { overview: Overview; onChanged: () => Promise<void> }) {
+export function ClamGuard({ overview: { engines, workloads }, onChanged }: { overview: Overview; onChanged: () => Promise<void> }) {
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
@@ -176,10 +176,21 @@ function ClamGuard({ overview: { engines, workloads }, onChanged }: { overview: 
 }
 
 /** A silent Snaphound looks like a quiet week. Only somebody outside can tell the difference. */
-function SelfGuard({ state, beat, onChanged }: { state: GuardState; beat: Heartbeat; onChanged: () => Promise<void> }) {
+export function SelfGuard({
+  state,
+  beat,
+  onChanged,
+  opened = false,
+}: {
+  state: GuardState;
+  beat: Heartbeat;
+  onChanged: () => Promise<void>;
+  /** Shows the form without being asked. */
+  opened?: boolean;
+}) {
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(opened);
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
@@ -279,7 +290,7 @@ export function ProtectionPage() {
           return (
             <Async state={rules}>
               {(r) => {
-                const [missing, messages, self, ransomware, malware] = guards(o, r).map((g) => g.state);
+                const [missing, messages, restore, self, ransomware, malware] = guards(o, r).map((g) => g.state);
                 return (
                   <div className="stack-lg">
                     <ul className="guards">
@@ -290,7 +301,7 @@ export function ProtectionPage() {
                           summary.source_errors > 0 ? (
                             <ButtonLink to="/sources">Show</ButtonLink>
                           ) : (
-                            late.length > 0 && <ButtonLink to="/workloads">Show</ButtonLink>
+                            (late.length > 0 || o.guide.missing.length > 0) && <ButtonLink to="/workloads">Show</ButtonLink>
                           )
                         }
                       >
@@ -298,7 +309,9 @@ export function ProtectionPage() {
                           ? `${plural(summary.source_errors, 'connected backup')} did not answer.`
                           : late.length > 0
                             ? `${late.length === 1 ? visibleText(late[0]?.name ?? '') : plural(late.length, 'machine')} should have had a new backup by now.`
-                            : 'Learns the rhythm of each machine and tells you when a backup does not arrive.'}
+                            : o.guide.missing.length > 0
+                              ? `${o.guide.missing.length === 1 ? visibleText(o.guide.missing[0] ?? '') : plural(o.guide.missing.length, 'machine')} on your list ${o.guide.missing.length === 1 ? 'has' : 'have'} no backup.`
+                              : 'Learns the rhythm of each machine and tells you when a backup does not arrive.'}
                       </Guard>
                       <Guard
                         state={messages!}
@@ -319,7 +332,23 @@ export function ProtectionPage() {
                             ? `${alerts.failing} of ${plural(alerts.channels, 'channel')} refused the last message.`
                             : alerts.proven === 0
                               ? 'Set up. No message has been sent yet, so send a test message.'
-                              : `${alerts.proven} of ${plural(alerts.channels, 'channel')} accepted the last message.`}
+                              : alerts.arrived === 0
+                                ? 'The messages are accepted. Nobody has confirmed yet that they arrive.'
+                                : `${plural(alerts.arrived, 'channel')} reached you. You hear of a bad backup right after it was read.`}
+                      </Guard>
+                      <Guard
+                        state={restore!}
+                        title="Restore"
+                        action={isAdmin && <ButtonLink to="/start?step=practice">{o.guide.practice ? 'Try again' : 'Try it'}</ButtonLink>}
+                      >
+                        {o.guide.practice ? (
+                          <>
+                            {o.guide.practice.ok ? 'You restored and opened' : 'You could not open'} <PathText>{o.guide.practice.path}</PathText> of{' '}
+                            <span className="name">{visible(o.guide.practice.workload)}</span> <RelativeTime value={o.guide.practice.at} />.
+                          </>
+                        ) : (
+                          'Restore one file and open it, so that you know the way before you need it.'
+                        )}
                       </Guard>
                       <SelfGuard state={self!} beat={o.heartbeat} onChanged={overview.reload} />
                       <Guard
@@ -360,6 +389,11 @@ export function ProtectionPage() {
                         </Link>
                       </li>
                     </ul>
+                    {isAdmin && (
+                      <p>
+                        <Link to="/start?step=backup">Go through the setup again</Link>
+                      </p>
+                    )}
                     <RecordLine record={o.record} />
                   </div>
                 );

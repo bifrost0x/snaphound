@@ -3,6 +3,7 @@ import { errorText } from '../api/client';
 import type { Folders, FoundSource, SourceKind } from '../api/types';
 import { plural } from '../lib/format';
 import { fieldsAt, kindTitle, placeOf } from '../lib/source';
+import { useSetupPath } from '../lib/setupPath';
 import { useApi } from '../lib/useApi';
 import { DynamicFields } from './DynamicFields';
 import { IconCheck } from './icons';
@@ -144,6 +145,7 @@ function FolderChooser({ kind, pathKey, onChoose }: { kind: SourceKind; pathKey:
  */
 export function GuidedSetup({ kind, preset }: { kind: SourceKind; preset?: Record<string, string> }) {
   const state = useSourceDraft(kind, undefined, preset);
+  const { base } = useSetupPath();
   const { draft, setValue, save, busy } = state;
   const place = placeOf(kind, draft.values);
   const key = kind.place_field;
@@ -222,7 +224,7 @@ export function GuidedSetup({ kind, preset }: { kind: SourceKind; preset?: Recor
             {busy ? 'Opening the backup' : 'Check and connect'}
           </Button>
         )}
-        <ButtonLink to="/sources/new" variant="ghost">
+        <ButtonLink to={base} variant="ghost">
           Back
         </ButtonLink>
       </div>

@@ -77,8 +77,9 @@ type FieldSpec struct {
 
 var Kinds = []KindSpec{
 	{ID: "ntfy", Name: "ntfy", Setup: []string{
-		"Install the ntfy app and subscribe to a topic. On the public server anyone who knows the topic can read it, so pick a name nobody can guess.",
-		"Enter the address of the topic here.",
+		"Install the ntfy app on the phone.",
+		"Enter the address of a topic below. On the public server anyone who knows the topic can read it, so its name has to be one nobody can guess.",
+		"Subscribe to exactly this topic in the app.",
 	}, Fields: []FieldSpec{
 		{Key: "url", Label: "Topic URL", Type: "text", Target: true, Required: true, Placeholder: "https://ntfy.example.com/backups"},
 		{Key: "token", Label: "Access token", Type: "password", Secret: true},
