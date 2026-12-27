@@ -2,8 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
+
+	"github.com/bifrost0x/snaphound/internal/engine"
 )
+
+// ErrNoClam says that there is no virus scanner to switch on.
+var ErrNoClam = errors.New("no virus scanner")
 
 const (
 	clamSetting = "clamav"
@@ -11,8 +17,8 @@ const (
 	clamDefault = "clamav:3310"
 )
 
-// clamAddr is where clamd is reached once the virus scanner is on.
-func clamAddr() string {
+// ClamAddr is where clamd is reached once the virus scanner is on.
+func ClamAddr() string {
 	if addr := os.Getenv("SNAPHOUND_CLAMD"); addr != "" {
 		return addr
 	}
@@ -35,11 +41,15 @@ func (s *Service) ClamOn(ctx context.Context) (bool, error) {
 
 // SetClam switches the virus scanner and loads the engines again. The
 // scanner of compose.yaml reads the switch from /healthz and starts or stops
-// by it.
+// by it. Without a scanner it stays off, because scans would wait for one
+// that never comes.
 func (s *Service) SetClam(ctx context.Context, on bool) error {
 	v, addr := "off", ""
 	if on {
-		v, addr = "on", clamAddr()
+		v, addr = "on", ClamAddr()
+		if engine.ClamMissing(ctx, addr) {
+			return ErrNoClam
+		}
 	}
 	if err := s.Store.SetSetting(ctx, clamSetting, v); err != nil {
 		return err

@@ -294,7 +294,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 			set.clamAddr = m.clamAddr
 			h.Write([]byte("clam:" + v))
 		} else {
-			st.Problem = "ClamAV is configured but does not answer."
+			st.Problem = clamProblem(m.clamAddr, err)
 		}
 	}
 	if len(set.yaraRules) > 0 || set.clamAddr != "" {
@@ -677,6 +677,34 @@ func clamDial(ctx context.Context, addr string) (net.Conn, error) {
 	}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	return d.DialContext(ctx, network, addr)
+}
+
+// ClamMissing tells whether the host of addr cannot be found. The compose file
+// of a release before the switch starts no container for the virus scanner.
+func ClamMissing(ctx context.Context, addr string) bool {
+	_, err := clamVersion(ctx, addr)
+	return clamUnknownHost(err)
+}
+
+// clamUnknownHost counts every failed lookup. For a name without a container
+// Docker passes on what the resolver of the host says, which may be SERVFAIL.
+func clamUnknownHost(err error) bool {
+	var dns *net.DNSError
+	return errors.As(err, &dns)
+}
+
+// NoClamHost says what to do when there is no virus scanner at addr.
+func NoClamHost(addr string) string {
+	return "No virus scanner was found at " + addr + ". With Docker its container is stopped, or the compose file is older than this switch: " +
+		"then replace it with the current compose.yaml and start the stack again."
+}
+
+func clamProblem(addr string, err error) string {
+	if clamUnknownHost(err) {
+		return NoClamHost(addr)
+	}
+	return "ClamAV at " + addr + " does not answer. After it is switched on it downloads and loads its signatures, which takes a few minutes. " +
+		"If it takes longer, check that its container runs; the log says what it is doing."
 }
 
 func clamVersion(ctx context.Context, addr string) (string, error) {

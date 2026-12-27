@@ -415,6 +415,14 @@ func TestSourceLifecycleScansAndHidesSecrets(t *testing.T) {
 	if code := e.do("GET", "/healthz", nil, &health); code != 200 || health.Clam != "off" {
 		t.Errorf("health at first: %d %+v", code, health)
 	}
+	// Without a scanner the switch stays off, or scans would wait for it.
+	t.Setenv("SNAPHOUND_CLAMD", "clamav.invalid:3310")
+	if code := e.do("PUT", "/api/v1/clamav", map[string]any{"enabled": true}, nil); code != 409 {
+		t.Errorf("a scanner that does not exist: %d", code)
+	}
+	if code := e.do("PUT", "/api/v1/clamav", map[string]any{"enabled": false}, nil); code != 200 {
+		t.Errorf("off without a scanner: %d", code)
+	}
 	t.Setenv("SNAPHOUND_CLAMD", "127.0.0.1:1")
 	if code := e.do("PUT", "/api/v1/clamav", map[string]any{"enabled": true}, &engines); code != 200 || engines.Addr != "127.0.0.1:1" {
 		t.Errorf("virus scanner on: %d %+v", code, engines)

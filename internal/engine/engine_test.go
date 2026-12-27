@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -391,5 +392,31 @@ func TestAMatchOfNothingButLooseStringsIsWeak(t *testing.T) {
 	}
 	if m := res.Matches["real"]; len(m) != 1 || m[0].Weak {
 		t.Errorf("a string beyond the loose one: %+v", m)
+	}
+}
+
+func TestClamProblemNamesTheCause(t *testing.T) {
+	for addr, want := range map[string]string{
+		"clamav.invalid:3310": "No virus scanner was found at",
+		"127.0.0.1:1":         "does not answer",
+	} {
+		m := NewManager(t.TempDir(), addr)
+		if _, err := m.Build(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if p := m.Status().Problem; !strings.Contains(p, want) || !strings.Contains(p, addr) {
+			t.Errorf("%s: %q", addr, p)
+		}
+	}
+}
+
+func TestAnyFailedLookupIsAMissingScanner(t *testing.T) {
+	for _, dns := range []net.DNSError{{IsNotFound: true}, {IsTemporary: true, Err: "server misbehaving"}, {IsTimeout: true}} {
+		if err := fmt.Errorf("dial: %w", &dns); !clamUnknownHost(err) {
+			t.Errorf("%+v", dns)
+		}
+	}
+	if clamUnknownHost(errors.New("connection refused")) {
+		t.Error("a scanner that refuses the connection is there")
 	}
 }

@@ -36,6 +36,8 @@ export function Working({ overview }: { overview: Overview }) {
             ))}
             .{' '}
           </>
+        ) : overview.engines.problem ? (
+          'Reading goes on once the notice above is dealt with. '
         ) : (
           'The next one starts in a moment. '
         )}

@@ -1204,7 +1204,9 @@ func (s *Server) setClam(w http.ResponseWriter, r *http.Request, p *principal) e
 	if err := decode(w, r, bodyLimit, &in); err != nil {
 		return err
 	}
-	if err := s.Svc.SetClam(r.Context(), in.Enabled); err != nil {
+	if err := s.Svc.SetClam(r.Context(), in.Enabled); errors.Is(err, service.ErrNoClam) {
+		return &httpError{http.StatusConflict, engine.NoClamHost(service.ClamAddr())}
+	} else if err != nil {
 		return err
 	}
 	detail := "off"
