@@ -114,11 +114,11 @@ At the end it prints the address and the setup code. The container takes the nex
 the same place as the files, so they show a damaged download, not a forged release.
 
 For local repositories add `--backups` with their directory on the host, for example `--backups /tank/backups`. For
-Proxmox Backup Server and other network sources it is not needed. With a binary you built yourself use
+Proxmox Backup Server and other network sources it is not needed. The container gets the newest release; this
+documentation follows the main branch and can be ahead of it. With a binary you built yourself use
 `deploy/proxmox-lxc.sh --binary ../snaphound` in a checkout instead of `--version`.
 
-Users in an
-unprivileged container are shifted: ID 999 inside is 100999 on the host. Look up the ID with
+Users in an unprivileged container are shifted: ID 999 inside is 100999 on the host. Look up the ID with
 `pct exec <id> -- id -u snaphound` and grant access on the host:
 
 ```sh
