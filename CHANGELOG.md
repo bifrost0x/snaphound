@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
 ### Added
 
 - The result of the verification on Proxmox Backup Server is read with each sync. A backup whose check failed is
