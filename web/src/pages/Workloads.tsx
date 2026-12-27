@@ -33,6 +33,8 @@ import { LastClean } from './Overview';
 import { visible } from '../components/text';
 import { carriedFrom, foldClean, timezone } from '../lib/hound';
 import { copiesOf } from '../lib/copies';
+import { verdictLabel } from '../lib/labels';
+import { machinesOf } from '../lib/machines';
 
 /**
  * The machines that should have a backup. One that no connected backup holds
@@ -126,7 +128,8 @@ export function Workloads() {
         actions={<ButtonLink to="/sources">Connected backups</ButtonLink>}
       />
       <Async state={workloads}>
-        {(list) => {
+        {(raw) => {
+          const list = machinesOf(raw);
           if (list.length === 0) {
             return (
               <Empty
@@ -316,10 +319,13 @@ export function WorkloadPage() {
   };
 
   const w = workload.data;
+  const twin = all.data?.find((t) => t.id === w?.twin_id);
+  // The files and the disks of a virtual machine go by the name of the machine.
+  const name = w && twin?.kind === 'image' ? twin.name : w?.name;
   return (
     <>
       {w ? (
-        <PageTitle>{w.name}</PageTitle>
+        <PageTitle>{name!}</PageTitle>
       ) : (
         <PageHeader breadcrumb={<Link to="/workloads">Machines</Link>} title="Machine" documentTitle="Machine" />
       )}
@@ -328,13 +334,31 @@ export function WorkloadPage() {
           {(wl) => (
             <div className="stack">
               <Stage
-                workload={wl}
+                workload={{ ...wl, name: name ?? wl.name }}
                 nights={wl.nights}
                 breadcrumb={<Link to="/workloads">Machines</Link>}
                 note={
                   <>
                     {wl.kind === 'image' ? 'Disk image' : 'Files'} from <span className="name">{visible(wl.source_name)}</span>,{' '}
                     {plural(wl.snapshots, 'backup')}
+                    {twin && (
+                      <>
+                        .{' '}
+                        {twin.kind === 'image' ? (
+                          <>
+                            Its disks, compared block by block, are{' '}
+                            <Link to={`/workloads/${twin.id}`}>
+                              {(twin.latest_id === null ? 'not scanned yet' : verdictLabel[twin.verdict]).toLowerCase()}
+                            </Link>
+                          </>
+                        ) : (
+                          <>
+                            This is the comparison of its disks; <Link to={`/workloads/${twin.id}`}>the files inside them</Link> are read
+                            as well
+                          </>
+                        )}
+                      </>
+                    )}
                   </>
                 }
               />

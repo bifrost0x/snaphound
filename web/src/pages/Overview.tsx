@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, RuleItem, Workload } from '../api/types';
 import { EngineNotice } from '../components/EngineStatus';
@@ -7,7 +7,6 @@ import { Working } from '../components/Working';
 import { IconCheck, IconPlus, IconUnknown, IconWarning } from '../components/icons';
 import { Hound } from '../components/Hound';
 import { Dots } from '../components/Trail';
-import { Stage } from '../components/Stage';
 import { Scene } from '../components/Scene';
 import { guards } from '../lib/guards';
 import {
@@ -27,7 +26,8 @@ import {
 import { formatNumber, plural } from '../lib/format';
 import { headline } from '../lib/headline';
 import { verdictLabel } from '../lib/labels';
-import { trailOf, timezone, type Step } from '../lib/hound';
+import { looksOf, timezone } from '../lib/hound';
+import { alarms, emptied, isBad, machinesOf, type Machine } from '../lib/machines';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -74,21 +74,27 @@ function ActivityItem({ item: a }: { item: Activity }) {
 
 const SHOWN = 12;
 /** What needs a look comes first; what is not scanned yet has nothing to show. */
-function urgency(w: Workload): number {
-  if (w.latest_id === null) return 5;
-  if (w.verdict === 'infected') return 0;
-  if (w.verdict === 'suspicious') return 1;
-  if (w.overdue || w.unscanned) return 2;
-  return w.verdict === 'unknown' ? 3 : 4;
+function urgency(w: Machine): number {
+  if (emptied(w)) return 3;
+  if (w.latest_id === null) return 6;
+  if (alarms(w)) return w.verdict === 'infected' ? 0 : 1;
+  if (isBad(w)) return 2;
+  if (w.overdue || w.unscanned) return 3;
+  return w.verdict === 'unknown' ? 4 : 5;
 }
 
-function Tile({ workload: w, steps, active, onClick }: { workload: Workload; steps: Step[]; active: boolean; onClick: () => void }) {
-  const bad = w.verdict === 'infected' || w.verdict === 'suspicious';
+function Tile({ machine: w, reading }: { machine: Machine; reading: boolean }) {
   return (
-    <button type="button" className={bad ? 'tile tile-bad' : 'tile'} aria-pressed={active} onClick={onClick}>
+    <Link to={`/workloads/${w.id}`} className={alarms(w) ? 'tile tile-bad' : 'tile'}>
       <strong>{visible(w.name)}</strong>
       <span className="tile-state">
-        {w.latest_id !== null ? verdictLabel[w.verdict] : steps.some((r) => r.state === 'scanning') ? 'Being read now' : 'Waiting to be read'}
+        {emptied(w)
+          ? 'No backup left'
+          : w.latest_id === null
+            ? reading
+              ? 'Being read now'
+              : 'Waiting to be read'
+            : `${verdictLabel[w.verdict]}${isBad(w) && !alarms(w) ? ', seen' : ''}`}
       </span>
       <span className="tile-clean">
         {w.overdue ? (
@@ -101,30 +107,74 @@ function Tile({ workload: w, steps, active, onClick }: { workload: Workload; ste
           'no clean backup known'
         )}
       </span>
-      <Dots looks={steps.map((r) => r.look)} />
-    </button>
+      <Dots looks={looksOf(w.recent.slice(-8))} />
+    </Link>
   );
 }
 
+/** All machines in one picture; each of them has a page of its own. */
 function Machines({ overview: o }: { overview: OverviewData }) {
-  const [chosen, setChosen] = useState<number | null>(null);
   const [all, setAll] = useState(false);
-  const list = [...o.workloads].sort((a, b) => urgency(a) - urgency(b));
-  const current = list.find((w) => w.id === chosen) ?? list[0]!;
+  const list = machinesOf(o.workloads).sort((a, b) => urgency(a) - urgency(b));
+  const loud = list.filter(alarms);
+  const seen = list.filter((w) => isBad(w) && !alarms(w));
   const calm = list.every((w) => w.verdict === 'clean' && w.latest_id !== null && !w.overdue && !w.unscanned);
+  const reading = o.summary.scanning > 0;
+  const tone = loud.length > 0 ? 'bad' : calm ? 'ok' : 'none';
   const shown = all ? list : list.slice(0, SHOWN);
+  const open = loud.reduce((n, w) => n + w.open_findings, 0);
+  const names = loud.slice(0, 3).map((w) => w.name);
+  const lead =
+    loud.length > 0 ? (
+      <>
+        {loud.length === 1 && 'It is '}
+        <span className="name">{visible(names.join(', '))}</span>
+        {loud.length > names.length && ` and ${loud.length - names.length} more`}. Open {loud.length === 1 ? 'it' : 'one'} to see which backup to
+        go back to.
+      </>
+    ) : seen.length > 0 ? (
+      `You have seen the findings of ${plural(seen.length, 'machine')}. ${seen.length === 1 ? 'Its' : 'Their'} backups still hold those files, so take care when you restore one.`
+    ) : calm ? (
+      'Nothing was found in the newest backups.'
+    ) : (
+      'Open a machine to see its backups.'
+    );
   return (
     <>
-      <Stage
-        workload={current}
-        nights={o.nights[current.id] ?? []}
-        overall={chosen === null ? { title: headline(o), clean: calm } : undefined}
-        busy={o.summary.scanning > 0}
-      />
+      <section className="stage">
+        <Scene tone={tone} busy={reading}>
+          <div className="stage-head">
+            <div className="stage-text">
+              <h1 className="stage-title">{headline(o)}</h1>
+              <p className="stage-lead">{lead}</p>
+            </div>
+            <div className="button-row">
+              {loud.length === 1 && (
+                <ButtonLink to={`/workloads/${loud[0]!.id}`} variant="primary">
+                  Open it
+                </ButtonLink>
+              )}
+              {open > 0 && (
+                <ButtonLink to="/findings" variant={loud.length === 1 ? 'default' : 'primary'}>
+                  {plural(open, 'open finding')}
+                </ButtonLink>
+              )}
+            </div>
+          </div>
+          <div className="hound-ground" style={{ '--place': 0.94 } as CSSProperties}>
+            <Hound
+              className="hound-stage"
+              mood={reading ? 'sniff' : tone === 'bad' ? 'bark' : tone === 'ok' ? 'wag' : 'idle'}
+              pointing={!reading && tone === 'bad'}
+              collar={tone}
+            />
+          </div>
+        </Scene>
+      </section>
       <Working overview={o} />
       <section className="machines" aria-labelledby="machines-title">
         <div className="machines-head">
-          <h2 id="machines-title">{urgency(list[0]!) < 2 || chosen !== null ? headline(o) : 'Your machines'}</h2>
+          <h2 id="machines-title">Your machines</h2>
           <p className="muted">
             {formatNumber(o.summary.scanned)} backups scanned, last <RelativeTime value={o.summary.last_scan_at} fallback="never" />
             {o.summary.failed > 0 && `, ${formatNumber(o.summary.failed)} failed`}
@@ -132,13 +182,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
         </div>
         <div className="tiles">
           {shown.map((w) => (
-            <Tile
-              key={w.id}
-              workload={w}
-              steps={trailOf(w, o.nights[w.id] ?? [])}
-              active={w.id === current.id}
-              onClick={() => setChosen(w.id)}
-            />
+            <Tile key={w.id} machine={w} reading={(o.nights[w.id] ?? []).some((n) => n.state === 'scanning')} />
           ))}
         </div>
         {list.length > SHOWN && (
@@ -200,7 +244,7 @@ export function Overview() {
                   )}
                 </div>
                 <div className="hound-ground">
-                  <Hound className="hound-stage" />
+                  <Hound className="hound-stage" mood="wait" />
                 </div>
               </Scene>
               {isAdmin && <FirstSteps overview={overview.data!} />}

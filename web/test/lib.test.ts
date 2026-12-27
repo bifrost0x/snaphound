@@ -5,9 +5,12 @@ import { copiesOf } from '../src/lib/copies.ts';
 import { guards } from '../src/lib/guards.ts';
 import { headline } from '../src/lib/headline.ts';
 import { carriedFrom, foldClean, looksOf, trailOf } from '../src/lib/hound.ts';
+import { machinesOf } from '../src/lib/machines.ts';
 import { tokenCommands } from '../src/lib/pbs.ts';
 
-const machine = (w: Partial<Workload> = {}) => ({ latest_id: 1, overdue: false, drill: null, ...w }) as Workload;
+let next = 1;
+const machine = (w: Partial<Workload> = {}) =>
+  ({ id: next++, latest_id: 1, verdict: 'clean', open_findings: 0, recent: [], twin_id: null, overdue: false, drill: null, ...w }) as Workload;
 
 function overview(workloads: Workload[], verdicts: object, rest: object = {}) {
   return {
@@ -26,12 +29,37 @@ test('the headline calls nothing clean that was not checked', () => {
   assert.equal(headline(overview([a], { clean: 1 })), 'Your backups are clean');
   assert.equal(headline(overview([a, b], { clean: 2 })), 'Both machines are clean');
   assert.equal(headline(overview([a, b, c], { clean: 3 })), 'All 3 machines are clean');
-  assert.equal(headline(overview([a, b, c], { clean: 1, infected: 1, suspicious: 1 })), '2 of 3 machines need attention');
-  assert.equal(headline(overview([unscanned], { unknown: 1 })), 'Waiting for the first scan results');
-  assert.equal(headline(overview([a, unscanned], { clean: 1, unknown: 1 })), '1 of 2 machines are clean, 1 not scanned yet');
-  assert.equal(headline(overview([a, b], { clean: 1, unknown: 1 })), '1 of 2 machines are clean, 1 incomplete');
-  assert.equal(headline(overview([a, machine({ overdue: true })], { clean: 2 })), '2 of 2 machines are clean, 1 without a new backup');
+  const infected = machine({ verdict: 'infected', open_findings: 2 });
+  const suspicious = machine({ verdict: 'suspicious', open_findings: 1 });
+  assert.equal(headline(overview([a, infected, suspicious], {})), '2 of 3 machines need attention');
+  assert.equal(headline(overview([unscanned], {})), 'Waiting for the first scan results');
+  assert.equal(headline(overview([a, unscanned], {})), '1 of 2 machines are clean, 1 not scanned yet');
+  assert.equal(headline(overview([a, machine({ verdict: 'unknown' })], {})), '1 of 2 machines are clean, 1 incomplete');
+  assert.equal(headline(overview([a, machine({ overdue: true })], {})), '2 of 2 machines are clean, 1 without a new backup');
   assert.equal(headline(overview([], {}, { summary: { sources: 0, workloads: 0, verdicts: {} } })), 'No backups connected yet');
+  const gone = machine({ snapshots: 0, latest_id: null, verdict: 'unknown' });
+  assert.equal(headline(overview([gone], {})), 'Your machine has no backup left');
+  assert.equal(headline(overview([a, gone], {})), '1 of 2 machines are clean, 1 without a backup left');
+});
+
+test('findings marked as seen end the alarm, a report from outside does not', () => {
+  const seen = machine({ verdict: 'infected' });
+  const told = machine({ verdict: 'suspicious', told: true });
+  assert.equal(headline(overview([machine(), seen], {})), '1 of 2 machines are clean, 1 with findings you have seen');
+  assert.equal(headline(overview([machine(), told], {})), '1 of 2 machines needs attention');
+});
+
+test('the files and the disks of a virtual machine are one machine with the worse result', () => {
+  const disks = machine({ kind: 'image', name: 'vm/100', recent: ['clean', 'clean', 'suspicious'], verdict: 'suspicious', open_findings: 1 });
+  const files = machine({ kind: 'files', name: 'vm/100 (files)', recent: ['clean', 'clean'], twin_id: disks.id });
+  disks.twin_id = files.id;
+  const [one, ...more] = machinesOf([disks, files, machine()]);
+  assert.equal(more.length, 1);
+  assert.deepEqual(
+    [one!.id, one!.name, one!.verdict, one!.open_findings, one!.recent],
+    [files.id, 'vm/100', 'suspicious', 1, ['clean', 'suspicious']],
+  );
+  assert.equal(headline(overview([disks, files], {})), 'Your machine needs attention');
 });
 
 test('a guard is on only while it works', () => {

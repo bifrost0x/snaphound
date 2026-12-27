@@ -436,10 +436,27 @@ func (s *Store) SyncSnapshots(ctx context.Context, sourceID int64, backfill int,
 			}
 		}
 		res.Gone = len(gone)
-		return nil
+		_, err = tx.ExecContext(ctx,
+			`UPDATE findings SET gone = NOT `+findingHeld+`
+			 WHERE workload_id IN (SELECT id FROM workloads WHERE source_id = ?) AND gone <> NOT `+findingHeld, sourceID)
+		return err
 	})
 	return res, err
 }
+
+// findingHeld tells whether a backup that is still in its source holds a
+// finding. One of a file does while any such backup has that content. One of
+// a backup as a whole, such as unusual changes, does while that backup is
+// there, and after it for as long as the next backup is not clean, because
+// it is the reason for that.
+const findingHeld = `CASE WHEN findings.file_version_id IS NOT NULL THEN EXISTS (
+    SELECT 1 FROM file_versions v JOIN snapshots s ON s.workload_id = v.workload_id
+    WHERE v.id = findings.file_version_id AND s.gone = 0 AND s.seq >= v.first_seq
+      AND (v.last_seq IS NULL OR s.seq <= v.last_seq))
+  ELSE EXISTS (
+    SELECT 1 FROM snapshots a WHERE a.id = findings.snapshot_id AND (a.gone = 0 OR coalesce((
+      SELECT n.verdict FROM snapshots n WHERE n.workload_id = a.workload_id AND n.gone = 0 AND n.seq > a.seq
+      ORDER BY n.seq LIMIT 1), 'clean') <> 'clean')) END`
 
 func sortDiscovered(list []DiscoveredSnapshot) {
 	for i := 1; i < len(list); i++ {
@@ -461,11 +478,12 @@ func (s *Store) Snapshot(ctx context.Context, id int64) (Snapshot, error) {
 	return scanSnapshot(s.r.QueryRowContext(ctx, `SELECT `+snapshotCols+` FROM snapshots WHERE id = ?`, id))
 }
 
-// Snapshots lists a workload's snapshots, newest first.
+// Snapshots lists the snapshots of a workload that are still in its source,
+// newest first.
 func (s *Store) Snapshots(ctx context.Context, workloadID int64, p Page) ([]Snapshot, error) {
 	limit, offset := p.norm(200, 1000)
 	rows, err := s.r.QueryContext(ctx,
-		`SELECT `+snapshotCols+` FROM snapshots WHERE workload_id = ?
+		`SELECT `+snapshotCols+` FROM snapshots WHERE workload_id = ? AND gone = 0
 		 ORDER BY taken_at DESC, id DESC LIMIT ? OFFSET ?`, workloadID, limit, offset)
 	if err != nil {
 		return nil, err

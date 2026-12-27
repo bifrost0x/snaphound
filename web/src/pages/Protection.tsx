@@ -6,7 +6,7 @@ import { useFeedback } from '../components/Dialog';
 import { IconCheck, IconChevronRight, IconUnknown, IconWarning } from '../components/icons';
 import { RecordLine } from '../components/Protection';
 import { visible, visibleText } from '../components/text';
-import { Async, Button, ButtonLink, CodeBox, Notice, PageHeader, Switch, TextField } from '../components/ui';
+import { Async, Button, ButtonLink, Notice, PageHeader, Switch, TextField } from '../components/ui';
 import { plural } from '../lib/format';
 import { blindSpots, feedSwitch, finished, guards, type GuardState } from '../lib/guards';
 import { useIsAdmin } from '../lib/session';
@@ -131,44 +131,33 @@ function MalwareGuard({
   );
 }
 
-function ClamGuard({ overview: { engines } }: { overview: Overview }) {
-  const [open, setOpen] = useState(false);
-  if (engines.clamav_available) {
-    return (
-      <Guard state="on" title="Virus scanner">
-        ClamAV checks new and changed files. Its signatures are updated every day.
-      </Guard>
-    );
-  }
-  if (engines.clamav_address) {
-    return (
-      <Guard state="warn" title="Virus scanner">
-        ClamAV is set up at {engines.clamav_address} but does not answer. After a start it needs a few minutes.
-      </Guard>
-    );
-  }
+function ClamGuard({ overview: { engines }, onChanged }: { overview: Overview; onChanged: () => Promise<void> }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const on = engines.clamav_address !== '';
+  const toggle = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await api.put('/clamav', { enabled: next });
+      toast(next ? 'The virus scanner is starting' : 'The virus scanner is off');
+      await onChanged();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
+  };
   return (
     <Guard
-      state="off"
+      state={engines.clamav_available ? 'on' : on ? 'warn' : 'off'}
       title="Virus scanner"
-      action={
-        <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Hide' : 'Set up'}
-        </Button>
-      }
-      more={
-        open && (
-          <div className="guard-ask">
-            <p>
-              In Dockhand or another interface set the variables <code>COMPOSE_PROFILES=clamav</code> and{' '}
-              <code>SNAPHOUND_CLAMD=clamav:3310</code> and deploy again. On the command line, next to compose.yaml:
-            </p>
-            <CodeBox text={"echo 'SNAPHOUND_CLAMD=clamav:3310' >> .env\ndocker compose --profile clamav up -d"} copyLabel="Copy commands" />
-          </div>
-        )
-      }
+      action={isAdmin && <Switch label="Use the virus scanner" checked={on} disabled={busy} onChange={toggle} />}
     >
-      Adds ClamAV with daily signatures. Needs about 2 GB of memory and makes the first scan about three times as long.
+      {engines.clamav_available
+        ? 'ClamAV checks new and changed files. Its signatures are updated every day.'
+        : on
+          ? `ClamAV at ${engines.clamav_address} does not answer yet. After it is switched on it loads its signatures, which takes a few minutes; scans wait for it.`
+          : 'Adds ClamAV with daily signatures. Needs about 2 GB of memory and makes the first scan about three times as long.'}
     </Guard>
   );
 }
@@ -333,7 +322,7 @@ export function ProtectionPage() {
                             : ' A practice attack tests this every week.'}
                       </Guard>
                       <MalwareGuard state={malware!} overview={o} rules={r} onChanged={reload} />
-                      <ClamGuard overview={o} />
+                      <ClamGuard overview={o} onChanged={reload} />
                     </ul>
                     <ul className="choices">
                       {' '}

@@ -51,3 +51,15 @@ export async function connect(input: SourceInput): Promise<void> {
   // A failure shows up at the source, and the server tries again by itself.
   api.post(`/sources/${id}/sync`).catch(() => undefined);
 }
+
+/** The kinds in the words of somebody who makes backups, the most common first. */
+export const choices: { id: string; title: string; text: string }[] = [
+  { id: 'pbs', title: 'Proxmox Backup Server', text: 'Virtual machines, containers and hosts' },
+  { id: 'vzdump', title: 'Proxmox VE without a backup server', text: 'The dump directory of a storage' },
+  { id: 'dir', title: 'Folders and snapshots', text: 'rsnapshot, rsync, ZFS, Btrfs, Snapper' },
+  { id: 'restic', title: 'restic', text: 'Also Backrest, Autorestic and resticprofile' },
+  { id: 'borg', title: 'Borg', text: 'Also Vorta and borgmatic' },
+  { id: 'kopia', title: 'Kopia', text: 'Folder, S3, B2 or SFTP' },
+];
+
+export const kindTitle = (id: string) => choices.find((c) => c.id === id)?.title ?? id;

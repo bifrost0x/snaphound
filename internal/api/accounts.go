@@ -636,6 +636,11 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) error {
 		s.writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "database unavailable"})
 		return nil
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "uptime_sec": int(time.Since(s.started).Seconds())})
+	// The virus scanner of compose.yaml reads its switch here.
+	clam := "off"
+	if on, err := s.Svc.ClamOn(r.Context()); err == nil && on {
+		clam = "on"
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "uptime_sec": int(time.Since(s.started).Seconds()), "clamav": clam})
 	return nil
 }

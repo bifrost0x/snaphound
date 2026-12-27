@@ -98,6 +98,8 @@ export interface Workload {
   judged: boolean;
   drill: Drill | null;
   read_test: ReadTest | null;
+  /** The other half of a virtual machine: its disks for the one with its files, and the other way round. */
+  twin_id: number | null;
   /** How the size of the newest backup compares, once enough backups tell what is usual. */
   size: { snapshot_id: number; newest: number; usual: number; unusual: '' | 'larger' | 'smaller' } | null;
   /** Set while somebody outside calls the machine compromised. */
@@ -368,6 +370,8 @@ export interface Evidence {
   both_engines: boolean;
   /** The same backup has a finding about unusual changes. */
   unusual: boolean;
+  /** Scanners at VirusTotal that flag the content, when it was asked. */
+  flagged: number;
   /** When the file was last read again and a rule still matched. */
   read_again: string | null;
 }
@@ -404,6 +408,18 @@ export interface FoundSource {
   connected: boolean;
   /** A source reads a datastore of this name, perhaps this one. */
   same_name?: boolean;
+}
+
+/** The folders of one directory, for choosing where a backup is. */
+export interface Folders {
+  path: string;
+  /** Empty where the folders end that the server may read. */
+  parent: string;
+  found?: Omit<FoundSource, 'connected' | 'same_name'>;
+  folders: { name: string; path: string; found?: Omit<FoundSource, 'connected' | 'same_name'> }[];
+  cut: boolean;
+  /** The folders shown here that are connected already. */
+  connected: string[];
 }
 
 export interface Discovery {

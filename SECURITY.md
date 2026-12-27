@@ -29,6 +29,10 @@ unless you use HTTPS.
 There is no telemetry and no update check. Outgoing connections go to the sources, alert channels and the monitor you
 configure, and to ClamAV if enabled. The ClamAV container downloads signatures from its own project. If an administrator
 switches the public YARA rules on, the service fetches them from github.com once a week.
+If an administrator stores a key for VirusTotal, *Check again* on a finding sends the SHA-256 of its file to
+virustotal.com, and nothing else. VirusTotal then knows that somebody with that key holds a file with that hash. No file
+is sent, and nothing is asked without a key or in the background. The link to virustotal.com in a finding is an ordinary
+link: your browser opens it when you click.
 
 ## Known limits
 

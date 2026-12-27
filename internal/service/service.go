@@ -123,7 +123,7 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 		return nil, fmt.Errorf("clear run directory: %w", err)
 	}
 	cfg.Scan.SpoolDir = filepath.Join(cfg.RunDir, "spool")
-	engines := engine.NewManager(cfg.RunDir, os.Getenv("SNAPHOUND_CLAMD"))
+	engines := engine.NewManager(cfg.RunDir, "")
 	s := &Service{
 		Store: st, Box: box, Engines: engines, Log: log, cfg: cfg,
 		sources: map[int64]source.Source{},
@@ -136,6 +136,13 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 		feedURL: yaraForgeURL,
 	}
 	s.Scanner = &scan.Scanner{Store: st, Engines: engines, Options: cfg.Scan, Log: log}
+	on, err := s.ClamOn(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("read the switch of the virus scanner: %w", err)
+	}
+	if on {
+		engines.SetClam(clamAddr())
+	}
 	return s, nil
 }
 
@@ -172,6 +179,9 @@ func (s *Service) Start(ctx context.Context) error {
 		}
 	}
 	if err := s.Store.ResetInterruptedHunts(ctx); err != nil {
+		return err
+	}
+	if err := s.reviseSensitive(ctx); err != nil {
 		return err
 	}
 	if err := s.ReloadRules(ctx); err != nil {
@@ -363,6 +373,11 @@ func (s *Service) Discover(ctx context.Context) (found []source.Found, partial b
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	return source.Discover(ctx, s.cfg.AllowedRoots)
+}
+
+// Browse lists the folders in dir for the folder chooser.
+func (s *Service) Browse(dir string) (source.Folders, error) {
+	return source.Browse(s.cfg.AllowedRoots, dir)
 }
 
 // Roots lists the folders this server may read.

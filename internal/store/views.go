@@ -47,6 +47,9 @@ type WorkloadSummary struct {
 	Size *SizeTrend `json:"size"`
 	// Reported is set while somebody outside calls the machine compromised.
 	Reported *Reported `json:"reported"`
+	// TwinID is the other half of a virtual machine: its disks compared by
+	// block for the one that holds its files, and the other way round.
+	TwinID *int64 `json:"twin_id"`
 }
 
 // Unscanned is a snapshot that has no verdict.
@@ -59,28 +62,28 @@ type Unscanned struct {
 
 const workloadSummarySelect = `
 SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, w.holds_malware, so.name, so.kind,
-  (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id),
+  (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.gone = 0),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state IN ('pending', 'scanning') AND sn.gone = 0),
-  (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state = 'failed'),
-  coalesce((SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq = w.head_seq), 'unknown'),
-  (SELECT sn.id FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq = w.head_seq),
-  (SELECT sn.taken_at FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq = w.head_seq),
+  (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state = 'failed' AND sn.gone = 0),
+  coalesce(h.verdict, 'unknown'), h.id, h.taken_at,
   (SELECT sn.id FROM snapshots sn WHERE sn.workload_id = w.id AND sn.verdict = 'clean' AND sn.seq IS NOT NULL AND sn.gone = 0
      ORDER BY sn.seq DESC LIMIT 1),
   (SELECT sn.taken_at FROM snapshots sn WHERE sn.workload_id = w.id AND sn.verdict = 'clean' AND sn.seq IS NOT NULL AND sn.gone = 0
      ORDER BY sn.seq DESC LIMIT 1),
-  (SELECT count(*) FROM findings f WHERE f.workload_id = w.id AND f.status = 'open' AND f.kind <> 'sensitive' AND NOT ` + weakMatch + `),
+  (SELECT count(*) FROM findings f WHERE f.workload_id = w.id AND f.status = 'open' AND f.gone = 0 AND f.kind <> 'sensitive' AND NOT ` + weakMatch + `),
   coalesce((SELECT group_concat(verdict) FROM (
-     SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL
+     SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL AND sn.gone = 0
        AND sn.seq > w.head_seq - 30 ORDER BY sn.seq)), ''),
   u.id, u.taken_at, u.state, u.error,
   (SELECT CASE WHEN count(*) = 0 THEN 2 WHEN sum(f.rule <> 'mass-deletion') = 0 THEN 1
      WHEN sum(f.rule <> 'canary-file') = 0 THEN 3 ELSE 0 END
    FROM findings f JOIN snapshots sn ON sn.id = f.snapshot_id
-   WHERE f.workload_id = w.id AND f.kind = 'anomaly' AND f.status <> 'false_positive'
-     AND sn.seq > coalesce((SELECT max(c.seq) FROM snapshots c WHERE c.workload_id = w.id AND c.verdict = 'clean'), 0))
+   WHERE f.workload_id = w.id AND f.kind = 'anomaly' AND f.status <> 'false_positive' AND f.gone = 0
+     AND sn.seq > coalesce((SELECT max(c.seq) FROM snapshots c WHERE c.workload_id = w.id AND c.verdict = 'clean'), 0)),
+  (SELECT t.id FROM workloads t WHERE t.source_id = w.source_id
+     AND (t.key = w.key || char(31) || 'files' OR w.key = t.key || char(31) || 'files'))
 FROM workloads w JOIN sources so ON so.id = w.source_id
-LEFT JOIN snapshots h ON h.workload_id = w.id AND h.seq = w.head_seq
+LEFT JOIN snapshots h ON h.workload_id = w.id AND h.seq = (SELECT max(sn.seq) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.gone = 0)
 LEFT JOIN snapshots u ON u.id = (
   SELECT sn.id FROM snapshots sn WHERE sn.workload_id = w.id AND sn.gone = 0 AND sn.state IN ('failed', 'skipped')
     AND (h.id IS NULL OR sn.taken_at > h.taken_at OR (sn.state = 'skipped' AND sn.id > h.id))
@@ -94,9 +97,10 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	var openID, openAt sql.NullInt64
 	var openState, openError sql.NullString
 	var cause int
+	var twin sql.NullInt64
 	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware, &w.SourceName, &w.SourceKind,
 		&w.Snapshots, &w.Pending, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
-		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &cause)
+		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &cause, &twin)
 	if err != nil {
 		return w, mapErr(err)
 	}
@@ -105,6 +109,9 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	w.Canary = cause == causeCanary && w.Verdict == VerdictSuspicious
 	if openID.Valid {
 		w.Unscanned = &Unscanned{ID: openID.Int64, TakenAt: unix(openAt.Int64), State: openState.String, Error: openError.String}
+	}
+	if twin.Valid {
+		w.TwinID = &twin.Int64
 	}
 	if latestID.Valid {
 		w.LatestID = &latestID.Int64
@@ -220,13 +227,13 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 		(SELECT count(*) FROM sources WHERE last_error <> '' AND enabled = 1),
 		(SELECT count(*) FROM workloads),
 		(SELECT count(*) FROM snapshots WHERE gone = 0),
-		(SELECT count(*) FROM snapshots WHERE state = 'scanned'),
+		(SELECT count(*) FROM snapshots WHERE state = 'scanned' AND gone = 0),
 		(SELECT count(*) FROM snapshots WHERE state = 'pending' AND gone = 0),
 		(SELECT count(*) FROM snapshots WHERE state = 'scanning'),
-		(SELECT count(*) FROM snapshots WHERE state = 'failed'),
+		(SELECT count(*) FROM snapshots WHERE state = 'failed' AND gone = 0),
 		(SELECT count(*) FROM file_versions WHERE last_seq IS NULL),
 		(SELECT max(scanned_at) FROM snapshots),
-		(SELECT count(DISTINCT file_version_id) FROM findings WHERE kind = 'sensitive' AND status = 'open')`).
+		(SELECT count(DISTINCT file_version_id) FROM findings WHERE kind = 'sensitive' AND status = 'open' AND gone = 0)`).
 		Scan(&o.Sources, &o.SourceErrors, &o.Workloads, &o.Snapshots, &o.Scanned, &o.Pending, &o.Scanning,
 			&o.Failed, &o.FilesIndexed, &last, &o.SensitiveFiles)
 	if err != nil {
@@ -255,7 +262,7 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 	}
 
 	rows, err = s.r.QueryContext(ctx,
-		`SELECT severity, count(*) FROM findings f WHERE status = 'open' AND kind <> 'sensitive' AND NOT `+weakMatch+` GROUP BY severity`)
+		`SELECT severity, count(*) FROM findings f WHERE status = 'open' AND gone = 0 AND kind <> 'sensitive' AND NOT `+weakMatch+` GROUP BY severity`)
 	if err != nil {
 		return o, err
 	}

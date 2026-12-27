@@ -35,6 +35,7 @@ var sensitiveParts = []string{
 	"4111111111111111", "4111 1111 1111 1111", "5500-0000-0000-0004", "340000000000009", "1", "42", "-", " ", "  ", "\n", "_", "x", "\u00e4",
 	"\xff", "AKIAIOSFODNN7EXAMPLE", "ASIA", "ghp_" + strings.Repeat("a", 36), "github_pat_" + strings.Repeat("b", 60),
 	"xoxb-1234567890-abc", "-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PGP PRIVATE KEY BLOCK-----", "ABCD", "0",
+	strings.Repeat("Qk", 16), "Comment: x", `\n`,
 }
 
 func FuzzSensitive(f *testing.F) {

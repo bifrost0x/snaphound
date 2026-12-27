@@ -180,7 +180,8 @@ func TestSnapshotThatReturnsIsScanned(t *testing.T) {
 		}
 		want := "pending/unknown"
 		if found == nil {
-			want = "skipped/unknown"
+			// A snapshot that left its source is not listed.
+			want = ""
 		}
 		if state != want {
 			t.Errorf("state %s, want %s", state, want)

@@ -274,6 +274,7 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 			return err
 		}
 		an := analyze.New(sc.Options.Sensitive && kind == source.KindFiles)
+		an.Named(e.Path)
 		var w io.Writer = an
 		var whole *analyze.Checker
 		if kind == source.KindFiles {
@@ -338,7 +339,7 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 			HighFrac: res.HighFraction, Type: res.Type.Name, Flags: flags,
 		})
 		if len(res.Sensitive) > 0 && len(sensitive) < maxSensitive {
-			top := topCategory(res.Sensitive)
+			top := analyze.TopCategory(res.Sensitive)
 			detail := map[string]any{}
 			for category, n := range res.Sensitive {
 				detail[category] = n

@@ -382,3 +382,77 @@ func TestScansWaitWhileTheSourceIsAway(t *testing.T) {
 		t.Errorf("not scanned after the source came back: %+v %v", w, err)
 	}
 }
+
+func TestABackupThatLeftTheSourceTakesItsFindingsAlong(t *testing.T) {
+	svc, _, snaps := setup(t)
+	ctx := context.Background()
+	const one = "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed" // "one"
+	if _, err := svc.Store.SaveRule(ctx, store.Rule{Kind: store.RuleHashes, Name: "l", Enabled: true, Body: one + "\n"}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	for _, day := range []string{"2026-11-01", "2026-11-02"} {
+		p := filepath.Join(snaps, day, "a")
+		put(t, p, "one")
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, filepath.Join(snaps, "2026-11-03", "a"), "harmless")
+	run(t, svc)
+
+	state := func() (shown, open, backups int, verdict string) {
+		t.Helper()
+		_, shown, err := svc.Store.Findings(ctx, store.FindingFilter{}, store.Page{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := svc.Store.WorkloadSummaries(ctx, 0)
+		if err != nil || len(w) != 1 {
+			t.Fatal(w, err)
+		}
+		list, err := svc.Store.Snapshots(ctx, w[0].ID, store.Page{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return shown, w[0].OpenFindings, len(list), w[0].Verdict
+	}
+	if shown, open, backups, verdict := state(); shown != 1 || open != 1 || backups != 3 || verdict != store.VerdictClean {
+		t.Fatalf("before: %d shown, %d open, %d backups, %s", shown, open, backups, verdict)
+	}
+
+	// One of the two backups with the file is removed: the other still holds it.
+	away := filepath.Join(t.TempDir(), "away")
+	if err := os.MkdirAll(away, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	move := func(day string, back bool) {
+		t.Helper()
+		from, to := filepath.Join(snaps, day), filepath.Join(away, day)
+		if back {
+			from, to = to, from
+		}
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+		run(t, svc)
+	}
+	move("2026-11-01", false)
+	if shown, open, backups, _ := state(); shown != 1 || open != 1 || backups != 2 {
+		t.Errorf("one of two gone: %d shown, %d open, %d backups", shown, open, backups)
+	}
+	move("2026-11-02", false)
+	if shown, open, backups, verdict := state(); shown != 0 || open != 0 || backups != 1 || verdict != store.VerdictClean {
+		t.Errorf("both gone: %d shown, %d open, %d backups, %s", shown, open, backups, verdict)
+	}
+	// A datastore that was only away brings everything back without a scan.
+	move("2026-11-02", true)
+	if shown, open, backups, verdict := state(); shown != 1 || open != 1 || backups != 2 || verdict != store.VerdictClean {
+		t.Errorf("back again: %d shown, %d open, %d backups, %s", shown, open, backups, verdict)
+	}
+	// Without the newest backup the machine is judged by the newest one that is left.
+	move("2026-11-03", false)
+	if _, _, backups, verdict := state(); backups != 1 || verdict != store.VerdictInfected {
+		t.Errorf("newest gone: %d backups, %s", backups, verdict)
+	}
+}

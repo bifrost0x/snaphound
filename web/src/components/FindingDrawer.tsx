@@ -84,7 +84,7 @@ function DetailList({ detail }: { detail: object }) {
   const order = Object.keys(detailLabel);
   const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
   const entries = Object.entries(detail)
-    .filter(([, v]) => v !== '' && v !== null && !(Array.isArray(v) && v.length === 0))
+    .filter(([k, v]) => !k.startsWith('vt_') && v !== '' && v !== null && !(Array.isArray(v) && v.length === 0))
     .sort(([a], [b]) => rank(a) - rank(b));
   if (entries.length === 0) return null;
   return (
@@ -106,6 +106,7 @@ export function ruledOutReason(f: Finding): string {
   if (f.status_by.startsWith('known files: ')) return 'Its hash is on the list of known files';
   if (f.status_by === 'machine holds malware on purpose') return 'The machine is a honeypot or malware lab';
   if (f.status_by.startsWith('recheck: ')) return 'Read again: no rule of today matches the file any more';
+  if (f.status_by.startsWith('virustotal: ')) return 'VirusTotal has known the file for a month or more and no scanner there flags it';
   return f.status_by ? `Marked by ${f.status_by}` : 'Marked as a false positive';
 }
 
@@ -117,22 +118,41 @@ export function secondCheck(f: Finding): { confirmed: boolean; text: string } | 
   if (e.hash_list) by.push(f.engine === 'hashlist' ? 'its hash is on a hash list' : `its hash is on the hash list ${e.hash_list}`);
   if (e.both_engines) by.push('YARA and ClamAV both flag it');
   if (e.unusual) by.push('the same backup has unusual changes');
+  if (e.flagged >= 3) by.push(`${e.flagged} scanners at VirusTotal flag it`);
   return e.confirmed
     ? { confirmed: true, text: `Confirmed: ${by.join(', ')}` }
     : { confirmed: false, text: 'Only one source: one rule of one engine, and its hash is on no hash list' };
 }
 
 export type RecheckOutcome = 'matched' | 'ruled_out' | 'unread' | 'no_file';
+type Asked = '' | 'asked' | 'limit' | 'failed';
+
+/** What asking VirusTotal came to, for the message after a check; empty when it went well or was not needed. */
+export const askedText: Record<Asked, string> = {
+  '': '',
+  asked: '',
+  limit: ' The quota of the VirusTotal key ended before every file was asked about.',
+  failed: ' VirusTotal did not answer.',
+};
 
 /** Reads the files of findings from their backups again now. */
-export async function checkAgain(ids: number[]): Promise<RecheckOutcome[]> {
-  const res = await api.post<{ results: { id: number; outcome: RecheckOutcome }[] }>('/findings/recheck', { ids });
-  return res.results.map((r) => r.outcome);
+export async function checkAgain(ids: number[]): Promise<{ outcomes: RecheckOutcome[]; asked: Asked }> {
+  const res = await api.post<{ results: { id: number; outcome: RecheckOutcome }[]; virustotal: Asked }>('/findings/recheck', { ids });
+  return { outcomes: res.results.map((r) => r.outcome), asked: res.virustotal };
+}
+
+/** What VirusTotal said about the file of a finding when it was last asked; null when it never was. */
+function opinion(f: Finding): string | null {
+  const d = f.detail as Record<string, string> | null;
+  if (!d || typeof d !== 'object' || !d.vt_asked) return null;
+  if (d.vt_known !== 'true') return 'VirusTotal has never seen this file. That says nothing either way.';
+  const since = new Date(Number(d.vt_first) * 1000).toLocaleDateString('en', { year: 'numeric', month: 'short' });
+  return `${d.vt_flagged} of ${d.vt_scanners} scanners flag it. VirusTotal has known the file since ${since}.`;
 }
 
 const outcomeText: Record<RecheckOutcome, string> = {
   matched: 'Read again: a rule of today still matches, so the finding stays',
-  ruled_out: 'Read again: no rule of today matches any more. The finding is ruled out',
+  ruled_out: 'Checked again: the finding is ruled out',
   unread: 'The file could not be read from its backup. Nothing changed',
   no_file: 'Nothing to read again: its rule is switched off',
 };
@@ -154,9 +174,10 @@ function Triage({ finding: f, onChanged }: { finding: Finding; onChanged: () => 
   const again = async () => {
     setChecking(true);
     try {
-      const [outcome] = await checkAgain([f.id]);
+      const { outcomes, asked } = await checkAgain([f.id]);
+      const outcome = outcomes[0] ?? 'unread';
       await onChanged();
-      toast(outcomeText[outcome ?? 'unread'], outcome === 'unread' ? 'error' : 'success');
+      toast(outcomeText[outcome] + askedText[asked], outcome === 'unread' ? 'error' : 'success');
     } catch (err) {
       toast(errorText(err), 'error');
     }
@@ -302,6 +323,18 @@ export function FindingDrawer({
                   </dd>
                 </div>
               )}
+              {x.sha256 && x.kind !== 'sensitive' && (
+                <div>
+                  <dt>VirusTotal</dt>
+                  <dd>
+                    {opinion(x) && <p>{opinion(x)}</p>}
+                    <a href={`https://www.virustotal.com/gui/file/${x.sha256}`} target="_blank" rel="noopener noreferrer">
+                      Look up this hash on virustotal.com
+                    </a>
+                    <p className="help">The link opens their site in a new tab and tells them the hash, nothing else.</p>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Machine</dt>
                 <dd>
@@ -380,7 +413,7 @@ export function FindingDrawer({
                 </div>
               )}
             </dl>
-            {typeof x.detail === 'object' && x.detail !== null && Object.keys(x.detail).length > 0 && (
+            {typeof x.detail === 'object' && x.detail !== null && Object.keys(x.detail).some((k) => !k.startsWith('vt_')) && (
               <section>
                 <h3>{x.kind === 'sensitive' ? 'Matches in this file' : 'Details'}</h3>
                 <DetailList detail={x.detail} />

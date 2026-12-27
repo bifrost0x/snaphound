@@ -61,12 +61,16 @@ If files stay unreadable, snapshots get the verdict *Incomplete* instead of *Cle
 
 ### ClamAV
 
-```sh
-echo 'SNAPHOUND_CLAMD=clamav:3310' >> .env
-docker compose --profile clamav up -d
-```
+The compose file starts ClamAV next to Snaphound. It sleeps, without signatures and with next to no memory, until an
+administrator turns on *Protection → Virus scanner*. Then it downloads its signatures, which takes a few minutes, and
+needs about 2 GB of memory; scans wait until it answers. Switched off, it ends and sleeps again. The container asks
+Snaphound for the switch every 20 seconds at `/healthz`, inside the network of the stack.
 
-ClamAV downloads its signatures on the first start, which takes a few minutes. Scans wait until it answers.
+An installation that set `SNAPHOUND_CLAMD` and the profile `clamav` before keeps scanning with ClamAV. With the new
+compose file neither is needed; remove `COMPOSE_PROFILES` when you update the file.
+
+Without Docker, or for a ClamAV of your own, set `SNAPHOUND_CLAMD` to the `host:port` or the socket of clamd. The
+switch then turns the use of that one on and off.
 
 ## Dockhand
 
@@ -81,7 +85,6 @@ Dockhand deploys the compose file straight from this repository and runs the rel
 | `SNAPHOUND_BIND` | `0.0.0.0`, or the address of the host to listen on. Without it only the host itself reaches the interface |
 | `SNAPHOUND_BACKUPS` | absolute path of local repositories on the host. Leave it out if you only use network sources such as Proxmox Backup Server |
 | `SNAPHOUND_UID`, `SNAPHOUND_GID` | owner of these repositories, see above. Set them before the first start |
-| `COMPOSE_PROFILES`, `SNAPHOUND_CLAMD` | `clamav` and `clamav:3310` for ClamAV |
 
 The interface is on port 8484. For the first administrator it asks for a code and shows the command that prints it,
 `docker exec` with the ID of the container, which runs from any directory on the Docker host. Or open the shell of the
