@@ -76,6 +76,10 @@ administrator turns on *Protection → Virus scanner*. Then it downloads its sig
 needs about 2 GB of memory; scans wait until it answers. Switched off, it ends and sleeps again. The container asks
 Snaphound for the switch every 20 seconds at `/healthz`, inside the network of the stack.
 
+Once it answers, ClamAV checks the newest backup of each machine, also the files that were read before it was on. For
+that these files are read from the backup once more, which with large backups can take as long as the first scan. The
+page *Machines* shows under *Checked for malware* how far it is.
+
 If Snaphound says that no virus scanner was found at `clamav:3310`, the container `clamav` does not run. Usually the
 compose file is from before the switch; update it as described above.
 

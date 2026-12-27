@@ -238,6 +238,8 @@ func (s *Service) WriteZip(ctx context.Context, w io.Writer, wl store.Workload, 
 	return len(left), zw.Close()
 }
 
+// trackedReader tells a file of a backup that cannot be read from trouble
+// with its copy.
 type trackedReader struct {
 	r   io.Reader
 	err error
@@ -249,6 +251,15 @@ func (t *trackedReader) Read(p []byte) (int, error) {
 		t.err = err
 	}
 	return n, err
+}
+
+// skip returns nil if err comes from the file alone: one damaged file must
+// not keep all others from being looked at.
+func (t *trackedReader) skip(ctx context.Context, err error) error {
+	if t.err != nil && ctx.Err() == nil {
+		return nil
+	}
+	return err
 }
 
 // zipName makes a path from a backup safe to unpack: names in it are chosen

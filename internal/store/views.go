@@ -51,6 +51,9 @@ type WorkloadSummary struct {
 	// TwinID is the other half of a virtual machine: its disks compared by
 	// block for the one that holds its files, and the other way round.
 	TwinID *int64 `json:"twin_id"`
+	// Coverage tells which engines have seen the files of the newest backup.
+	// It is nil for disk images, whose blocks no engine gets.
+	Coverage *Coverage `json:"coverage"`
 }
 
 // Unscanned is a snapshot that has no verdict.
@@ -135,7 +138,19 @@ const inBackups = `EXISTS (SELECT 1 FROM snapshots p WHERE p.workload_id = w.id 
 // Machines lists the workloads that still have a backup in their source.
 func (s *Store) Machines(ctx context.Context, sourceID int64) ([]WorkloadSummary, error) {
 	list, err := s.WorkloadSummaries(ctx, sourceID)
-	return slices.DeleteFunc(list, func(w WorkloadSummary) bool { return w.Snapshots == 0 }), err
+	if err != nil {
+		return nil, err
+	}
+	coverage, err := s.recentCoverage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if c, ok := coverage[list[i].ID]; ok {
+			list[i].Coverage = &c
+		}
+	}
+	return slices.DeleteFunc(list, func(w WorkloadSummary) bool { return w.Snapshots == 0 }), nil
 }
 
 // WorkloadSummaries lists all workloads, the ones needing attention first.
@@ -253,8 +268,8 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 	o.LastScanAt = nullUnix(last)
 
 	rows, err := s.r.QueryContext(ctx,
-		`SELECT coalesce((SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq = w.head_seq),
-		                 'unknown') v, count(*) FROM workloads w WHERE `+inBackups+` GROUP BY v`)
+		`SELECT coalesce((SELECT sn.verdict FROM snapshots sn WHERE sn.workload_id = w.id AND sn.seq IS NOT NULL AND sn.gone = 0
+		                  ORDER BY sn.seq DESC LIMIT 1), 'unknown') v, count(*) FROM workloads w WHERE `+inBackups+` GROUP BY v`)
 	if err != nil {
 		return o, err
 	}

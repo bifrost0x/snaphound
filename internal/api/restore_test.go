@@ -46,6 +46,11 @@ func TestDownloadHoldsTheFilesOfTheBackup(t *testing.T) {
 		}
 		e.do("GET", "/api/v1/workloads", nil, &wl)
 	}
+	var backups []store.Snapshot
+	e.do("GET", "/api/v1/workloads/1/snapshots", nil, &backups)
+	if want := (store.Coverage{Files: 3, YaraOpen: 3, ClamOpen: 3}); len(backups) != 1 || backups[0].Coverage == nil || *backups[0].Coverage != want {
+		t.Errorf("which engines have seen the backup: %+v", backups)
+	}
 
 	get := func(query string, header ...string) (int, map[string]string) {
 		t.Helper()

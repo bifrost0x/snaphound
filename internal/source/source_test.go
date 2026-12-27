@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -117,6 +118,34 @@ func TestReadTarPassesOnlyWantedRegularFiles(t *testing.T) {
 	})
 	if err != nil || len(got) != 2 || got["/a.txt"] != "A" || got["/b\n.txt"] != "B" {
 		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+func TestReadTarPassesFilesWithHoles(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "sparse.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte("end"), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	raw, err := exec.Command("tar", "--format=gnu", "--sparse", "-C", dir, "-cf", "-", "sparse.db").Output()
+	if err != nil {
+		t.Skip("needs GNU tar:", err)
+	}
+	var size int
+	err = readTar(bytes.NewReader(raw), tarPath, wantSet([]Entry{{Path: "/sparse.db"}}), func(_ Entry, r io.Reader) error {
+		b, err := io.ReadAll(r)
+		if !bytes.HasSuffix(b, []byte("end")) {
+			t.Error("the content is not what was packed")
+		}
+		size = len(b)
+		return err
+	})
+	if err != nil || size != 1<<20+3 {
+		t.Errorf("read %d bytes, %v", size, err)
 	}
 }
 

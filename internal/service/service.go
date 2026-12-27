@@ -193,7 +193,7 @@ func (s *Service) Start(ctx context.Context) error {
 		s.Log.Error("signature rules could not be loaded; scans wait until this is fixed", "error", err)
 	}
 	s.lastPass.Store(time.Now().Unix())
-	s.wg.Add(8 + s.cfg.ScanWorkers)
+	s.wg.Add(9 + s.cfg.ScanWorkers)
 	go s.heartbeatLoop(ctx)
 	go s.feedLoop(ctx)
 	go s.drillLoop(ctx)
@@ -202,6 +202,7 @@ func (s *Service) Start(ctx context.Context) error {
 	go s.syncLoop(ctx)
 	go s.huntLoop(ctx)
 	go s.recheckLoop(ctx)
+	go s.catchUpLoop(ctx)
 	for i := 0; i < s.cfg.ScanWorkers; i++ {
 		go s.scanLoop(ctx)
 	}
@@ -261,6 +262,16 @@ func (s *Service) ReloadRules(ctx context.Context) error {
 	return err
 }
 
+// ErrLostKey means that credentials were stored with another master key.
+var ErrLostKey = errors.New("the stored credentials cannot be read with the present master key; enter them again")
+
+func lostKey(err error) error {
+	if errors.Is(err, secret.ErrInvalid) {
+		return ErrLostKey
+	}
+	return err
+}
+
 // SourceSecret unseals a source's secret values.
 func (s *Service) SourceSecret(src store.Source) (map[string]string, error) {
 	out := map[string]string{}
@@ -269,7 +280,7 @@ func (s *Service) SourceSecret(src store.Source) (map[string]string, error) {
 	}
 	plain, err := s.Box.Open(src.Secret, "source:"+strconv.FormatInt(src.ID, 10))
 	if err != nil {
-		return nil, fmt.Errorf("unseal credentials of source %q: %w", src.Name, err)
+		return nil, lostKey(err)
 	}
 	if err := json.Unmarshal(plain, &out); err != nil {
 		return nil, err
@@ -779,7 +790,7 @@ func (s *Service) ChannelConfig(c store.Channel) (map[string]string, error) {
 	}
 	plain, err := s.Box.Open(c.Config, "channel:"+strconv.FormatInt(c.ID, 10))
 	if err != nil {
-		return nil, err
+		return nil, lostKey(err)
 	}
 	return cfg, json.Unmarshal(plain, &cfg)
 }

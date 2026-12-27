@@ -291,7 +291,6 @@ export function HoldsMalwarePanel({ workload: w, onChanged }: { workload: Worklo
   );
 }
 
-/** Leads through the hours after a finding. */
 /**
  * Files nobody has a reason to change. One of them changing is an alarm,
  * where the detection otherwise needs dozens of files.
@@ -517,6 +516,7 @@ export function ReportedPanel({ workload: w, onChanged }: { workload: WorkloadDe
   );
 }
 
+/** Leads through the hours after a finding. */
 export function IncidentPanel({ workload: w, onRestore }: { workload: WorkloadDetail; onRestore: () => void }) {
   const [all, setAll] = useState(false);
   const i = w.incident;

@@ -415,6 +415,9 @@ func TestABackupThatLeftTheSourceTakesItsFindingsAlong(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if o, err := svc.Store.Overview(ctx); err != nil || len(list) > 0 && o.Verdicts[w[0].Verdict] != 1 {
+			t.Errorf("the overview counts %v, the machine is %s: %v", o.Verdicts, w[0].Verdict, err)
+		}
 		return shown, w[0].OpenFindings, len(list), w[0].Verdict
 	}
 	if shown, open, backups, verdict := state(); shown != 1 || open != 1 || backups != 3 || verdict != store.VerdictClean {

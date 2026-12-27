@@ -13,6 +13,7 @@ import {
   type SnapshotDetail,
   type WorkloadDetail,
 } from '../api/types';
+import { CheckedPanel } from '../components/Checked';
 import { useFeedback } from '../components/Dialog';
 import { FindingDrawer, RuleName, presence } from '../components/FindingDrawer';
 import { IconCheck, IconChevronLeft, IconChevronRight, IconClock, IconInfected, IconUnknown, IconWarning } from '../components/icons';
@@ -150,7 +151,12 @@ function VerdictBanner({
     );
   } else if (sn.verdict === 'clean') {
     Icon = IconCheck;
-    title = image ? 'No unusual change or encryption pattern' : 'No sign of malware or encryption';
+    const unseen = !!sn.coverage && sn.coverage.files > 0 && sn.coverage.yara + sn.coverage.clamav === 0;
+    title = image
+      ? 'No unusual change or encryption pattern'
+      : unseen
+        ? 'No sign of encryption, not checked for malware'
+        : 'No sign of malware or encryption';
     body = sn.stats.first ? (
       <p>This is the first backup Snaphound read of this machine. Changes are compared from the next one on.</p>
     ) : (
@@ -531,6 +537,7 @@ export function SnapshotPage() {
           <div className="stack">
             <StatStrip snapshot={sn} image={w.kind === 'image'} />
             {w.kind === 'image' && <ImageScopeNote />}
+            {sn.coverage && <CheckedPanel coverage={sn.coverage} first={!!sn.stats.first} />}
             {w.kind === 'files' && (sn.stats.not_analysed ?? 0) > 0 && (
               <p className="help">
                 {plural(sn.stats.not_analysed ?? 0, 'changed file')} {sn.stats.not_analysed === 1 ? 'was' : 'were'} not analysed, because of

@@ -215,7 +215,7 @@ func (s *vzdumpSource) Manifest(ctx context.Context, snap Snapshot, fn func(Entr
 			// An archive that ends early is a backup that cannot be restored.
 			return fmt.Errorf("read archive: %w", err)
 		}
-		if hdr.Typeflag != tar.TypeReg {
+		if !isRegular(hdr) {
 			continue
 		}
 		if err := fn(Entry{Path: normPath(hdr.Name), Size: hdr.Size, MTime: hdr.ModTime.UnixNano(), Ref: hdr.Name}); err != nil {

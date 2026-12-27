@@ -907,6 +907,22 @@ textarea.input {
   overflow-wrap: anywhere;
 }
 
+.checked {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-sm);
+}
+
+.checked li {
+  display: flex;
+  gap: 6px;
+}
+
+.checked .icon {
+  flex: none;
+  margin-top: 3px;
+}
+
 .engine-on {
   color: var(--text);
 }

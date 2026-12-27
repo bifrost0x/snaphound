@@ -56,6 +56,15 @@ export interface Reported {
   by: string;
 }
 
+/** How many files of a backup each engine has seen, and how many it could check and has not. */
+export interface Coverage {
+  files: number;
+  yara: number;
+  yara_open: number;
+  clamav: number;
+  clamav_open: number;
+}
+
 export interface Workload {
   id: number;
   source_id: number;
@@ -100,6 +109,8 @@ export interface Workload {
   read_test: ReadTest | null;
   /** The other half of a virtual machine: its disks for the one with its files, and the other way round. */
   twin_id: number | null;
+  /** The newest backup. Null for disk images and on the page of a single machine. */
+  coverage: Coverage | null;
   /** How the size of the newest backup compares, once enough backups tell what is usual. */
   size: { snapshot_id: number; newest: number; usual: number; unusual: '' | 'larger' | 'smaller' } | null;
   /** Set while somebody outside calls the machine compromised. */
@@ -234,6 +245,8 @@ export interface Snapshot {
   owner: string;
   /** The fingerprint of the key the backup was encrypted with, 'none' or ''. */
   crypt: string;
+  /** Missing for disk images and before the scan. */
+  coverage?: Coverage;
 }
 
 export interface SnapshotDetail {

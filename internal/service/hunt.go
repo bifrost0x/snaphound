@@ -290,12 +290,14 @@ func (s *Service) huntSnapshot(ctx context.Context, a source.Source, set *engine
 		if err != nil {
 			return err
 		}
-		n, err := io.Copy(f, io.LimitReader(r, s.cfg.Scan.EngineMaxSize))
+		in := &trackedReader{r: r}
+		n, err := io.Copy(f, io.LimitReader(in, s.cfg.Scan.EngineMaxSize))
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
 		if err != nil {
-			return err
+			os.Remove(f.Name())
+			return in.skip(ctx, err)
 		}
 		if n != e.Size {
 			os.Remove(f.Name())

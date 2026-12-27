@@ -212,7 +212,14 @@ source that could be read since. Switch it off on the page of the machine for th
 
 Changed files are passed to YARA and ClamAV. Verdicts are cached by content and rule set, so identical files are
 scanned once per rule set. No rules are included; public collections have licenses of their own. Changing the rules affects
-snapshots scanned from then on. To check older ones use *Search → Expert search*. While a configured engine is
+snapshots scanned from then on. To check older ones use *Search → Expert search*.
+
+A scan reads only what is new or changed, so an engine that is switched on later would never see the files that stay
+as they are. Snaphound makes up for that: once YARA or ClamAV is switched on, it reads the files that engine has not
+seen in the newest backup of each machine once more, one machine at a time and never while a new backup is scanned.
+Older backups count as checked where they hold the same content. Which engine has seen how much is on the page
+*Machines*, in the list of backups of a machine and, in numbers, on the page of a backup under *What was checked*.
+Virtual machines whose disks are only compared by block have no files to check and show a dash. While a configured engine is
 unavailable, scans wait instead of passing snapshots unchecked.
 
 *Known malware* on the page *Protection* turns on [YARA Forge Core](https://yarahq.github.io/), about 5,000 public rules. Nothing is downloaded

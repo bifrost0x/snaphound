@@ -53,3 +53,13 @@ func TestOwnDir(t *testing.T) {
 		t.Fatalf("read-only directory: %v", err)
 	}
 }
+
+func TestLocalAddr(t *testing.T) {
+	for listen, want := range map[string]string{
+		":8484": "127.0.0.1:8484", "0.0.0.0:80": "127.0.0.1:80", "[::]:80": "127.0.0.1:80", "192.0.2.5:8484": "192.0.2.5:8484",
+	} {
+		if got, err := localAddr(listen); err != nil || got != want {
+			t.Errorf("%s: %s %v, want %s", listen, got, err, want)
+		}
+	}
+}

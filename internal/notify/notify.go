@@ -313,20 +313,14 @@ func body(ev Event) string {
 }
 
 func doHTTP(req *http.Request) error {
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err
-		}
+	status, _, err := answer(req)
+	if status == 0 {
 		return err
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("destination answered %d", resp.StatusCode)
+	if !ok(status) {
+		return fmt.Errorf("destination answered %d", status)
 	}
-	return nil
+	return nil // delivered, even if the answer broke off
 }
 
 func sendNtfy(ctx context.Context, cfg map[string]string, ev Event) error {
