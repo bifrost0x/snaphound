@@ -302,6 +302,8 @@ export interface Overview {
   alerts: { channels: number; partial: number; proven: number; failing: number; reports: number };
   /** Per workload ID, oldest first. */
   nights: Record<string, Night[]>;
+  /** The kinds of work that go on now or ended a moment ago. */
+  working: string[];
 }
 
 export interface SystemInfo {

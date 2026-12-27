@@ -59,6 +59,7 @@ func (s *Service) CancelHunt(ctx context.Context, id int64) error {
 }
 
 func (s *Service) runHunt(ctx context.Context, h store.Hunt) {
+	defer s.begin(WorkHunt)()
 	hctx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
 	s.hunts[h.ID] = cancel

@@ -140,7 +140,7 @@ function AlarmStrip({ overview: o, pathname }: { overview: Overview; pathname: s
 
 export function Shell() {
   const { pathname } = useLocation();
-  const overview = useApi<Overview>('/overview', { poll: 30_000 });
+  const overview = useApi<Overview>('/overview', { poll: (o) => (o?.working.length ? 5_000 : 10_000) });
   const drawer = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const previous = useRef(pathname);
@@ -156,7 +156,7 @@ export function Shell() {
   }, [pathname]);
 
   return (
-    <div className="shell">
+    <div className={overview.data?.working.length ? 'shell is-working' : 'shell'}>
       <a className="skip-link" href="#main">
         Skip to content
       </a>

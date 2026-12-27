@@ -68,6 +68,7 @@ func (s *Service) drillLoop(ctx context.Context) {
 }
 
 func (s *Service) runDrill(ctx context.Context, wl store.Workload) error {
+	defer s.begin(WorkDrill)()
 	dctx, cancel := context.WithTimeout(ctx, drillTimeout)
 	defer cancel()
 	res, err := s.Scanner.Drill(dctx, wl)
@@ -220,7 +221,7 @@ func (s *Service) queueReports(ctx context.Context, at time.Time) error {
 // reader that Snaphound itself still runs.
 func (s *Service) Report(ctx context.Context, since time.Time) (notify.Event, error) {
 	ev := notify.Event{Type: "report", Severity: "info", Time: time.Now().UTC(), URL: s.link("/")}
-	list, err := s.Store.WorkloadSummaries(ctx, 0)
+	list, err := s.Store.Machines(ctx, 0)
 	if err != nil {
 		return ev, err
 	}

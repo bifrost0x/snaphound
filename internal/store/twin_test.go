@@ -136,3 +136,58 @@ func TestStoredSensitiveFindingsFollowAChangedRule(t *testing.T) {
 		}
 	}
 }
+
+func TestAMachineLeavesWithItsLastBackup(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src, err := st.CreateSource(ctx, Source{Name: "a", Kind: "pbs", Config: map[string]string{}, IntervalSec: 3600, Backfill: 100, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Hour)
+	stays := DiscoveredSnapshot{WorkloadKey: "a", WorkloadName: "stays", WorkloadKind: "files", NativeID: "1", TakenAt: at}
+	leaves := DiscoveredSnapshot{WorkloadKey: "b", WorkloadName: "leaves", WorkloadKind: "files", NativeID: "2", TakenAt: at}
+	look := func(want int, found ...DiscoveredSnapshot) {
+		t.Helper()
+		if _, err := st.SyncSnapshots(ctx, src, 100, found); err != nil {
+			t.Fatal(err)
+		}
+		list, err := st.Machines(ctx, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := st.Overview(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := st.SearchFiles(ctx, "report", 0, Page{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hits, err := st.HuntIndexMatches(ctx, HuntSpec{Paths: []string{"report"}}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verdicts := 0
+		for _, n := range o.Verdicts {
+			verdicts += n
+		}
+		if len(list) != want || o.Workloads != want || verdicts != want || o.FilesIndexed != int64(want) || len(files) != want || len(hits) != want {
+			t.Errorf("%d machines, %d counted, %d with a verdict, %d files, %d found, %d hunted; want %d of each",
+				len(list), o.Workloads, verdicts, o.FilesIndexed, len(files), len(hits), want)
+		}
+	}
+	if _, err := st.SyncSnapshots(ctx, src, 100, []DiscoveredSnapshot{stays, leaves}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.w.ExecContext(ctx, `INSERT INTO file_versions (workload_id, path, size, mtime, first_seq) SELECT id, '/report.txt', 1, 0, 1 FROM workloads`); err != nil {
+		t.Fatal(err)
+	}
+	look(2, stays, leaves)
+	look(1, stays)
+	look(2, stays, leaves) // and it is back with its backup
+}

@@ -52,6 +52,7 @@ func (s *Service) UpdateFeed(ctx context.Context) error {
 		return ErrFeedBusy
 	}
 	defer s.feeding.Unlock()
+	defer s.begin(WorkRules)()
 	body, err := fetchFeed(ctx, s.feedURL)
 	if err == nil {
 		err = s.Engines.ValidateFeed(ctx, body)

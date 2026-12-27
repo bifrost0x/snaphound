@@ -35,17 +35,19 @@ All notable changes to this project are documented here. The format follows
   in the list opens its own page with its backups.
 - A virtual machine from Proxmox Backup Server is one entry on *Home* and under *Machines*, with the worse result of
   its files and its disks, where it was two before. Both go by the name of the machine in findings and alerts; the
-  addition *(files)* is gone after the next sync. *Findings* lists what either half found under the machine.
+  addition *(files)* is gone after the next sync. *Findings* lists what either half found under the machine,
+  the search counts both as one, and a hunt offers the machine once.
 - A machine whose findings are all marked as seen no longer turns *Home* red. It is listed as *Infected, seen* or
   *Suspicious, seen*; its backups keep their result.
 
-- The hound shows what Snaphound is doing: it sniffs along the ground while a backup is read, barks at a finding,
-  wags when everything is clean and tilts its head while it waits for the first source. With reduced motion it
-  holds the pose and does not move.
+- The hound shows what Snaphound is doing: it sniffs along the ground during any work, such as looking for new backups,
+  reading them, a hunt or a test restore, and *Home* says which. It barks at a finding, also at one that comes up while
+  the page is open, wags when everything is clean and tilts its head while it waits for the first source. The hound in
+  the header noses along on every page. With reduced motion it holds the pose and does not move.
 
 - A backup that was removed from its source is no longer listed, and its findings go with it once no backup that is
-  left holds their file. Before, both stayed with the note *no longer in the repository*. If the backups come back,
-  so do they; nothing is deleted from the database.
+  left holds their file. A machine without any backup left goes too. Before, they stayed with the note *no longer in the
+  repository*. If the backups come back, so do they; nothing is deleted from the database.
 
 - On a phone the panel of a finding keeps its two options for a false positive behind one line, so that the details
   stay readable above the buttons.

@@ -89,11 +89,11 @@ goes out three days before. This is an estimate: it needs at least one removal, 
 your backup program. Snaphound cannot stop the deletion.
 
 A backup that is no longer in its source is no longer shown, and a finding leaves with the last backup that held its
-file. A machine is then judged by the newest backup that is left. One that has none left stays listed as *No backup
-left*, and the warning about an overdue backup still comes. Nothing is deleted from Snaphound's database: if the
-backups come back, because a datastore was only not mounted, they and their findings are there again without a new scan.
-Unusual changes stay visible after their backup is gone for as long as the next backup is not clean, because they
-explain why. A sync that fails removes nothing.
+file. A machine is then judged by the newest backup that is left. One that has none left disappears as well, from *Home*,
+*Machines*, the search, hunts and the report; the alert that its next backup is overdue still goes out once. Nothing is
+deleted from Snaphound's database: if the backups come back, because a datastore was only not mounted, the machine, its
+backups and their findings are there again without a new scan. Unusual changes stay visible after their backup is gone
+for as long as the next backup is not clean, because they explain why. A sync that fails removes nothing.
 
 ## Simulated attack
 

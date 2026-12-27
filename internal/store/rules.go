@@ -607,7 +607,7 @@ func (s *Store) HuntIndexMatches(ctx context.Context, spec HuntSpec, limit int) 
 		}
 		args := append([]any{strings.ToLower(h)}, scopeArgs...)
 		if err := collect(`SELECT v.id, v.workload_id, v.sha256 FROM file_versions v
-			WHERE v.sha256 = ?`+scope+` LIMIT ?`, append(args, limit-len(out)),
+			WHERE v.workload_id IN (SELECT w.id FROM workloads w WHERE `+inBackups+`) AND v.sha256 = ?`+scope+` LIMIT ?`, append(args, limit-len(out)),
 			func(v string) string { return "sha256:" + v }); err != nil {
 			return nil, err
 		}
@@ -623,7 +623,7 @@ func (s *Store) HuntIndexMatches(ctx context.Context, spec HuntSpec, limit int) 
 		args := append([]any{pattern}, scopeArgs...)
 		label := "path:" + p
 		if err := collect(`SELECT v.id, v.workload_id, v.path FROM file_versions v
-			WHERE v.path GLOB ?`+scope+` LIMIT ?`, append(args, limit-len(out)),
+			WHERE v.workload_id IN (SELECT w.id FROM workloads w WHERE `+inBackups+`) AND v.path GLOB ?`+scope+` LIMIT ?`, append(args, limit-len(out)),
 			func(string) string { return label }); err != nil {
 			return nil, err
 		}

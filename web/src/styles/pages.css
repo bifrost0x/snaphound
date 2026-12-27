@@ -80,6 +80,11 @@
   display: block;
 }
 
+.is-working .wordmark img {
+  transform-origin: 25% 60%;
+  animation: nod 520ms ease-in-out infinite alternate;
+}
+
 .wordmark b {
   font-weight: inherit;
 }
@@ -1495,12 +1500,11 @@ progress::-moz-progress-bar {
 
 /* Nose to the ground, short breaths, and the tail keeps time. */
 .hound-sniff .hound-head {
-  transform: rotate(30deg);
-  animation: sniff 640ms ease-in-out infinite alternate;
+  animation: sniff 2.4s ease-in-out infinite;
 }
 
 .hound-sniff .hound-tail {
-  animation: sway 900ms ease-in-out infinite alternate;
+  animation: wag 420ms ease-in-out infinite alternate;
 }
 
 .hound-sniff .hound-puffs circle {
@@ -1591,13 +1595,45 @@ progress::-moz-progress-bar {
   }
 }
 
+/* Along the ground to one side and back, with two short breaths at each end. */
 @keyframes sniff {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+
+  8%,
+  20% {
+    transform: translate(0, 0) rotate(-5deg);
+  }
+
+  14%,
+  26% {
+    transform: translate(0, 0) rotate(1deg);
+  }
+
+  50% {
+    transform: translate(-22px, 12px) rotate(9deg);
+  }
+
+  58%,
+  70% {
+    transform: translate(-22px, 12px) rotate(4deg);
+  }
+
+  64%,
+  76% {
+    transform: translate(-22px, 12px) rotate(9deg);
+  }
+}
+
+@keyframes nod {
   from {
-    transform: rotate(27deg);
+    transform: rotate(4deg);
   }
 
   to {
-    transform: rotate(35deg);
+    transform: rotate(18deg);
   }
 }
 

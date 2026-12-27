@@ -88,6 +88,7 @@ func (s *Service) readDocumentsOf(ctx context.Context, workloadID int64) (int, e
 	if err != nil || len(docs) == 0 {
 		return 0, err
 	}
+	defer s.begin(WorkDocuments)()
 	a, err := s.Open(ctx, wl.SourceID)
 	if err != nil {
 		return 0, err

@@ -5,7 +5,7 @@ import { EngineNotice } from '../components/EngineStatus';
 import { FirstSteps } from '../components/FirstSteps';
 import { Working } from '../components/Working';
 import { IconCheck, IconPlus, IconUnknown, IconWarning } from '../components/icons';
-import { Hound } from '../components/Hound';
+import { Hound, useMood } from '../components/Hound';
 import { Dots } from '../components/Trail';
 import { Scene } from '../components/Scene';
 import { guards } from '../lib/guards';
@@ -27,7 +27,8 @@ import { formatNumber, plural } from '../lib/format';
 import { headline } from '../lib/headline';
 import { verdictLabel } from '../lib/labels';
 import { looksOf, timezone } from '../lib/hound';
-import { alarms, emptied, isBad, machinesOf, type Machine } from '../lib/machines';
+import { alarms, isBad, machinesOf, type Machine } from '../lib/machines';
+import { doingNow } from '../lib/work';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { visible } from '../components/text';
@@ -75,7 +76,6 @@ function ActivityItem({ item: a }: { item: Activity }) {
 const SHOWN = 12;
 /** What needs a look comes first; what is not scanned yet has nothing to show. */
 function urgency(w: Machine): number {
-  if (emptied(w)) return 3;
   if (w.latest_id === null) return 6;
   if (alarms(w)) return w.verdict === 'infected' ? 0 : 1;
   if (isBad(w)) return 2;
@@ -88,13 +88,11 @@ function Tile({ machine: w, reading }: { machine: Machine; reading: boolean }) {
     <Link to={`/workloads/${w.id}`} className={alarms(w) ? 'tile tile-bad' : 'tile'}>
       <strong>{visible(w.name)}</strong>
       <span className="tile-state">
-        {emptied(w)
-          ? 'No backup left'
-          : w.latest_id === null
-            ? reading
-              ? 'Being read now'
-              : 'Waiting to be read'
-            : `${verdictLabel[w.verdict]}${isBad(w) && !alarms(w) ? ', seen' : ''}`}
+        {w.latest_id === null
+          ? reading
+            ? 'Being read now'
+            : 'Waiting to be read'
+          : `${verdictLabel[w.verdict]}${isBad(w) && !alarms(w) ? ', seen' : ''}`}
       </span>
       <span className="tile-clean">
         {w.overdue ? (
@@ -119,10 +117,12 @@ function Machines({ overview: o }: { overview: OverviewData }) {
   const loud = list.filter(alarms);
   const seen = list.filter((w) => isBad(w) && !alarms(w));
   const calm = list.every((w) => w.verdict === 'clean' && w.latest_id !== null && !w.overdue && !w.unscanned);
-  const reading = o.summary.scanning > 0;
+  const working = o.working.length > 0 || o.summary.scanning > 0;
   const tone = loud.length > 0 ? 'bad' : calm ? 'ok' : 'none';
   const shown = all ? list : list.slice(0, SHOWN);
   const open = loud.reduce((n, w) => n + w.open_findings, 0);
+  const mood = useMood(working, tone, open);
+  const now = doingNow(o.working);
   const names = loud.slice(0, 3).map((w) => w.name);
   const lead =
     loud.length > 0 ? (
@@ -142,11 +142,12 @@ function Machines({ overview: o }: { overview: OverviewData }) {
   return (
     <>
       <section className="stage">
-        <Scene tone={tone} busy={reading}>
+        <Scene tone={tone} busy={working}>
           <div className="stage-head">
             <div className="stage-text">
               <h1 className="stage-title">{headline(o)}</h1>
               <p className="stage-lead">{lead}</p>
+              {now && <p className="stage-note">{now}.</p>}
             </div>
             <div className="button-row">
               {loud.length === 1 && (
@@ -164,8 +165,8 @@ function Machines({ overview: o }: { overview: OverviewData }) {
           <div className="hound-ground" style={{ '--place': 0.94 } as CSSProperties}>
             <Hound
               className="hound-stage"
-              mood={reading ? 'sniff' : tone === 'bad' ? 'bark' : tone === 'ok' ? 'wag' : 'idle'}
-              pointing={!reading && tone === 'bad'}
+              mood={mood}
+              pointing={mood === 'bark'}
               collar={tone}
             />
           </div>
@@ -194,7 +195,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
 }
 
 export function Overview() {
-  const overview = useApi<OverviewData>(`/overview?tz=${timezone()}`, { poll: 12_000 });
+  const overview = useApi<OverviewData>(`/overview?tz=${timezone()}`, { poll: (o) => (o?.working.length ? 4_000 : 10_000) });
   const rules = useApi<RuleItem[]>('/rules', { poll: 20_000 });
   const isAdmin = useIsAdmin();
 

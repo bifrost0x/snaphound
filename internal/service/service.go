@@ -80,6 +80,9 @@ type Service struct {
 	feedURL  string
 	wg       sync.WaitGroup
 
+	workMu sync.Mutex
+	works  map[string]work // by kind
+
 	engineMu      sync.Mutex
 	engineChecked time.Time
 }
@@ -127,6 +130,7 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 	s := &Service{
 		Store: st, Box: box, Engines: engines, Log: log, cfg: cfg,
 		sources: map[int64]source.Source{},
+		works:   map[string]work{},
 		scans:   map[int64]running{},
 		syncing: map[int64]bool{},
 		hunts:   map[int64]context.CancelFunc{},
@@ -439,6 +443,7 @@ func (s *Service) Sync(ctx context.Context, src store.Source) (store.SyncResult,
 		s.mu.Unlock()
 	}()
 
+	defer s.begin(WorkSync)()
 	res, err := s.sync(ctx, src)
 	if ctx.Err() != nil {
 		return res, ctx.Err()
@@ -562,6 +567,7 @@ func (s *Service) scanLoop(ctx context.Context) {
 }
 
 func (s *Service) runScan(ctx context.Context, sn store.Snapshot) {
+	defer s.begin(WorkScan)()
 	// The bookkeeping after a scan must complete even during shutdown.
 	bg := context.WithoutCancel(ctx)
 	sctx, cancel := context.WithTimeout(ctx, s.cfg.ScanTimeout)

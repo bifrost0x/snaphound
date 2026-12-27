@@ -133,7 +133,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 	if err != nil {
 		return err
 	}
-	workloads, err := s.Store.WorkloadSummaries(ctx, 0)
+	workloads, err := s.Store.Machines(ctx, 0)
 	if err != nil {
 		return err
 	}
@@ -180,7 +180,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"heartbeat": beat,
 		"summary":   o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
-		"record": record, "alerts": alerts, "nights": nights,
+		"record": record, "alerts": alerts, "nights": nights, "working": s.Svc.Working(),
 	})
 	return nil
 }
@@ -286,7 +286,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, _ *principal) er
 }
 
 func (s *Server) listWorkloads(w http.ResponseWriter, r *http.Request, _ *principal) error {
-	list, err := s.Store.WorkloadSummaries(r.Context(), queryInt(r, "source"))
+	list, err := s.Store.Machines(r.Context(), queryInt(r, "source"))
 	if err != nil {
 		return err
 	}

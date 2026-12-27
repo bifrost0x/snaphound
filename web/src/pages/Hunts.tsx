@@ -20,6 +20,7 @@ import {
   TextField,
 } from '../components/ui';
 import { formatBytes, formatNumber, plural } from '../lib/format';
+import { machinesOf } from '../lib/machines';
 import { useIsAdmin } from '../lib/session';
 import { useApi } from '../lib/useApi';
 import { PathText, visible } from '../components/text';
@@ -114,6 +115,7 @@ export function HuntForm() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const workloads = useApi<Workload[]>('/workloads');
+  const machines = machinesOf(workloads.data ?? []);
   const system = useApi<SystemInfo>('/system');
   const engines: EngineStatus | undefined = system.data?.engines;
   const [name, setName] = useState('');
@@ -136,7 +138,8 @@ export function HuntForm() {
       hashes: what === 'hashes' ? lines(hashes) : [],
       paths: what === 'paths' ? lines(paths) : [],
       yara: what === 'yara' && yara.trim() ? yara : '',
-      workload_ids: scope,
+      // The disks of a virtual machine are searched with its files.
+      workload_ids: machines.filter((m) => scope.includes(m.id)).flatMap((m) => (m.disks ? [m.id, m.disks.id] : [m.id])),
       raise_findings: raise,
     };
     if (spec.hashes.length === 0 && spec.paths.length === 0 && !spec.yara) {
@@ -235,7 +238,7 @@ export function HuntForm() {
                 {scope.length === 0 ? 'All are searched unless you select some.' : `${plural(scope.length, 'machine')} selected.`}
               </p>
               <div className="check-grid">
-                {workloads.data?.map((w) => (
+                {machines.map((w) => (
                   <Checkbox
                     key={w.id}
                     label={<span className="name">{visible(w.name)}</span>}

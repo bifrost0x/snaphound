@@ -1,8 +1,11 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Tone } from './Scene';
 
 const body =
   'M112 214C108 180 134 164 172 166C214 169 250 170 276 156C300 142 310 116 322 84L404 122C402 162 398 200 382 232C366 264 336 276 300 272C258 266 216 246 184 246C142 246 116 238 112 214Z';
+/** The same back with the neck stretched down to the ground. */
+const lowBody =
+  'M112 214C108 180 134 164 172 166C214 169 254 164 290 172C334 182 372 206 408 240L366 310C344 304 322 290 300 274C258 266 216 246 184 246C142 246 116 238 112 214Z';
 const hindLeg =
   'M112 206C100 246 116 272 130 294C137 306 124 322 124 344L126 372C126 386 131 392 142 392H178C189 392 187 374 170 371C158 368 157 352 162 336C170 312 194 292 200 252C204 220 186 188 150 186Z';
 const frontLeg =
@@ -39,7 +42,7 @@ function Head() {
 }
 
 /**
- * What the hound is doing: it sniffs while backups are read, barks at a
+ * What the hound is doing: it sniffs along the ground while Snaphound works, barks at a
  * finding, wags over clean backups, waits with a tilted head while nothing is
  * connected, and otherwise stands and breathes.
  */
@@ -61,14 +64,16 @@ export function Hound({
   className?: string;
 }) {
   const id = useId();
+  const low = mood === 'sniff';
+  const trunk = low ? lowBody : body;
   const leg = pointing ? raisedLeg : frontLeg;
   return (
     <svg className={`hound hound-${mood} ${className}`} viewBox="0 20 540 374" aria-hidden="true">
       <clipPath id={`${id}body`}>
-        <path d={body} />
+        <path d={trunk} />
       </clipPath>
       <clipPath id={`${id}coat`}>
-        <path d={body} />
+        <path d={trunk} />
         <path d={hindLeg} />
         <path d={leg} />
       </clipPath>
@@ -78,22 +83,55 @@ export function Hound({
       </g>
       <path className="hound-shade" transform="translate(40)" d={hindLeg} />
       <path className="hound-shade" transform="translate(-34)" d={frontLeg} />
-      <path className="hound-fur" d={body} />
+      <path className="hound-fur" d={trunk} />
       <path className="hound-fur" d={hindLeg} />
       <path className="hound-fur" d={leg} />
       <g clipPath={`url(#${id}coat)`}>
         <path className="hound-ear" d="M90 150H290C304 190 274 226 222 220C176 212 140 206 90 226Z" />
-        <path className="hound-cream" d="M420 112C388 150 370 184 360 214C352 240 366 252 384 246L424 240Z" />
+        <path
+          className="hound-cream"
+          d={low ? 'M300 280C326 276 346 284 372 316L330 330Z' : 'M420 112C388 150 370 184 360 214C352 240 366 252 384 246L424 240Z'}
+        />
         <path className="hound-cream" d={pointing ? 'M100 352H200V394H100ZM350 320H430V370H350Z' : 'M100 352H380V394H100Z'} />
       </g>
       <g clipPath={`url(#${id}body)`}>
-        <path className={`hound-collar collar-${collar}`} d="M292 118Q344 174 412 158" />
+        <path className={`hound-collar collar-${collar}`} d={low ? 'M376 204Q372 262 330 300' : 'M292 118Q344 174 412 158'} />
       </g>
-      <g transform={pointing ? 'translate(362 88) rotate(-6) scale(.86)' : 'translate(360 92) scale(.86)'}>
+      <g
+        transform={
+          low
+            ? 'translate(386 262) rotate(38) scale(.86)'
+            : pointing
+              ? 'translate(362 88) rotate(-6) scale(.86)'
+              : 'translate(360 92) scale(.86)'
+        }
+      >
         <g className="hound-head">
           <Head />
         </g>
       </g>
     </svg>
   );
+}
+
+/**
+ * The mood for a page that stays open: work comes first, but a finding that
+ * is new since the last look is barked at for a while even then.
+ */
+export function useMood(working: boolean, tone: Tone, findings: number): Mood {
+  const before = useRef(findings);
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    const more = findings > before.current;
+    before.current = findings;
+    if (more) setFresh(true);
+  }, [findings]);
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = window.setTimeout(() => setFresh(false), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
+  if (fresh) return 'bark';
+  if (working) return 'sniff';
+  return tone === 'bad' ? 'bark' : tone === 'ok' ? 'wag' : 'idle';
 }

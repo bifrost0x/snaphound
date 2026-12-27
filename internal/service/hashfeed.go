@@ -52,6 +52,7 @@ func (s *Service) SealFeedKey(id int64, header string) ([]byte, error) {
 // and matches them against the index. Whatever goes wrong, the hashes it had
 // stay.
 func (s *Service) UpdateHashFeed(ctx context.Context, id int64) (int, error) {
+	defer s.begin(WorkRules)()
 	added, err := s.updateHashFeed(ctx, id)
 	if err != nil {
 		if serr := s.Store.HashFeedFailed(context.WithoutCancel(ctx), id, err.Error()); serr != nil {
