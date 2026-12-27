@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Activity, Overview as OverviewData, RuleItem, Workload } from '../api/types';
 import { EngineNotice } from '../components/EngineStatus';
@@ -110,8 +110,8 @@ function Tile({ machine: w, reading }: { machine: Machine; reading: boolean }) {
   );
 }
 
-/** All machines in one picture; each of them has a page of its own. */
-function Machines({ overview: o }: { overview: OverviewData }) {
+/** All machines in one picture; each of them has a page of its own. The scene reaches up to the header, so notices go below it. */
+function Machines({ overview: o, children }: { overview: OverviewData; children: ReactNode }) {
   const [all, setAll] = useState(false);
   const list = machinesOf(o.workloads).sort((a, b) => urgency(a) - urgency(b));
   const loud = list.filter(alarms);
@@ -172,6 +172,7 @@ function Machines({ overview: o }: { overview: OverviewData }) {
           </div>
         </Scene>
       </section>
+      {children}
       <Working overview={o} />
       <section className="machines" aria-labelledby="machines-title">
         <div className="machines-head">
@@ -213,6 +214,24 @@ export function Overview() {
   const { summary, workloads, activity, engines } = overview.data;
   const watch = guards(overview.data, rules.data ?? []);
   const on = watch.filter((g) => g.state === 'on').length;
+  const notices = (
+    <>
+      {engines.problem && <EngineNotice engines={engines} />}
+      {summary.source_errors > 0 && (
+        <Notice
+          tone="warning"
+          title={`${plural(summary.source_errors, 'connected backup')} did not answer`}
+          action={
+            <ButtonLink small to="/sources">
+              Show
+            </ButtonLink>
+          }
+        >
+          New backups from there are not being checked.
+        </Notice>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -221,7 +240,6 @@ export function Overview() {
       ) : (
         <PageTitle>Home</PageTitle>
       )}
-      {summary.sources > 0 && engines.problem && <EngineNotice engines={engines} />}
       <Async state={overview}>
         {() =>
           summary.sources === 0 ? (
@@ -252,25 +270,15 @@ export function Overview() {
             </section>
           ) : (
             <div className="stack-lg">
-              {summary.source_errors > 0 && (
-                <Notice
-                  tone="warning"
-                  title={`${plural(summary.source_errors, 'connected backup')} did not answer`}
-                  action={
-                    <ButtonLink small to="/sources">
-                      Show
-                    </ButtonLink>
-                  }
-                >
-                  New backups from there are not being checked.
-                </Notice>
-              )}
               {workloads.length > 0 ? (
-                <Machines overview={overview.data!} />
+                <Machines overview={overview.data!}>{notices}</Machines>
               ) : (
-                <Empty title="No backups found so far">
-                  Nothing has been found in the <Link to="/sources">connected backups</Link> yet. Snaphound keeps looking.
-                </Empty>
+                <>
+                  {notices}
+                  <Empty title="No backups found so far">
+                    Nothing has been found in the <Link to="/sources">connected backups</Link> yet. Snaphound keeps looking.
+                  </Empty>
+                </>
               )}
               {isAdmin && <FirstSteps overview={overview.data!} />}
               <div className="overview-columns">

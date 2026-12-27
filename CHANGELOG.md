@@ -30,6 +30,8 @@ All notable changes to this project are documented here. The format follows
 - The virus scanner is a switch under *Protection*, off by default. The compose file starts ClamAV without a profile
   and without a setting; it sleeps with next to no memory until the switch is on, and again once it is off. An
   installation that set `SNAPHOUND_CLAMD` before keeps scanning with ClamAV until somebody uses the switch.
+  **When you update, take over the new `compose.yaml` as well**; the old one starts no ClamAV. Without a scanner to
+  reach, the switch stays off and says why, so that scans do not wait for it.
 
 - *Home* shows the state of all machines at once and no longer that of the machine chosen in the list below. A machine
   in the list opens its own page with its backups.
@@ -54,6 +56,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A notice on *Home* lay half behind the picture of the hound. It is below it now.
 - A Kopia repository over SFTP could not be opened when the known hosts held a post-quantum host key, which newer
   SSH servers print. Kopia now connects with the `ssh` of the system, as restic and Borg do, and verifies such a key.
 - The rule `DITEKSHEN_INDICATOR_TOOL_PWS_Mimikatz` of YARA Forge called three libraries of Wine malware and made the

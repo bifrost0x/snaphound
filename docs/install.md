@@ -25,9 +25,19 @@ The last command prints the setup code and has to run in this folder. The page t
 that runs from any directory.
 
 This pulls `ghcr.io/bifrost0x/snaphound:latest`, which is the main branch after its tests passed. Set
-`SNAPHOUND_IMAGE` in `.env` to a version such as `ghcr.io/bifrost0x/snaphound:0.1.1` to stay on a release. To update, run `docker compose pull && docker compose up -d`. To
+`SNAPHOUND_IMAGE` in `.env` to a version such as `ghcr.io/bifrost0x/snaphound:0.1.1` to stay on a release. To
 build the image from the source, run `make image` in a checkout of the repository and set
 `SNAPHOUND_IMAGE=snaphound:local`.
+
+To update, fetch the compose file as well as the image. A new version can need a service that the old file does not
+start. Your settings stay in `.env`; changes made in `compose.yaml` itself have to be made again. In the folder of the
+installation:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/bifrost0x/snaphound/main/compose.yaml
+docker compose pull
+docker compose up -d
+```
 
 `SNAPHOUND_BACKUPS` is mounted read-only at `/backups`. When you add a source, use the path inside the
 container, for example `/backups/restic-nas`.
@@ -65,6 +75,9 @@ The compose file starts ClamAV next to Snaphound. It sleeps, without signatures 
 administrator turns on *Protection → Virus scanner*. Then it downloads its signatures, which takes a few minutes, and
 needs about 2 GB of memory; scans wait until it answers. Switched off, it ends and sleeps again. The container asks
 Snaphound for the switch every 20 seconds at `/healthz`, inside the network of the stack.
+
+If Snaphound says that no virus scanner was found at `clamav:3310`, the container `clamav` does not run. Usually the
+compose file is from before the switch; update it as described above.
 
 An installation that set `SNAPHOUND_CLAMD` and the profile `clamav` before keeps scanning with ClamAV. With the new
 compose file neither is needed; remove `COMPOSE_PROFILES` when you update the file.

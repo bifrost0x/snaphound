@@ -145,7 +145,7 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 		return nil, fmt.Errorf("read the switch of the virus scanner: %w", err)
 	}
 	if on {
-		engines.SetClam(clamAddr())
+		engines.SetClam(ClamAddr())
 	}
 	return s, nil
 }

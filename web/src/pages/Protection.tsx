@@ -135,15 +135,17 @@ function ClamGuard({ overview: { engines }, onChanged }: { overview: Overview; o
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const on = engines.clamav_address !== '';
   const toggle = async (next: boolean) => {
     setBusy(true);
+    setError('');
     try {
       await api.put('/clamav', { enabled: next });
       toast(next ? 'The virus scanner is starting' : 'The virus scanner is off');
       await onChanged();
     } catch (err) {
-      toast(errorText(err), 'error');
+      setError(errorText(err));
     }
     setBusy(false);
   };
@@ -152,11 +154,18 @@ function ClamGuard({ overview: { engines }, onChanged }: { overview: Overview; o
       state={engines.clamav_available ? 'on' : on ? 'warn' : 'off'}
       title="Virus scanner"
       action={isAdmin && <Switch label="Use the virus scanner" checked={on} disabled={busy} onChange={toggle} />}
+      more={
+        error && (
+          <Notice tone="error" title="That did not work">
+            {error}
+          </Notice>
+        )
+      }
     >
       {engines.clamav_available
         ? 'ClamAV checks new and changed files. Its signatures are updated every day.'
         : on
-          ? `ClamAV at ${engines.clamav_address} does not answer yet. After it is switched on it loads its signatures, which takes a few minutes; scans wait for it.`
+          ? `${engines.problem} Scans wait until it answers or is switched off.`
           : 'Adds ClamAV with daily signatures. Needs about 2 GB of memory and makes the first scan about three times as long.'}
     </Guard>
   );
