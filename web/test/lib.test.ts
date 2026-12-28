@@ -244,10 +244,11 @@ test('the hound never stands still, never jumps and walks to its new place', () 
 test('the schedule is said in words', () => {
   const now = new Date(2026, 0, 5, 12).getTime();
   const later = new Date(2026, 0, 5, 22).toISOString();
-  const window = { days: [1, 2, 3, 4, 5], from: '22:00', to: '06:00', zone: 'UTC' };
+  const window = { days: [1, 2, 3, 4, 5], from: '22:00', to: '06:00', zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
   const c = (over: Partial<Control>): Control => ({ window: null, paused: false, paused_until: null, open: true, next: null, ...over });
   assert.equal(windowText(window), 'Monday to Friday, 22:00 to 06:00');
   assert.equal(windowText({ ...window, days: [0, 6], to: '22:00' }), 'Sat, Sun, all day');
+  assert.equal(windowText({ ...window, zone: 'Elsewhere' }), 'Monday to Friday, 22:00 to 06:00 (Elsewhere)');
   assert.match(controlText(c({}), now), /as soon as they are found/);
   assert.match(controlText(c({ window, open: false, next: later }), now), /Next at/);
   assert.match(controlText(c({ paused: true, open: false }), now), /until somebody resumes/);
@@ -258,6 +259,7 @@ test('the schedule is said in words', () => {
   assert.equal(waitText(w({ asked: true }), shut, now), 'Next in line');
   assert.equal(waitText(w({ auto: false }), c({}), now), 'Waits until you scan it');
   assert.equal(waitText(w({ asked: true, source_problem: 'timeout' }), c({}), now), 'Its source does not answer');
+  assert.equal(waitText(w({ source_problem: 'switched off' }), c({}), now), 'Its source is switched off');
 });
 
 test('a check is only called fine if every file was looked at', () => {
@@ -267,6 +269,9 @@ test('a check is only called fine if every file was looked at', () => {
   assert.equal(outcomeOf(job('done', { found: 1, unreadable: 1 })).tone, 'bad');
   assert.equal(outcomeOf(job('cancelled', {})).tone, 'warn');
   assert.equal(outcomeOf(job('failed', { found: 2 })).tone, 'bad');
+  assert.equal(outcomeOf(job('done', { indexed: false, found: 1, serious: 0 })).tone, 'warn');
+  assert.equal(outcomeOf(job('done', { indexed: false, found: 2, serious: 1 })).tone, 'bad');
+  assert.match(outcomeOf({ ...job('done', { indexed: false }), yara: false }).title, /none is on a hash list$/);
   assert.match(outcomeOf(job('done', { indexed: false })).notes.join(' '), /never compared/);
 });
 

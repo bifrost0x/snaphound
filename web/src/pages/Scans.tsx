@@ -27,7 +27,7 @@ function WindowForm({ window: w, onClose, onSaved }: { window: ScanWindow | null
   const [from, setFrom] = useState(w?.from ?? '22:00');
   const [to, setTo] = useState(w?.to ?? '06:00');
   const [busy, setBusy] = useState(false);
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = w?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -143,7 +143,7 @@ function ControlPanel({ control: c, onChanged }: { control: Control; onChanged: 
         )}
         <p className="help">
           Outside the hours you set and during a pause Snaphound still looks for new backups and reports missing ones, but reads none. A bad
-          backup is noticed later then. What you start yourself runs at any time.
+          backup is noticed later then. A pause also holds back what you asked for before it. What you start afterwards runs at any time.
         </p>
       </div>
     </Panel>
@@ -205,7 +205,7 @@ function QueuePanel({ scans: s, onChanged }: { scans: ScansData; onChanged: () =
                       ) : (
                         waitText(q, s.control)
                       )}
-                      {(q.source_problem || q.error) && <span className="sub verbatim">{visible(q.source_problem || q.error)}</span>}
+                      {(q.source_problem || q.error) && q.source_problem !== 'switched off' && <span className="sub verbatim">{visible(q.source_problem || q.error)}</span>}
                     </td>
                     {isAdmin && (
                       <td data-label="Action" className="right">

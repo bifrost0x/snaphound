@@ -377,6 +377,8 @@ export interface CheckMatch {
   engine: string;
   rule: string;
   weak?: boolean;
+  /** On the list of known files, or on a machine that keeps malware on purpose. */
+  expected?: boolean;
 }
 
 /** What a check on request found. Empty until it has ended. */
@@ -394,6 +396,8 @@ export interface CheckResult {
   recovered: number;
   unread: number;
   found: number;
+  /** Matches that are neither weak nor expected. */
+  serious: number;
   matches: CheckMatch[];
   duration_ms: number;
 }

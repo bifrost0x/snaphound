@@ -102,6 +102,8 @@ type control struct {
 	Window      *Window    `json:"window,omitempty"`
 	PausedAt    *time.Time `json:"paused_at,omitempty"`
 	PausedUntil *time.Time `json:"paused_until,omitempty"`
+	// ChangedAt is when somebody changed any of it last.
+	ChangedAt time.Time `json:"changed_at,omitzero"`
 }
 
 func (c control) paused(t time.Time) bool {
@@ -151,6 +153,7 @@ func (s *Service) changeControl(ctx context.Context, change func(*control)) erro
 		return err
 	}
 	change(&c)
+	c.ChangedAt = time.Now().UTC().Truncate(time.Second)
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -195,10 +198,14 @@ func (s *Service) SetWindow(ctx context.Context, w *Window) error {
 }
 
 // Pause stops the automatic work until the given time, or until Resume if that
-// is nil. What runs already is finished.
+// is nil. What runs already is finished; what was asked for and waits is held
+// as well, or a pause would do nothing after a request for everything.
 func (s *Service) Pause(ctx context.Context, until *time.Time) error {
 	now := time.Now().UTC().Truncate(time.Second)
-	return s.changeControl(ctx, func(c *control) { c.PausedAt, c.PausedUntil = &now, until })
+	if err := s.changeControl(ctx, func(c *control) { c.PausedAt, c.PausedUntil = &now, until }); err != nil {
+		return err
+	}
+	return s.Store.ForgetAsked(ctx)
 }
 
 // Resume ends a pause.
@@ -217,6 +224,10 @@ func (c control) stalled(t time.Time) (since time.Time, ok, forgotten bool) {
 	if c.Window != nil {
 		// Every opening should have had its chance.
 		since = since.AddDate(0, 0, -(8 - len(c.Window.Days)))
+	}
+	// So should the time after a pause or another change.
+	if c.ChangedAt.After(since) || c.PausedUntil != nil && c.PausedUntil.After(since) {
+		return since, false, false
 	}
 	return since, true, false
 }
@@ -360,6 +371,7 @@ type Progress struct {
 }
 
 type checking struct {
+	source   int64
 	cancel   context.CancelFunc
 	progress Progress
 }
@@ -473,6 +485,11 @@ func (s *Service) runCheck(ctx context.Context, c store.Check) {
 		s.settle(ctx, func() error { return s.Store.ResetInterruptedChecks(bg) })
 		return
 	case err != nil && errors.Is(cctx.Err(), context.Canceled):
+		if now, err := s.Store.Check(bg, c.ID); err == nil && now.State == store.CheckRunning {
+			// Nobody stopped it, its source was changed: it starts over.
+			s.settle(ctx, func() error { return s.Store.ResetInterruptedChecks(bg) })
+			return
+		}
 		s.settle(ctx, func() error { return s.Store.FinishCheck(bg, c.ID, store.CheckFailed, res, "") }) // it keeps the state stopped
 	case err != nil:
 		text := err.Error()
@@ -503,7 +520,19 @@ func (s *Service) check(ctx context.Context, c store.Check) (scan.CheckResult, e
 	if err != nil {
 		return none, err
 	}
-	a, err := s.Open(ctx, wl.SourceID)
+	src, err := s.Store.Source(ctx, wl.SourceID)
+	if err != nil {
+		return none, err
+	}
+	if !src.Enabled {
+		return none, errors.New("the source " + src.Name + " is switched off")
+	}
+	s.mu.Lock()
+	if r := s.checks[c.ID]; r != nil {
+		r.source = src.ID
+	}
+	s.mu.Unlock()
+	a, err := s.Open(ctx, src.ID)
 	if err != nil {
 		return none, err
 	}
@@ -532,7 +561,7 @@ func (s *Service) reportCheck(ctx context.Context, c store.Check, res scan.Check
 	}
 	reasons := map[string]bool{}
 	for _, m := range res.Matches {
-		if !m.Weak {
+		if !m.Weak && !m.Expected {
 			reasons[m.Rule+": "+m.Path] = true
 		}
 	}

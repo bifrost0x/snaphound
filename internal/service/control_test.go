@@ -248,7 +248,94 @@ func TestWaitingOnPurposeIsNoTrouble(t *testing.T) {
 	if since, waits, _ := (control{}).stalled(now); !waits || !since.Equal(now.Add(-scanStalled)) {
 		t.Error("without a schedule a day is too long")
 	}
+	// The first hours after a pause of two weeks may still lie outside the window.
+	start, end := now.Add(-14*24*time.Hour), now.Add(-time.Hour)
+	daily := &Window{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "22:00", To: "06:00", Zone: "UTC"}
+	if _, waits, _ := (control{Window: daily, PausedAt: &start, PausedUntil: &end, ChangedAt: start}).stalled(now); waits {
+		t.Error("the backups of the pause are trouble as soon as it ends")
+	}
+	if _, waits, _ := (control{Window: daily, ChangedAt: end}).stalled(now); waits {
+		t.Error("new hours are trouble before they begin")
+	}
+	if _, waits, _ := (control{Window: daily, ChangedAt: start}).stalled(now); !waits {
+		t.Error("nothing is trouble any more after a change")
+	}
 	if since, _, _ := (control{Window: &Window{Days: []int{1}}}).stalled(now); !since.Before(now.AddDate(0, 0, -7)) {
 		t.Error("a weekly window needs a week")
+	}
+}
+
+func TestAPauseAlsoHoldsWhatWasAskedForBefore(t *testing.T) {
+	svc, _, snaps := setup(t)
+	ctx := context.Background()
+	put(t, filepath.Join(snaps, "2026-11-01", "a.txt"), "one")
+	src, _ := svc.Store.Source(ctx, 1)
+	if _, err := svc.Sync(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := svc.ScanNow(ctx); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if err := svc.Pause(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := svc.Store.ClaimNextScan(ctx, svc.auto(ctx)); err != nil || ok {
+		t.Fatalf("scanned after the pause began: %v", err)
+	}
+	if n, err := svc.ScanNow(ctx); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if _, ok, err := svc.Store.ClaimNextScan(ctx, svc.auto(ctx)); err != nil || !ok {
+		t.Errorf("a request during the pause does nothing: %v", err)
+	}
+}
+
+func TestACheckStartsOverWhenItsSourceChanges(t *testing.T) {
+	svc, _, snaps := setup(t)
+	ctx := context.Background()
+	for i := range 3000 {
+		put(t, filepath.Join(snaps, "2026-11-01", fmt.Sprintf("%d.txt", i)), fmt.Sprint(i))
+	}
+	run(t, svc)
+	ids, err := svc.Store.ScannedSnapshots(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Check(ctx, ids, false, false, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	state := func() store.Check {
+		c, err := svc.Store.Checks(ctx, 0, 1)
+		if err != nil || len(c) != 1 {
+			t.Fatal(c, err)
+		}
+		return c[0]
+	}
+	c, ok, err := svc.Store.ClaimCheck(ctx)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	go func() {
+		for len(svc.Checking()) == 0 || svc.Checking()[c.ID].Total == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		svc.Forget(1, false)
+	}()
+	svc.runCheck(ctx, c)
+	if got := state(); got.State != store.CheckQueued {
+		t.Fatalf("%s: %s", got.State, got.Error)
+	}
+
+	src, _ := svc.Store.Source(ctx, 1)
+	src.Enabled = false
+	if err := svc.Store.UpdateSource(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok, err = svc.Store.ClaimCheck(ctx); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	svc.runCheck(ctx, c)
+	if got := state(); got.State != store.CheckFailed || !strings.Contains(got.Error, "switched off") {
+		t.Errorf("%s: %s", got.State, got.Error)
 	}
 }

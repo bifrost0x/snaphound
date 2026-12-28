@@ -16,7 +16,8 @@ export function windowText(w: ScanWindow): string {
   const days = weekdays.filter(([n]) => w.days.includes(n));
   const which =
     days.length === 7 ? 'every day' : days.length === 5 && !w.days.includes(0) && !w.days.includes(6) ? 'Monday to Friday' : days.map(([, name]) => name).join(', ');
-  return w.from === w.to ? `${which}, all day` : `${which}, ${w.from} to ${w.to}`;
+  const zone = w.zone === Intl.DateTimeFormat().resolvedOptions().timeZone ? '' : ` (${w.zone})`;
+  return (w.from === w.to ? `${which}, all day` : `${which}, ${w.from} to ${w.to}`) + zone;
 }
 
 const sameDay = (a: string, now: number) => new Date(a).toDateString() === new Date(now).toDateString();
@@ -37,6 +38,7 @@ export function controlText(c: Control, now = Date.now()): string {
 
 /** Why a backup in the queue has not been read yet. */
 export function waitText(w: Waiting, c: Control, now = Date.now()): string {
+  if (w.source_problem === 'switched off') return 'Its source is switched off';
   if (w.source_problem) return 'Its source does not answer';
   if (w.retry_at) return `Tried again at ${whenText(w.retry_at, now)}`;
   if (w.asked) return 'Next in line';
@@ -60,7 +62,7 @@ export interface Outcome {
 /** What came of a check that has ended. Nothing is called fine that was not looked at. */
 export function outcomeOf(c: CheckJob): Outcome {
   const r = c.result;
-  const { done = 0, too_large = 0, missed = 0, unreadable = 0, changed = 0, unread = 0, recovered = 0, found = 0 } = r;
+  const { done = 0, too_large = 0, missed = 0, unreadable = 0, changed = 0, unread = 0, recovered = 0, found = 0, serious = 0 } = r;
   const notes: string[] = [];
   const engines = c.yara || c.clamav;
   if (recovered > 0) notes.push(`${plural(recovered, 'file')} the scan could not read ${recovered === 1 ? 'was' : 'were'} read now and judged.`);
@@ -68,17 +70,19 @@ export function outcomeOf(c: CheckJob): Outcome {
   if (changed > 0) notes.push(`${plural(changed, 'file')} no longer ${changed === 1 ? 'holds' : 'hold'} what the scan saw. The storage may be damaged.`);
   if (unread > 0) notes.push(`${plural(unread, 'file')} could not be read by the scan either and ${unread === 1 ? 'stays' : 'stay'} unchecked.`);
   if (missed > 0) notes.push(`${plural(missed, 'file')} ${missed === 1 ? 'was' : 'were'} not fully checked by an engine.`);
-  if (too_large > 0) notes.push(`${plural(too_large, 'file')} ${too_large === 1 ? 'is' : 'are'} too large to be checked.`);
+  if (too_large > 0) notes.push(`${plural(too_large, 'file')} ${too_large === 1 ? 'is' : 'are'} too large ${engines ? 'for the engines' : 'to be read'}.`);
   if (c.state === 'done' && r.indexed === false) {
     notes.push('This backup was never compared with others, so nobody knows whether its files were encrypted.');
   }
   const what = `${plural(done, 'file')} ${engines ? 'checked' : 'read'}`;
   const hits = r.indexed === false ? plural(found, 'match', 'matches') : plural(found, 'new finding');
-  if (c.state === 'failed') return { tone: found > 0 ? 'bad' : 'warn', title: found > 0 ? `The check failed after ${hits}` : 'The check failed', notes };
-  if (c.state === 'cancelled') return { tone: found > 0 ? 'bad' : 'warn', title: found > 0 ? `Stopped after ${hits}` : `Stopped after ${plural(done, 'file')}`, notes };
-  if (found > 0) return { tone: 'bad', title: `${hits} in ${plural(done, 'file')}`, notes };
+  // Outside the history a match may be weak or expected; findings have their own list to say so.
+  const hit = r.indexed === false && serious === 0 ? 'warn' : 'bad';
+  if (c.state === 'failed') return { tone: found > 0 ? hit : 'warn', title: found > 0 ? `The check failed after ${hits}` : 'The check failed', notes };
+  if (c.state === 'cancelled') return { tone: found > 0 ? hit : 'warn', title: found > 0 ? `Stopped after ${hits}` : `Stopped after ${plural(done, 'file')}`, notes };
+  if (found > 0) return { tone: hit, title: `${hits} in ${plural(done, 'file')}`, notes };
   if (unreadable + changed + unread + missed > 0) return { tone: 'warn', title: `${what}, some were not`, notes };
-  const good = r.indexed === false ? 'nothing found' : engines ? 'nothing new found' : 'all as the scan saw them';
+  const good = r.indexed === false ? (engines ? 'nothing found' : 'none is on a hash list') : engines ? 'nothing new found' : 'all as the scan saw them';
   return { tone: 'ok', title: `${what}, ${good}`, notes };
 }
 

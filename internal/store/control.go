@@ -216,7 +216,7 @@ func (s *Store) AskSnapshot(ctx context.Context, id int64) error {
 		var state string
 		var late bool
 		err := tx.QueryRowContext(ctx,
-			`SELECT workload_id, taken_at, state, taken_at <= coalesce((SELECT max(b.taken_at) FROM snapshots b
+			`SELECT workload_id, taken_at, state, taken_at < coalesce((SELECT max(b.taken_at) FROM snapshots b
 			          WHERE b.workload_id = snapshots.workload_id AND b.seq IS NOT NULL), 0)
 			 FROM snapshots WHERE id = ? AND gone = 0 AND seq IS NULL`, id).Scan(&workload, &taken, &state, &late)
 		if err != nil {
@@ -324,6 +324,37 @@ func (s *Store) Held(ctx context.Context, open bool) (n int, err error) {
 		`SELECT count(*) FROM snapshots sn JOIN workloads w ON w.id = sn.workload_id
 		 WHERE sn.state = 'pending' AND sn.gone = 0 AND sn.asked = 0 AND NOT (? AND w.auto_scan = 1)`, open).Scan(&n)
 	return n, err
+}
+
+// ForgetAsked has the backups that wait follow the schedule again.
+func (s *Store) ForgetAsked(ctx context.Context) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE snapshots SET asked = 0 WHERE asked = 1 AND state = 'pending'`)
+	return err
+}
+
+// Excused returns which of the digests the list of known files settles. A hash
+// list that is on has the last word.
+func (s *Store) Excused(ctx context.Context, shas []string) (map[string]bool, error) {
+	raw, err := json.Marshal(shas)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT k.sha256 FROM known_files k WHERE k.sha256 IN (SELECT value FROM json_each(?))
+		 AND NOT EXISTS (`+listedIOC+` WHERE i.sha256 = k.sha256)`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var sha string
+		if err := rows.Scan(&sha); err != nil {
+			return nil, err
+		}
+		out[sha] = true
+	}
+	return out, rows.Err()
 }
 
 // HashLabels returns the names of the enabled hash lists that hold one of the

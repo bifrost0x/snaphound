@@ -386,6 +386,11 @@ func (s *Service) Forget(id int64, purge bool) {
 			r.cancel()
 		}
 	}
+	for _, c := range s.checks {
+		if c.source == id {
+			c.cancel()
+		}
+	}
 	env := s.env("source-" + strconv.FormatInt(id, 10))
 	dirs := []string{env.RunDir}
 	if purge {

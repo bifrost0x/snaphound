@@ -190,7 +190,7 @@ func (s *Server) scanSnapshot(w http.ResponseWriter, r *http.Request, p *princip
 	}
 	switch err := s.Store.AskSnapshot(r.Context(), id); {
 	case errors.Is(err, store.ErrTooOld):
-		return &httpError{http.StatusConflict, "a newer backup of this machine was scanned already, so this one can only be checked on its own"}
+		return &httpError{http.StatusConflict, "a newer backup of this machine was scanned already, so this one can only be checked on its own; open it to do so"}
 	case errors.Is(err, store.ErrNotFound):
 		return &httpError{http.StatusConflict, "this backup was scanned already"}
 	case err != nil:

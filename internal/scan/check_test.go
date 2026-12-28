@@ -2,6 +2,8 @@ package scan
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 	"time"
 
@@ -172,6 +174,35 @@ func TestABackupOutsideTheHistoryIsCheckedOnItsOwn(t *testing.T) {
 	if err != nil || res.Indexed || res.Files != 3 || res.TooLarge != 1 || res.Done != 1 || res.Unreadable != 1 || res.Found != 1 ||
 		len(res.Matches) != 1 || res.Matches[0] != (CheckMatch{Path: "/old", Engine: "clamav", Rule: "Test.Sig"}) {
 		t.Fatalf("%+v %v", res, err)
+	}
+	if res.Serious != 1 {
+		t.Errorf("%d serious matches", res.Serious)
+	}
+
+	// Nobody is alarmed about a file that is on the list of known files, until
+	// a hash list names it, nor about a machine that keeps malware on purpose.
+	sum := sha256.Sum256([]byte("a dropper"))
+	known := []store.IOC{{SHA256: hex.EncodeToString(sum[:]), Label: "ours"}}
+	if err := f.st.SetKnownFiles(ctx, known, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = f.check("s01", CheckRequest{Clam: true}); err != nil || res.Found != 1 || res.Serious != 0 || !res.Matches[0].Expected {
+		t.Errorf("a known file: %+v %v", res, err)
+	}
+	if err := f.st.SetKnownFiles(ctx, nil, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetHoldsMalware(ctx, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = f.check("s01", CheckRequest{Clam: true}); err != nil || res.Found != 1 || res.Serious != 0 {
+		t.Errorf("a machine that keeps malware: %+v %v", res, err)
+	}
+
+	// What the engines do not get to see is said.
+	f.sc.Options.EngineMaxSize = 5
+	if res, err = f.check("s01", CheckRequest{Clam: true}); err != nil || res.TooLarge != 2 || res.Done != 0 || res.Unreadable != 1 || res.Found != 0 {
+		t.Errorf("too large for the engines: %+v %v", res, err)
 	}
 	if got := f.verdicts(); got["s01"] != "skipped/unknown" || got["s02"] != "scanned/clean" {
 		t.Errorf("the history changed: %v", got)

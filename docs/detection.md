@@ -278,6 +278,7 @@ The page *Scans* shows what is read now, what waits and why, and what came of it
 the time zone of the browser that sets them; hours that end before they begin last into the next morning. *Pause scans*
 stops the automatic work for a while or until somebody resumes. Both also hold back the catching up after an engine was
 switched on, the simulated attacks, the read tests and the second look at findings. A scan that has begun is finished.
+A pause also holds back the scans that were asked for before it; what is started during the pause runs.
 Snaphound goes on looking for new backups and reports missing ones, but **a bad backup is noticed later, namely when it
 is read**. A pause is shown on every page, and after seven days without an end it stops the
 [signal to an outside monitor](notifications.md#if-snaphound-itself-stops).
@@ -289,15 +290,16 @@ schedule says. The older backups of the same machine that wait go first, because
 A scan can be stopped; the backup then counts as failed and is scanned again when somebody asks for it.
 
 **Check again** reads a backup that was scanned already once more, for one backup, the newest or all of a machine, or all
-machines. YARA, ClamAV or both look at every file, also at content they have seen before, and each file is compared with
-what the scan saw. The result of the backup stays until something new is found, so an alarm never disappears because of
+machines. YARA, ClamAV or both look at every file up to `SNAPHOUND_ENGINE_MAX_SIZE`, also at content they have seen
+before, and each file is compared with what the scan saw; the result says how many were larger. The result of the backup stays until something new is found, so an alarm never disappears because of
 a check. In the newest backup, files the scan could not read are tried again and judged. With neither engine the check
 only shows whether everything can still be read and is unchanged. Machines whose disks are only compared by block have
 no files to check; for a virtual machine with both, the files inside it are checked.
 
 A backup that was left out, for example because it is older than the first scans go back, can be checked on its own. The
 engines and hash lists look at it and a match is reported, but it does not join the history, and whether its files were
-encrypted cannot be said.
+encrypted cannot be said. No message is sent about files on the list of known files, or for a machine that keeps malware
+on purpose; the matches are listed all the same.
 
 ## Sensitive data
 

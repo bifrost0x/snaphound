@@ -76,7 +76,7 @@ function CheckDialog({ scope, path, indexed, onClose, onStarted }: { scope: Scop
       ) : (
         <div className="stack">
           <p>
-            Every file is read again, also those the engines have seen before.{' '}
+            The files are read again, also those the engines have seen before.{' '}
             {indexed
               ? 'Its content is compared with what the scan saw. The present result stays until something new is found.'
               : 'Hash lists are used as well. As it was never compared with other backups, encryption cannot be recognised.'}
@@ -188,7 +188,7 @@ function Outcome({ check: c }: { check: CheckJob }) {
                 <span className="muted">
                   {' '}
                   {m.engine}: {visible(m.rule)}
-                  {m.weak && ', worth a look only'}
+                  {m.expected ? ', known and expected here' : m.weak && ', worth a look only'}
                 </span>
               </li>
             ))}
@@ -272,7 +272,7 @@ export function CheckList({
                 </div>
               ) : c.state === 'queued' ? (
                 <p className="muted check-title">
-                  <IconClock size={14} /> Waits for the checks before it
+                  <IconClock size={14} /> Waits for its turn
                 </p>
               ) : (
                 <Outcome check={c} />

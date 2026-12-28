@@ -42,6 +42,9 @@ type CheckMatch struct {
 	Rule   string `json:"rule"`
 	// Weak marks a hit that only deserves a look.
 	Weak bool `json:"weak,omitempty"`
+	// Expected marks one that raises no alarm: the file is on the list of known
+	// files, or the machine keeps malware on purpose.
+	Expected bool `json:"expected,omitempty"`
 }
 
 // CheckResult is the outcome of a check.
@@ -56,7 +59,8 @@ type CheckResult struct {
 	Done  int   `json:"done"`
 	Known int   `json:"known"`
 	Bytes int64 `json:"bytes"`
-	// TooLarge files were left out, Missed ones an engine did not get through.
+	// TooLarge files were left out or not shown to the engines, Missed ones an
+	// engine did not get through.
 	TooLarge int `json:"too_large"`
 	Missed   int `json:"missed"`
 	// Unreadable files gave no content, Changed ones other content than before.
@@ -65,9 +69,11 @@ type CheckResult struct {
 	Bad        []string `json:"bad"`
 	// Recovered files could not be read by the scan and were now; Unread ones
 	// still cannot.
-	Recovered  int          `json:"recovered"`
-	Unread     int          `json:"unread"`
-	Found      int          `json:"found"`
+	Recovered int `json:"recovered"`
+	Unread    int `json:"unread"`
+	Found     int `json:"found"`
+	// Serious counts the Matches that are neither weak nor expected.
+	Serious    int          `json:"serious"`
 	Matches    []CheckMatch `json:"matches"`
 	DurationMS int64        `json:"duration_ms"`
 }
@@ -92,7 +98,7 @@ func (sc *Scanner) Check(ctx context.Context, src source.Source, wl store.Worklo
 	}
 	snap := source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name, Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}
 	if !res.Indexed {
-		err = sc.checkLoose(ctx, src, snap, req, &res)
+		err = sc.checkLoose(ctx, src, snap, wl, req, &res)
 		return res, err
 	}
 	if *sn.Seq == wl.HeadSeq {
@@ -305,7 +311,9 @@ func (sc *Scanner) checkIndexed(ctx context.Context, src source.Source, snap sou
 // checkLoose checks a backup that was never scanned, because it is older than
 // the history or its scan failed. There is nothing to compare it with, so only
 // the engines and the hash lists speak.
-func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap source.Snapshot, req CheckRequest, res *CheckResult) error {
+func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap source.Snapshot, wl store.Workload, req CheckRequest,
+	res *CheckResult) error {
+
 	set, err := sc.chosen(req)
 	if err != nil {
 		return err
@@ -335,10 +343,14 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 	req.Progress(0, total)
 
 	paths := map[string]string{} // digests of the files in the spool
-	match := func(path, name, rule string, weak bool) {
+	match := func(m CheckMatch) {
+		m.Expected = m.Expected || wl.HoldsMalware
 		res.Found++
+		if !m.Weak && !m.Expected {
+			res.Serious++
+		}
 		if len(res.Matches) < maxMatches {
-			res.Matches = append(res.Matches, CheckMatch{path, name, rule, weak})
+			res.Matches = append(res.Matches, m)
 		}
 	}
 	hashed := map[string]string{} // digests not looked up in the hash lists yet
@@ -351,7 +363,7 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 			return err
 		}
 		for sha, list := range labels {
-			match(hashed[sha], "hashlist", list, false)
+			match(CheckMatch{Path: hashed[sha], Engine: "hashlist", Rule: list})
 		}
 		clear(hashed)
 		return nil
@@ -371,6 +383,10 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 		if err != nil {
 			return err
 		}
+		known, err := sc.Store.Excused(ctx, slices.Collect(maps.Keys(found)))
+		if err != nil {
+			return err
+		}
 		for sha, raw := range found {
 			var ms []engine.Match
 			if err := json.Unmarshal([]byte(raw), &ms); err != nil {
@@ -378,13 +394,14 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 			}
 			for _, m := range ms {
 				kind, _ := rate(m, now)
-				match(paths[sha], m.Engine, m.Rule, kind != store.KindMalware)
+				match(CheckMatch{Path: paths[sha], Engine: m.Engine, Rule: m.Rule, Weak: kind != store.KindMalware, Expected: known[sha]})
 			}
 		}
 		clear(paths)
 		return nil
 	}}
 	defer func() { rd.sp.close() }()
+	large := 0 // read for the hash lists only
 	err = src.Contents(ctx, snap, want, len(want) == res.Files, func(e source.Entry, r io.Reader) error {
 		sha, err := rd.read(ctx, e, r, func(sha string) bool {
 			if paths[sha] == "" {
@@ -396,8 +413,13 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 			return err
 		}
 		res.Bytes += e.Size
-		res.Done += 1 + twins[e.ContentID]
-		req.Progress(res.Done, total)
+		n := 1 + twins[e.ContentID]
+		if set != nil && e.Size > sc.Options.EngineMaxSize {
+			large += n
+		} else {
+			res.Done += n
+		}
+		req.Progress(res.Done+large, total)
 		hashed[sha] = e.Path
 		return lookUp(false)
 	})
@@ -407,7 +429,8 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 	if err := rd.full(true); err != nil {
 		return err
 	}
-	res.Unreadable = total - res.Done
+	res.Unreadable = total - res.Done - large
+	res.TooLarge += large
 	return lookUp(true)
 }
 
