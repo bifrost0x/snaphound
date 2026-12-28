@@ -65,7 +65,7 @@ type Unscanned struct {
 }
 
 const workloadSummarySelect = `
-SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, w.holds_malware, so.name, so.kind,
+SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, w.holds_malware, w.auto_scan, so.name, so.kind,
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.gone = 0),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state IN ('pending', 'scanning') AND sn.gone = 0),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state = 'failed' AND sn.gone = 0),
@@ -102,7 +102,7 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	var openState, openError sql.NullString
 	var cause int
 	var twin sql.NullInt64
-	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware, &w.SourceName, &w.SourceKind,
+	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware, &w.Auto, &w.SourceName, &w.SourceKind,
 		&w.Snapshots, &w.Pending, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
 		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &cause, &twin)
 	if err != nil {
@@ -230,14 +230,17 @@ func (s *Store) annotate(ctx context.Context, list []WorkloadSummary) error {
 
 // Overview is the dashboard aggregate.
 type Overview struct {
-	Sources        int            `json:"sources"`
-	SourceErrors   int            `json:"source_errors"`
-	Workloads      int            `json:"workloads"`
-	Verdicts       map[string]int `json:"verdicts"` // newest verdict per workload
-	Snapshots      int            `json:"snapshots"`
-	Scanned        int            `json:"scanned"`
-	Pending        int            `json:"pending"`
-	Scanning       int            `json:"scanning"`
+	Sources      int            `json:"sources"`
+	SourceErrors int            `json:"source_errors"`
+	Workloads    int            `json:"workloads"`
+	Verdicts     map[string]int `json:"verdicts"` // newest verdict per workload
+	Snapshots    int            `json:"snapshots"`
+	Scanned      int            `json:"scanned"`
+	Pending      int            `json:"pending"`
+	Scanning     int            `json:"scanning"`
+	// Held counts the pending ones that wait for the schedule or for somebody
+	// to ask.
+	Held           int            `json:"held"`
 	Failed         int            `json:"failed"`
 	OpenFindings   map[string]int `json:"open_findings"` // by severity
 	FilesIndexed   int64          `json:"files_indexed"`

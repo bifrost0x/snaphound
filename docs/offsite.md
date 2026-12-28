@@ -30,6 +30,9 @@ before it. Then it answers for the newest backup of every machine in the source:
 Everything but a 200 keeps the copy from starting, also when Snaphound does not run. The answer names the reason per
 machine. The first scan of a large repository can take longer than 90 minutes; wait for it before you set this up.
 
+A backup that waits for the hours set under *Scans*, or for the end of a pause, keeps the answer at `waiting`. Let the hours
+begin well before the copy does.
+
 Two parameters change what is asked. `?machine=NAME` limits it to one machine and can be repeated; an unknown name is an
 error. `?allow=incomplete` accepts backups with files that could not be read, `?allow=unscanned` machines whose newest
 backup could not be scanned. A finding always blocks.

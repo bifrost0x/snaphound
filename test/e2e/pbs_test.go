@@ -165,5 +165,12 @@ func TestProxmoxBackupServer(t *testing.T) {
 			c.do("GET", fmt.Sprintf("/api/v1/snapshots/%d/restore-hint", snaps[0].ID), nil, &hint)
 			t.Logf("%s restore: %s", w.Name, hint.Command)
 		}
+		// Either half of a virtual machine stands for its files.
+		if w.SourceName != "pbs" && strings.Contains(w.Name, "200") {
+			if code := c.do("POST", fmt.Sprintf("/api/v1/workloads/%d/check", w.ID), map[string]bool{"yara": true}, nil); code != 202 {
+				t.Errorf("check of the %s of %s: %d", w.Kind, w.Name, code)
+			}
+		}
 	}
+	c.checkAgain()
 }

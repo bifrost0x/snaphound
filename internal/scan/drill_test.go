@@ -106,7 +106,7 @@ func TestDrillOnADiskImage(t *testing.T) {
 		WorkloadKind: source.KindImage, NativeID: "s1"}}); err != nil {
 		t.Fatal(err)
 	}
-	sn, ok, err := f.st.ClaimNextScan(ctx)
+	sn, ok, err := f.st.ClaimNextScan(ctx, true)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}

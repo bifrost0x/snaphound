@@ -147,7 +147,7 @@ func (s *Store) Backlog(ctx context.Context, undelivered, unscanned time.Time) (
 		        WHERE c.enabled = 1 AND n.created_at < ?1)
 		OR EXISTS (SELECT 1 FROM channels WHERE enabled = 1 AND failing_since > 0 AND failing_since < ?1),
 		EXISTS (SELECT 1 FROM snapshots sn JOIN workloads w ON w.id = sn.workload_id JOIN sources so ON so.id = w.source_id
-		        WHERE sn.state = 'pending' AND sn.gone = 0 AND sn.discovered_at < ?2 AND sn.retry_at < ?2
+		        WHERE sn.state = 'pending' AND sn.gone = 0 AND sn.discovered_at < ?2 AND sn.retry_at < ?2 AND w.auto_scan = 1
 		          AND so.enabled = 1 AND so.last_error = '')
 		AND NOT EXISTS (SELECT 1 FROM snapshots WHERE state = 'scanning' OR scanned_at >= ?2)`,
 		undelivered.Unix(), unscanned.Unix()).Scan(&b.Undelivered, &b.Unscanned)

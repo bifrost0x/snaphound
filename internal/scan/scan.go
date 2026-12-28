@@ -428,12 +428,13 @@ func (r *readerErr) Read(p []byte) (int, error) {
 // runEngines scans the spooled files whose content has no cached verdict
 // yet, records the verdicts and empties the spool. It returns the digests of
 // files that ClamAV refused for their size and of files an engine failed on.
-func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool) (refused, failed []string, err error) {
+// Verdicts from before since do not count.
+func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, since time.Time) (refused, failed []string, err error) {
 	shas := make([]string, 0, len(sp.files))
 	for sha := range sp.files {
 		shas = append(shas, sha)
 	}
-	known, err := sc.Store.VerdictsKnown(ctx, set.ID, shas)
+	known, err := sc.Store.VerdictsKnown(ctx, set.ID, since, shas)
 	if err != nil {
 		return nil, nil, err
 	}

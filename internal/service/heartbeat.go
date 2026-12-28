@@ -117,13 +117,20 @@ func (s *Service) trouble(ctx context.Context) (string, error) {
 	if p := s.Engines.Status().Problem; p != "" {
 		return "Scans wait because a signature engine cannot be used.", nil
 	}
-	b, err := s.Store.Backlog(ctx, time.Now().Add(-alertUndelivered), time.Now().Add(-scanStalled))
+	c, err := s.loadControl(ctx)
+	if err != nil {
+		return "", err
+	}
+	since, waits, forgotten := c.stalled(time.Now())
+	b, err := s.Store.Backlog(ctx, time.Now().Add(-alertUndelivered), since)
 	switch {
 	case err != nil:
 		return "", err
+	case forgotten:
+		return "The scans have been paused for more than a week.", nil
 	case b.Undelivered:
 		return "Messages have not been getting through for more than an hour.", nil
-	case b.Unscanned:
+	case b.Unscanned && waits:
 		return "A backup has been waiting for its scan for more than a day.", nil
 	}
 	return "", nil

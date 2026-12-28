@@ -36,6 +36,14 @@ without one.
 
 | Request | Role | Answer |
 | --- | --- | --- |
+| `GET /api/v1/scans` | any | the schedule, what is scanned, what waits and why, and the last checks; see [detection.md](detection.md#scans-and-checks-on-request) |
+| `PUT /api/v1/scans/window` with `{"window": {"days": [1, 2, 3], "from": "22:00", "to": "06:00", "zone": "Europe/Berlin"}}` | admin | the hours of the automatic scans, 0 is Sunday; `{"window": null}` for any time |
+| `POST /api/v1/scans/pause` with `{"hours": 4}`, `POST /api/v1/scans/resume` | admin | pauses the automatic scans, 0 until they are resumed |
+| `POST /api/v1/scans/now`, `/workloads/{id}/scan`, `/snapshots/{id}/scan` | admin | scans what waits now: all, one machine or one backup |
+| `POST /api/v1/snapshots/{id}/stop` | admin | stops the scan of a backup |
+| `POST /api/v1/checks`, `/workloads/{id}/check`, `/snapshots/{id}/check` with `{"yara": true, "clamav": true, "all": false}` | admin | checks scanned backups again; `all` takes every backup and not only the newest |
+| `POST /api/v1/checks/{id}/stop`, `POST /api/v1/checks/stop` | admin | stops one check or all of them |
+| `PUT /api/v1/workloads/{id}` with `{"auto": false}` | admin | leaves a machine out of the automatic scans |
 | `POST /api/v1/sources/{id}/gate` | any | whether the newest backups are clean, by status; see [offsite.md](offsite.md) |
 | `PUT /api/v1/heartbeat` with `{"url": "…"}` | admin | sets the address of the regular signal, an empty one turns it off; see [notifications.md](notifications.md#if-snaphound-itself-stops) |
 | `POST /api/v1/reported` with `{"machine": "…", "since": "2026-01-31T22:00:00Z", "note": "…"}` | admin | reports a machine as compromised from that time on and answers with the last clean backup of every machine of that name; `DELETE /api/v1/workloads/{id}/reported` withdraws it; see [detection.md](detection.md#a-machine-reported-from-outside) |

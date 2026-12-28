@@ -32,12 +32,13 @@ func (s *Service) drillLoop(ctx context.Context) {
 	defer t.Stop()
 	for {
 		for ctx.Err() == nil {
-			wl, ok, err := s.Store.DueDrill(ctx, drillEvery)
+			wl, ok, err := s.Store.DueDrill(ctx, drillEvery, s.auto(ctx), s.listAsked(s.drillAsked))
 			if err == nil && ok {
 				err = s.runDrill(ctx, wl)
 				if errors.Is(err, scan.ErrDrillStale) {
 					break // still due, and tried again after the scans
 				}
+				s.answered(s.drillAsked, wl.ID)
 			}
 			if err != nil && ctx.Err() == nil {
 				s.Log.Error("simulated attack", "error", err)
@@ -47,9 +48,10 @@ func (s *Service) drillLoop(ctx context.Context) {
 			}
 		}
 		for ctx.Err() == nil {
-			wl, ok, err := s.Store.DueReadTest(ctx, readTestEvery, readTestRetry)
+			wl, ok, err := s.Store.DueReadTest(ctx, readTestEvery, readTestRetry, s.auto(ctx), s.listAsked(s.readAsked))
 			if err == nil && ok {
 				err = s.runReadTest(ctx, wl)
+				s.answered(s.readAsked, wl.ID)
 			}
 			if err != nil && ctx.Err() == nil {
 				s.Log.Error("read test", "error", err)
@@ -94,6 +96,7 @@ func (s *Service) RequestDrill(ctx context.Context, workloadID int64) error {
 	if err := s.Store.ForgetDrill(ctx, workloadID); err != nil {
 		return err
 	}
+	s.ask(s.drillAsked, workloadID)
 	select {
 	case s.drill <- struct{}{}:
 	default:

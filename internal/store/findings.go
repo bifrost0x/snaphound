@@ -24,21 +24,21 @@ const (
 )
 
 // VerdictsKnown returns which of the given digests already have an engine
-// verdict under the rule set.
-func (s *Store) VerdictsKnown(ctx context.Context, ruleset string, shas []string) (map[string]bool, error) {
+// verdict under the rule set that was reached after since.
+func (s *Store) VerdictsKnown(ctx context.Context, ruleset string, since time.Time, shas []string) (map[string]bool, error) {
 	known := map[string]bool{}
 	for len(shas) > 0 {
 		n := len(shas)
 		if n > 500 {
 			n = 500
 		}
-		args := make([]any, 0, n+1)
-		args = append(args, ruleset)
+		args := make([]any, 0, n+2)
+		args = append(args, ruleset, since.Unix())
 		for _, h := range shas[:n] {
 			args = append(args, h)
 		}
 		rows, err := s.r.QueryContext(ctx,
-			`SELECT sha256 FROM content_verdicts WHERE complete = 1 AND ruleset = ? AND sha256 IN (?`+
+			`SELECT sha256 FROM content_verdicts WHERE complete = 1 AND ruleset = ? AND scanned_at >= ? AND sha256 IN (?`+
 				strings.Repeat(", ?", n-1)+`)`, args...)
 		if err != nil {
 			return nil, err

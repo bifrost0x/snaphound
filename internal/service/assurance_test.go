@@ -176,7 +176,7 @@ func TestReportDoesNotCallAnUncheckedBackupClean(t *testing.T) {
 	if err != nil || ev.Title != "Backup report: no findings, 1 of 1 still waiting for a scan" {
 		t.Errorf("%+v %v", ev, err)
 	}
-	sn, ok, err := svc.Store.ClaimNextScan(ctx)
+	sn, ok, err := svc.Store.ClaimNextScan(ctx, true)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}

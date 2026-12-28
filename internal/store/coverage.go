@@ -124,6 +124,28 @@ func (s *Store) SnapshotCoverage(ctx context.Context, workloadID int64) (map[int
 	return out, rows.Err()
 }
 
+// EachRead calls fn for the files in the backup with that sequence number whose
+// content a scan has read.
+func (s *Store) EachRead(ctx context.Context, workloadID, seq int64, fn func(path string, size int64, sha string)) error {
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT path, size, sha256 FROM file_versions
+		 WHERE workload_id = ? AND first_seq <= ? AND (last_seq IS NULL OR last_seq >= ?) AND sha256 <> '' AND flags & 1 = 1`,
+		workloadID, seq, seq)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path, sha string
+		var size int64
+		if err := rows.Scan(&path, &size, &sha); err != nil {
+			return err
+		}
+		fn(path, size, sha)
+	}
+	return rows.Err()
+}
+
 // EachUnchecked calls fn for the files in the backup with that sequence number
 // that an engine out of engines, a set of FlagYara and FlagClam, could check
 // and has not.
@@ -198,6 +220,34 @@ func (s *Store) VersionHits(ctx context.Context, ruleset string, shas []string) 
 			return nil, err
 		}
 		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// VerdictMatches returns what the engines found in content under the rule set,
+// by digest.
+func (s *Store) VerdictMatches(ctx context.Context, ruleset string, shas []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(shas) == 0 {
+		return out, nil
+	}
+	args := []any{ruleset}
+	for _, h := range shas {
+		args = append(args, h)
+	}
+	rows, err := s.r.QueryContext(ctx,
+		`SELECT sha256, matches FROM content_verdicts
+		 WHERE ruleset = ? AND matches <> '[]' AND sha256 IN (?`+strings.Repeat(", ?", len(shas)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sha, matches string
+		if err := rows.Scan(&sha, &matches); err != nil {
+			return nil, err
+		}
+		out[sha] = matches
 	}
 	return out, rows.Err()
 }

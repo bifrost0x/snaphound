@@ -169,6 +169,7 @@ func (s *Service) RequestReadTest(ctx context.Context, workloadID int64) error {
 	if err := s.Store.ForgetReadTest(ctx, workloadID); err != nil {
 		return err
 	}
+	s.ask(s.readAsked, workloadID)
 	select {
 	case s.drill <- struct{}{}:
 	default:

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"time"
 
 	"github.com/bifrost0x/snaphound/internal/engine"
 	"github.com/bifrost0x/snaphound/internal/source"
@@ -82,7 +83,7 @@ func (sc *Scanner) CatchUp(ctx context.Context, src source.Source, wl store.Work
 		if checkedBy(now) != engines {
 			return engine.ErrNotReady
 		}
-		n, err := sc.checkSpool(ctx, now, sp, engines)
+		n, _, err := sc.checkSpool(ctx, now, sp, engines, time.Time{})
 		found += n
 		if err != nil {
 			return err
@@ -127,11 +128,12 @@ func (sc *Scanner) CatchUp(ctx context.Context, src source.Source, wl store.Work
 }
 
 // checkSpool runs the engines over files that are indexed already and stores
-// what they find with every version of them.
-func (sc *Scanner) checkSpool(ctx context.Context, set *engine.Set, sp *spool, engines int) (int, error) {
-	refused, failed, err := sc.runEngines(ctx, set, sp)
+// what they find with every version of them. It returns the number of new
+// findings and how many of the files an engine did not get through.
+func (sc *Scanner) checkSpool(ctx context.Context, set *engine.Set, sp *spool, engines int, since time.Time) (found, missed int, err error) {
+	refused, failed, err := sc.runEngines(ctx, set, sp, since)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	skip := map[string]bool{}
 	for _, sha := range append(append([]string{}, refused...), failed...) {
@@ -147,13 +149,13 @@ func (sc *Scanner) checkSpool(ctx context.Context, set *engine.Set, sp *spool, e
 	}
 	hits, err := sc.Store.VersionHits(ctx, set.ID, all)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var findings []store.VersionFinding
 	for _, h := range hits {
 		var ms []engine.Match
 		if err := json.Unmarshal([]byte(h.Matches), &ms); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		for _, m := range ms {
 			kind, severity := rate(m, set)
@@ -167,8 +169,8 @@ func (sc *Scanner) checkSpool(ctx context.Context, set *engine.Set, sp *spool, e
 		// The findings come first: a file must not count as checked while
 		// what was found in it is lost.
 		if n, err = sc.Store.AddFindings(ctx, findings); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 	}
-	return n, sc.Store.MarkChecked(ctx, engines, checked, refused)
+	return n, len(skip), sc.Store.MarkChecked(ctx, engines, checked, refused)
 }

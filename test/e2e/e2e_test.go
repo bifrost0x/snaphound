@@ -300,6 +300,8 @@ func TestEndToEnd(t *testing.T) {
 		})
 	}
 
+	c.checkAgain()
+
 	// A content hunt with a rule that was not active during the scans has
 	// to read history back from every repository.
 	hunt := map[string]any{"name": "decrypt note", "spec": map[string]any{
@@ -348,6 +350,44 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if byPath != len(wls) || byYara != len(wls) {
 		t.Errorf("hunt matched %d paths and %d contents, want %d each: %+v", byPath, byYara, len(wls), got.Results)
+	}
+}
+
+// checkAgain reads every scanned backup once more on request and expects each
+// file to be what the scan saw.
+func (c *client) checkAgain() {
+	c.t.Helper()
+	var queued struct{ Queued int }
+	if code := c.do("POST", "/api/v1/checks", map[string]bool{"yara": true, "all": true}, &queued); code != 202 || queued.Queued == 0 {
+		c.t.Fatalf("check again: %d, %+v", code, queued)
+	}
+	var scans struct {
+		Checks []struct {
+			Name   string `json:"workload_name"`
+			State  string `json:"state"`
+			Error  string `json:"error"`
+			Result struct {
+				Files, Done, Known, Missed, Unreadable, Changed, Found int
+				Bad                                                    []string
+			} `json:"result"`
+		} `json:"checks"`
+		Open int `json:"checks_open"`
+	}
+	deadline := time.Now().Add(5 * time.Minute)
+	for {
+		c.do("GET", "/api/v1/scans", nil, &scans)
+		if scans.Open == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("%d checks did not end", scans.Open)
+		}
+		time.Sleep(time.Second)
+	}
+	for _, k := range scans.Checks {
+		if r := k.Result; k.State != "done" || r.Done == 0 || r.Missed+r.Unreadable+r.Changed+r.Found > 0 {
+			c.t.Errorf("check of %s: %s %s %+v", k.Name, k.State, k.Error, r)
+		}
 	}
 }
 

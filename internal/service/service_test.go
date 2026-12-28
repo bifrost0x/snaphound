@@ -129,7 +129,7 @@ func run(t *testing.T, svc *Service) {
 		t.Fatal(err)
 	}
 	for {
-		sn, ok, err := svc.Store.ClaimNextScan(ctx)
+		sn, ok, err := svc.Store.ClaimNextScan(ctx, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +197,7 @@ func TestFailedScanWaitsAndThenAlerts(t *testing.T) {
 	if _, err := svc.Sync(ctx, list[0]); err != nil {
 		t.Fatal(err)
 	}
-	sn, ok, err := svc.Store.ClaimNextScan(ctx)
+	sn, ok, err := svc.Store.ClaimNextScan(ctx, true)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
@@ -205,7 +205,7 @@ func TestFailedScanWaitsAndThenAlerts(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.runScan(ctx, sn)
-	if _, ok, _ := svc.Store.ClaimNextScan(ctx); ok {
+	if _, ok, _ := svc.Store.ClaimNextScan(ctx, true); ok {
 		t.Fatal("retried without a pause")
 	}
 	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(snaps), "db.sqlite"))
@@ -217,7 +217,7 @@ func TestFailedScanWaitsAndThenAlerts(t *testing.T) {
 		if _, err := db.Exec(`UPDATE snapshots SET retry_at = 0`); err != nil {
 			t.Fatal(err)
 		}
-		next, ok, err := svc.Store.ClaimNextScan(ctx)
+		next, ok, err := svc.Store.ClaimNextScan(ctx, true)
 		if err != nil || !ok {
 			t.Fatalf("attempt %d: %v %v", i, ok, err)
 		}
@@ -236,7 +236,7 @@ func TestAScanThatKillsTheProcessIsGivenUp(t *testing.T) {
 	if _, err := svc.Sync(ctx, list[0]); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := svc.Store.ClaimNextScan(ctx); err != nil || !ok {
+	if _, ok, err := svc.Store.ClaimNextScan(ctx, true); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	stopped, cancel := context.WithCancel(ctx)
@@ -248,7 +248,7 @@ func TestAScanThatKillsTheProcessIsGivenUp(t *testing.T) {
 	if ids, _ := svc.Store.InterruptedScans(ctx); len(ids) != 0 {
 		t.Error("still marked as running")
 	}
-	if _, ok, _ := svc.Store.ClaimNextScan(ctx); ok {
+	if _, ok, _ := svc.Store.ClaimNextScan(ctx, true); ok {
 		t.Error("repeated at once, ahead of everything else")
 	}
 }
@@ -374,7 +374,7 @@ func TestScansWaitWhileTheSourceIsAway(t *testing.T) {
 	if _, err := svc.Sync(ctx, list[0]); err == nil {
 		t.Fatal("the missing directory went unnoticed")
 	}
-	if _, ok, err := svc.Store.ClaimNextScan(ctx); ok || err != nil {
+	if _, ok, err := svc.Store.ClaimNextScan(ctx, true); ok || err != nil {
 		t.Errorf("a scan was started without its source: %v", err)
 	}
 	if err := os.Rename(snaps+"-away", snaps); err != nil {

@@ -21,7 +21,7 @@ func TestReadTestNoticesWhatTheRepositoryLost(t *testing.T) {
 	run(t, svc)
 	test := func() store.WorkloadSummary {
 		t.Helper()
-		wl, ok, err := svc.Store.DueReadTest(ctx, 0, 0)
+		wl, ok, err := svc.Store.DueReadTest(ctx, 0, 0, true, nil)
 		if err != nil || !ok {
 			t.Fatalf("no test is due: %v", err)
 		}
@@ -40,7 +40,7 @@ func TestReadTestNoticesWhatTheRepositoryLost(t *testing.T) {
 	if w := test(); w.ReadTest.Error != "" || !strings.Contains(string(w.ReadTest.Result), `"files":3,"bytes":15000,"bad":0`) {
 		t.Fatalf("%s %s", w.ReadTest.Error, w.ReadTest.Result)
 	}
-	if _, ok, _ := svc.Store.DueReadTest(ctx, readTestEvery, readTestRetry); ok {
+	if _, ok, _ := svc.Store.DueReadTest(ctx, readTestEvery, readTestRetry, true, nil); ok {
 		t.Error("the test is due again at once")
 	}
 

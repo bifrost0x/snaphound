@@ -439,7 +439,7 @@ func TestPartialEngineResultIsNotFinal(t *testing.T) {
 	if err := f.st.PutVerdicts(ctx, "r", map[string]string{sha: "[]", "x": "[1]"}, map[string]bool{"x": true}); err != nil {
 		t.Fatal(err)
 	}
-	known, err := f.st.VerdictsKnown(ctx, "r", []string{sha, "x"})
+	known, err := f.st.VerdictsKnown(ctx, "r", time.Time{}, []string{sha, "x"})
 	if err != nil || !known[sha] || known["x"] {
 		t.Errorf("%v %v", known, err)
 	}
@@ -453,7 +453,7 @@ func TestScanOfADeletedSourceCannotTouchANewOne(t *testing.T) {
 	if _, err := f.st.SyncSnapshots(ctx, f.srcID, 10, found); err != nil {
 		t.Fatal(err)
 	}
-	old, _, _ := f.st.ClaimNextScan(ctx)
+	old, _, _ := f.st.ClaimNextScan(ctx, true)
 	if err := f.st.DeleteSource(ctx, f.srcID); err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +467,7 @@ func TestScanOfADeletedSourceCannotTouchANewOne(t *testing.T) {
 	if err := f.st.ApplyScan(ctx, old.ID, old.WorkloadID, store.ScanOutcome{}); err == nil {
 		t.Error("the old scan was committed")
 	}
-	if sn, ok, _ := f.st.ClaimNextScan(ctx); !ok || sn.ID == old.ID {
+	if sn, ok, _ := f.st.ClaimNextScan(ctx, true); !ok || sn.ID == old.ID {
 		t.Errorf("new snapshot: %v, ID %d, old ID %d", ok, sn.ID, old.ID)
 	}
 }
@@ -556,7 +556,7 @@ func TestALateSnapshotDoesNotBecomeTheNewestState(t *testing.T) {
 	}
 	claim := func() store.Snapshot {
 		t.Helper()
-		sn, ok, err := f.st.ClaimNextScan(ctx)
+		sn, ok, err := f.st.ClaimNextScan(ctx, true)
 		if err != nil || !ok {
 			t.Fatalf("nothing to scan: %v", err)
 		}
@@ -568,7 +568,7 @@ func TestALateSnapshotDoesNotBecomeTheNewestState(t *testing.T) {
 	if err := f.st.ApplyScan(ctx, newest.ID, newest.WorkloadID, store.ScanOutcome{}); err != nil {
 		t.Fatal(err)
 	}
-	if sn, ok, err := f.st.ClaimNextScan(ctx); ok || err != nil {
+	if sn, ok, err := f.st.ClaimNextScan(ctx, true); ok || err != nil {
 		t.Fatalf("scanned %s after a newer one: %v", sn.NativeID, err)
 	}
 	w, err := f.st.WorkloadSummary(ctx, newest.WorkloadID)
@@ -611,7 +611,7 @@ func TestAHashListSavedDuringAScanIsApplied(t *testing.T) {
 		WorkloadKind: "files", NativeID: "s01", TakenAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}}); err != nil {
 		t.Fatal(err)
 	}
-	sn, ok, err := f.st.ClaimNextScan(ctx)
+	sn, ok, err := f.st.ClaimNextScan(ctx, true)
 	if !ok || err != nil {
 		t.Fatal(ok, err)
 	}

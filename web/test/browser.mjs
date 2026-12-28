@@ -36,6 +36,7 @@ for (const width of [390, 1440]) {
     `/workloads/${machine.id}`,
     `/snapshots/${newest.id}`,
     '/findings',
+    '/scans',
     '/search',
     '/hunts',
     '/sources',

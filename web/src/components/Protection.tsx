@@ -70,6 +70,8 @@ function DrillResult({ drill, image }: { drill: Drill; image: boolean }) {
   );
 }
 
+const notTested = (auto: boolean) => (auto ? 'Not tested yet. The first test follows by itself between the scans.' : 'Not tested yet. As the machine is only scanned on request, so is this test.');
+
 export function DrillPanel({ workload: w, onChanged }: { workload: WorkloadDetail; onChanged: () => Promise<void> }) {
   const isAdmin = useIsAdmin();
   const { toast } = useFeedback();
@@ -90,10 +92,9 @@ export function DrillPanel({ workload: w, onChanged }: { workload: WorkloadDetai
       title="Simulated attack"
       actions={
         isAdmin &&
-        w.verdict === 'clean' &&
-        w.drill && (
+        w.verdict === 'clean' && (
           <Button small busy={busy} onClick={run}>
-            Run again
+            {w.drill ? 'Run again' : 'Run now'}
           </Button>
         )
       }
@@ -112,7 +113,7 @@ export function DrillPanel({ workload: w, onChanged }: { workload: WorkloadDetai
           </>
         ) : (
           <p className="muted">
-            {w.verdict === 'clean' ? 'The test is waiting or running.' : 'The test needs a clean newest backup to start from.'}
+            {w.verdict === 'clean' ? notTested(w.auto) : 'The test needs a clean newest backup to start from.'}
           </p>
         )}
       </div>
@@ -142,9 +143,9 @@ export function ReadTestPanel({ workload: w, onChanged }: { workload: WorkloadDe
       title="Read test"
       actions={
         isAdmin &&
-        t && (
+        w.latest_id && (
           <Button small busy={busy} onClick={run}>
-            Run again
+            {t ? 'Run again' : 'Run now'}
           </Button>
         )
       }
@@ -155,7 +156,7 @@ export function ReadTestPanel({ workload: w, onChanged }: { workload: WorkloadDe
           the programs in it.
         </p>
         {!t ? (
-          <p className="muted">{w.latest_id ? 'The test is waiting or running.' : 'The test needs a scanned backup.'}</p>
+          <p className="muted">{w.latest_id ? notTested(w.auto) : 'The test needs a scanned backup.'}</p>
         ) : t.error ? (
           <p className="text-warning">The test could not be finished: {visible(t.error)}</p>
         ) : files === 0 ? (
@@ -255,6 +256,36 @@ export function SchedulePanel({ workload: w, onChanged }: { workload: WorkloadDe
           </p>
         ))}
       <RecordLine record={w.record} />
+    </Panel>
+  );
+}
+
+/** Whether new backups of the machine are read by themselves. */
+export function AutoScanPanel({ workload: w, onChanged }: { workload: WorkloadDetail; onChanged: () => Promise<void> }) {
+  const isAdmin = useIsAdmin();
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const change = async (auto: boolean) => {
+    setBusy(true);
+    try {
+      await api.put(`/workloads/${w.id}`, { auto });
+      await onChanged();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+    setBusy(false);
+  };
+  return (
+    <Panel
+      title="Automatic scans"
+      actions={isAdmin && <Switch label="Scan new backups of this machine by themselves" checked={w.auto} disabled={busy} onChange={change} />}
+    >
+      <p className={w.auto ? 'muted' : 'text-warning'}>
+        {w.auto
+          ? 'New backups of this machine are scanned by themselves, in the hours set under '
+          : 'New backups of this machine are only scanned when somebody asks. Until then nobody notices if one goes bad. The hours for all machines are under '}
+        <Link to="/scans">Scans</Link>.
+      </p>
     </Panel>
   );
 }

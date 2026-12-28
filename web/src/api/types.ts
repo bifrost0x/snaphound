@@ -74,6 +74,8 @@ export interface Workload {
   head_seq: number;
   /** The machine keeps malware on purpose; its signature findings are ruled out. */
   holds_malware: boolean;
+  /** False if its backups are only read when somebody asks. */
+  auto: boolean;
   source_name: string;
   source_kind: string;
   snapshots: number;
@@ -254,6 +256,9 @@ export interface SnapshotDetail {
   workload: Workload;
   previous_id?: number;
   next_id?: number;
+  /** The last checks on request, newest first. */
+  checks: CheckJob[];
+  progress: CheckProgress;
 }
 
 export interface OverviewSummary {
@@ -265,6 +270,8 @@ export interface OverviewSummary {
   scanned: number;
   pending: number;
   scanning: number;
+  /** The pending ones that wait for the schedule or for somebody to ask. */
+  held: number;
   failed: number;
   open_findings: Partial<Record<Severity, number>>;
   files_indexed: number;
@@ -342,6 +349,99 @@ export interface Overview {
   /** Per workload ID, oldest first. */
   nights: Record<string, Night[]>;
   /** The kinds of work that go on now or ended a moment ago. */
+  working: string[];
+  control: Control;
+}
+
+/** The hours in which backups are read by themselves. */
+export interface ScanWindow {
+  /** Days it opens on, 0 for Sunday. */
+  days: number[];
+  from: string;
+  to: string;
+  zone: string;
+}
+
+/** When backups are read by themselves. */
+export interface Control {
+  window: ScanWindow | null;
+  paused: boolean;
+  /** Null for a pause that somebody has to end. */
+  paused_until: string | null;
+  open: boolean;
+  next: string | null;
+}
+
+export interface CheckMatch {
+  path: string;
+  engine: string;
+  rule: string;
+  weak?: boolean;
+}
+
+/** What a check on request found. Empty until it has ended. */
+export interface CheckResult {
+  indexed: boolean;
+  files: number;
+  done: number;
+  known: number;
+  bytes: number;
+  too_large: number;
+  missed: number;
+  unreadable: number;
+  changed: number;
+  bad: string[];
+  recovered: number;
+  unread: number;
+  found: number;
+  matches: CheckMatch[];
+  duration_ms: number;
+}
+
+/** A backup that somebody wants read again. */
+export interface CheckJob {
+  id: number;
+  snapshot_id: number;
+  workload_id: number;
+  workload_name: string;
+  yara: boolean;
+  clamav: boolean;
+  taken_at: string;
+  state: HuntState;
+  result: Partial<CheckResult>;
+  error: string;
+  requested_by: string;
+  requested_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export type CheckProgress = Record<string, { done: number; total: number }>;
+
+/** A backup that waits for its scan or is being scanned. */
+export interface Waiting {
+  snapshot_id: number;
+  workload_id: number;
+  workload_name: string;
+  taken_at: string;
+  state: SnapshotState;
+  error: string;
+  asked: boolean;
+  auto: boolean;
+  retry_at: string | null;
+  source_problem: string;
+}
+
+export interface Scans {
+  control: Control;
+  queue: Waiting[];
+  queue_total: number;
+  running: { snapshot_id: number; started_at: string }[];
+  checks: CheckJob[];
+  checks_open: number;
+  progress: CheckProgress;
+  recent: Activity[];
+  engines: EngineStatus;
   working: string[];
 }
 

@@ -48,8 +48,11 @@ const (
 
 // running is a scan in progress.
 type running struct {
-	source int64
-	cancel context.CancelFunc
+	source  int64
+	started time.Time
+	cancel  context.CancelFunc
+	// stoppedBy names who wants it stopped.
+	stoppedBy string
 }
 
 // Service owns the background loops.
@@ -66,10 +69,20 @@ type Service struct {
 	scans   map[int64]running // by snapshot
 	syncing map[int64]bool
 	hunts   map[int64]context.CancelFunc
+	checks  map[int64]*checking
+	// drillAsked and readAsked hold the workloads that somebody wants tested
+	// now, whatever the schedule says.
+	drillAsked requests
+	readAsked  requests
 
-	wake   chan struct{}
-	alerts chan struct{}
-	drill  chan struct{}
+	// base is the context of the background work.
+	base context.Context //nolint:containedctx // requests start work that outlives them
+
+	wake      chan struct{}
+	alerts    chan struct{}
+	drill     chan struct{}
+	checkWake chan struct{}
+	controlMu sync.Mutex
 	// feeding is held while the rule feed is downloaded.
 	feeding sync.Mutex
 	// beatMu keeps a changed heartbeat address from being overwritten.
@@ -131,15 +144,19 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 	engines := engine.NewManager(cfg.RunDir, "")
 	s := &Service{
 		Store: st, Box: box, Engines: engines, Log: log, cfg: cfg,
-		sources: map[int64]source.Source{},
-		works:   map[string]work{},
-		scans:   map[int64]running{},
-		syncing: map[int64]bool{},
-		hunts:   map[int64]context.CancelFunc{},
-		wake:    make(chan struct{}, 1),
-		alerts:  make(chan struct{}, 1),
-		drill:   make(chan struct{}, 1),
-		feedURL: yaraForgeURL,
+		sources:    map[int64]source.Source{},
+		works:      map[string]work{},
+		scans:      map[int64]running{},
+		syncing:    map[int64]bool{},
+		hunts:      map[int64]context.CancelFunc{},
+		checks:     map[int64]*checking{},
+		drillAsked: requests{},
+		readAsked:  requests{},
+		checkWake:  make(chan struct{}, 1),
+		wake:       make(chan struct{}, 1),
+		alerts:     make(chan struct{}, 1),
+		drill:      make(chan struct{}, 1),
+		feedURL:    yaraForgeURL,
 	}
 	s.Scanner = &scan.Scanner{Store: st, Engines: engines, Options: cfg.Scan, Log: log}
 	link, err := st.Setting(context.Background(), linkSetting)
@@ -197,6 +214,10 @@ func (s *Service) Start(ctx context.Context) error {
 	if err := s.Store.ResetInterruptedHunts(ctx); err != nil {
 		return err
 	}
+	if err := s.Store.ResetInterruptedChecks(ctx); err != nil {
+		return err
+	}
+	s.base = ctx
 	if err := s.reviseSensitive(ctx); err != nil {
 		return err
 	}
@@ -205,7 +226,7 @@ func (s *Service) Start(ctx context.Context) error {
 		s.Log.Error("signature rules could not be loaded; scans wait until this is fixed", "error", err)
 	}
 	s.lastPass.Store(time.Now().Unix())
-	s.wg.Add(9 + s.cfg.ScanWorkers)
+	s.wg.Add(10 + s.cfg.ScanWorkers)
 	go s.heartbeatLoop(ctx)
 	go s.feedLoop(ctx)
 	go s.drillLoop(ctx)
@@ -215,6 +236,7 @@ func (s *Service) Start(ctx context.Context) error {
 	go s.huntLoop(ctx)
 	go s.recheckLoop(ctx)
 	go s.catchUpLoop(ctx)
+	go s.checkLoop(ctx)
 	for i := 0; i < s.cfg.ScanWorkers; i++ {
 		go s.scanLoop(ctx)
 	}
@@ -566,7 +588,7 @@ func (s *Service) scanLoop(ctx context.Context) {
 	defer t.Stop()
 	for {
 		for ctx.Err() == nil && s.enginesReady(ctx) {
-			sn, ok, err := s.Store.ClaimNextScan(ctx)
+			sn, ok, err := s.Store.ClaimNextScan(ctx, s.auto(ctx))
 			if err != nil {
 				if ctx.Err() == nil {
 					s.Log.Error("claim scan", "error", err)
@@ -598,7 +620,7 @@ func (s *Service) runScan(ctx context.Context, sn store.Snapshot) {
 	wl, err := s.Store.Workload(bg, sn.WorkloadID)
 	if err == nil {
 		s.mu.Lock()
-		s.scans[sn.ID] = running{wl.SourceID, cancel}
+		s.scans[sn.ID] = running{source: wl.SourceID, started: time.Now().UTC(), cancel: cancel}
 		s.mu.Unlock()
 		defer func() {
 			s.mu.Lock()
@@ -614,6 +636,10 @@ func (s *Service) runScan(ctx context.Context, sn store.Snapshot) {
 	case err == nil:
 		s.Log.Info("snapshot scanned", "workload", wl.Name, "snapshot", sn.Name)
 		s.kickAlerts()
+	case s.stoppedBy(sn.ID) != "" && ctx.Err() == nil:
+		text := "Stopped by " + s.stoppedBy(sn.ID)
+		s.Log.Info("scan stopped", "workload", wl.Name, "snapshot", sn.Name)
+		s.settle(ctx, func() error { return s.Store.StopScan(bg, sn.ID, text) })
 	case errors.Is(sctx.Err(), context.Canceled), errors.Is(err, engine.ErrNotReady):
 		// Shutdown, a changed source or a missing engine: put the snapshot
 		// back without counting the attempt against it.

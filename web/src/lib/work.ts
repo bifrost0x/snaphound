@@ -9,9 +9,10 @@ export interface Work {
   now: Activity[];
 }
 
-/** What Snaphound is busy with, or null while it has nothing to read. */
+/** What Snaphound is busy with, or null while it has nothing to read. What waits for the schedule does not count. */
 export function workOf(o: Overview): Work | null {
-  const { scanned, scanning, pending } = o.summary;
+  const { scanned, scanning, held } = o.summary;
+  const pending = o.summary.pending - held;
   if (scanning + pending === 0) return null;
   return {
     done: scanned,
@@ -27,6 +28,7 @@ const doing: Record<string, string> = {
   recheck: 'reading the files of findings again',
   documents: 'reading documents for sensitive data',
   catchup: 'checking stored backups for malware',
+  check: 'checking backups again on request',
   hunt: 'searching all backups',
   drill: 'testing whether an attack would be noticed',
   readtest: 'testing a restore',

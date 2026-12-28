@@ -199,6 +199,8 @@ func (s *Stats) deletion() *store.NewFinding {
 	}
 }
 
+const canaryReason = "the canary file "
+
 // canaries returns the finding for canary files that changed or are gone.
 // One such file is enough: nobody has a reason to touch it.
 func (s *Stats) canaries(changed, gone []string) *store.NewFinding {
@@ -208,10 +210,10 @@ func (s *Stats) canaries(changed, gone []string) *store.NewFinding {
 	s.Alarm = true
 	var reasons []string
 	for _, p := range changed {
-		reasons = append(reasons, "the canary file "+p+" was changed")
+		reasons = append(reasons, canaryReason+p+" was changed")
 	}
 	for _, p := range gone {
-		reasons = append(reasons, "the canary file "+p+" is gone")
+		reasons = append(reasons, canaryReason+p+" is gone")
 	}
 	s.Reasons = append(s.Reasons, reasons...)
 	return &store.NewFinding{

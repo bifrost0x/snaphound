@@ -92,6 +92,14 @@ to go back further; the page shows what a restore would bring and what you would
 
 ![Home with the state of all machines](docs/screenshots/overview.png)
 
+**Under your control**
+
+- **Scans when it suits you.** At any time, or only on certain days and hours. A pause for an hour, a week or until you
+  end it is shown on every page. A single machine can be left out of the automatic scans.
+- **Scans and checks on request.** One backup, one machine or everything, also during a pause. *Check again* has YARA,
+  ClamAV or both look at every file once more, in the newest backup, in all of them or in one that was never scanned.
+  Whatever runs can be stopped.
+
 ## What it is not
 
 - **Not a boot test.** It does not test whether a system boots from a backup or whether the tables in a database are the
