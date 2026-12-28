@@ -7,12 +7,14 @@ import { formatNumber } from '../lib/format';
 import { severities } from '../lib/labels';
 import { useIsAdmin, useSession, useSessionStatus } from '../lib/session';
 import { useApi } from '../lib/useApi';
+import { pauseText } from '../lib/scans';
 import { workOf } from '../lib/work';
 import { useFeedback } from './Dialog';
 import { Land } from './Scene';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
   IconBell,
+  IconClock,
   IconClose,
   IconFindings,
   IconMenu,
@@ -38,6 +40,7 @@ const navigation: { to: string; label: string; icon: typeof IconOverview; also?:
     icon: IconFindings,
     count: (o) => severities.reduce((n, s) => n + (o.summary.open_findings[s] ?? 0), 0),
   },
+  { to: '/scans', label: 'Scans', icon: IconClock },
   { to: '/search', label: 'Search', icon: IconSearch, also: ['/hunts'] },
   { to: '/protection', label: 'Protection', icon: IconShield, also: ['/rules', '/settings/notifications'] },
 ];
@@ -95,7 +98,7 @@ function Navigation({ overview }: { overview: Overview | null | undefined }) {
       </nav>
       <div className="user-menu">
         {work && (
-          <Link to="/" className="nav-work" title="Snaphound is reading backups">
+          <Link to="/scans" className="nav-work" title="Snaphound is reading backups">
             <span className="working-pulse" aria-hidden="true" />
             Reading {formatNumber(work.done)} of {formatNumber(work.total)}
           </Link>
@@ -161,6 +164,20 @@ function SilenceStrip({ overview: o, pathname }: { overview: Overview; pathname:
   );
 }
 
+/** Says on every page that new backups are not read, so that a pause is not forgotten. */
+function PauseStrip({ overview: o, pathname }: { overview: Overview; pathname: string }) {
+  if (!o.control.paused || pathname === '/scans') return null;
+  return (
+    <Link className="alarm-strip silence-strip" to="/scans">
+      <IconClock />
+      <span>
+        <strong>Scans are paused {pauseText(o.control)}.</strong>
+      </span>
+      <span className="alarm-strip-go">Show scans</span>
+    </Link>
+  );
+}
+
 export function Shell() {
   const { pathname } = useLocation();
   const overview = useApi<Overview>('/overview', { poll: (o) => (o?.working.length ? 5_000 : 10_000) });
@@ -202,6 +219,7 @@ export function Shell() {
       </div>
       {overview.data && <AlarmStrip overview={overview.data} pathname={pathname} />}
       {overview.data && <SilenceStrip overview={overview.data} pathname={pathname} />}
+      {overview.data && <PauseStrip overview={overview.data} pathname={pathname} />}
       <dialog
         ref={drawer}
         className="nav-drawer"

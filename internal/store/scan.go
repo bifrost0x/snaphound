@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -711,57 +712,8 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 		}
 
 		n := now()
-		for _, f := range out.Findings {
-			detail, err := json.Marshal(f.Detail)
-			if err != nil {
-				return err
-			}
-			var version sql.NullInt64
-			if f.Path != "" {
-				err := tx.QueryRowContext(ctx,
-					`SELECT id FROM file_versions WHERE workload_id = ? AND last_seq IS NULL AND path = ?`,
-					workloadID, f.Path).Scan(&version.Int64)
-				if err == sql.ErrNoRows {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				version.Valid = true
-				// Content that is read a second time is not a second finding.
-				var known bool
-				if err := tx.QueryRowContext(ctx,
-					`SELECT EXISTS (SELECT 1 FROM findings WHERE file_version_id = ? AND engine = ? AND rule = ?)`,
-					version.Int64, f.Engine, f.Rule).Scan(&known); err != nil {
-					return err
-				}
-				if known {
-					continue
-				}
-			}
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO findings (workload_id, snapshot_id, file_version_id, kind, severity, engine,
-				                       rule, path, sha256, detail, created_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				workloadID, snapshotID, version, f.Kind, f.Severity, f.Engine, f.Rule, f.Path, f.SHA256,
-				string(detail), n); err != nil {
-				return fmt.Errorf("insert finding: %w", err)
-			}
-		}
-
-		// A hash list saved while the scan was finishing has not seen these
-		// files yet, and the scan has not seen the list.
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO findings (workload_id, snapshot_id, file_version_id, kind, severity, engine,
-			                       rule, path, sha256, detail, created_at)
-			 SELECT v.workload_id, ?, v.id, ?, 'critical', 'hashlist', r.name, v.path, v.sha256,
-			        json_object('label', i.label), ?
-			 FROM file_versions v JOIN ioc_hashes i ON i.sha256 = v.sha256
-			 JOIN rules r ON r.id = i.rule_id AND r.enabled = 1
-			 WHERE v.workload_id = ? AND v.first_seq = ? AND v.sha256 <> '' AND NOT EXISTS (
-			   SELECT 1 FROM findings f WHERE f.file_version_id = v.id AND f.engine = 'hashlist' AND f.rule = r.name)`,
-			snapshotID, KindIOC, n, workloadID, seq); err != nil {
-			return fmt.Errorf("match hash lists: %w", err)
+		if _, err := insertFindings(ctx, tx, workloadID, snapshotID, seq, out.Findings); err != nil {
+			return err
 		}
 
 		if _, err := tx.ExecContext(ctx,
@@ -777,6 +729,156 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 			return err
 		}
 		return settle(ctx, tx, workloadID)
+	})
+}
+
+// insertFindings stores what a scan found in the backup with the sequence
+// number seq, which is the newest, and what the hash lists know of its new
+// files. It returns how many of the new findings are threats.
+func insertFindings(ctx context.Context, tx *sql.Tx, workloadID, snapshotID, seq int64, list []NewFinding) (threats int, err error) {
+	n := now()
+	for _, f := range list {
+		detail, err := json.Marshal(f.Detail)
+		if err != nil {
+			return 0, err
+		}
+		var version sql.NullInt64
+		if f.Path != "" {
+			err := tx.QueryRowContext(ctx,
+				`SELECT id FROM file_versions WHERE workload_id = ? AND last_seq IS NULL AND path = ?`,
+				workloadID, f.Path).Scan(&version.Int64)
+			if err == sql.ErrNoRows {
+				continue
+			}
+			if err != nil {
+				return 0, err
+			}
+			version.Valid = true
+		}
+		// Content that is read a second time is not a second finding.
+		var known bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT CASE WHEN ?1 IS NULL
+			   THEN EXISTS (SELECT 1 FROM findings WHERE snapshot_id = ?4 AND file_version_id IS NULL AND engine = ?2 AND rule = ?3)
+			   ELSE EXISTS (SELECT 1 FROM findings WHERE file_version_id = ?1 AND engine = ?2 AND rule = ?3) END`,
+			version, f.Engine, f.Rule, snapshotID).Scan(&known); err != nil {
+			return 0, err
+		}
+		if known {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO findings (workload_id, snapshot_id, file_version_id, kind, severity, engine,
+			                       rule, path, sha256, detail, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			workloadID, snapshotID, version, f.Kind, f.Severity, f.Engine, f.Rule, f.Path, f.SHA256,
+			string(detail), n); err != nil {
+			return 0, fmt.Errorf("insert finding: %w", err)
+		}
+		if f.Kind == KindMalware || f.Kind == KindIOC || f.Kind == KindAnomaly {
+			threats++
+		}
+	}
+
+	// A hash list saved while the scan was finishing has not seen these
+	// files yet, and the scan has not seen the list.
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO findings (workload_id, snapshot_id, file_version_id, kind, severity, engine,
+		                       rule, path, sha256, detail, created_at)
+		 SELECT v.workload_id, ?, v.id, ?, 'critical', 'hashlist', r.name, v.path, v.sha256,
+		        json_object('label', i.label), ?
+		 FROM file_versions v JOIN ioc_hashes i ON i.sha256 = v.sha256
+		 JOIN rules r ON r.id = i.rule_id AND r.enabled = 1
+		 WHERE v.workload_id = ? AND v.first_seq = ? AND v.sha256 <> '' AND NOT EXISTS (
+		   SELECT 1 FROM findings f WHERE f.file_version_id = v.id AND f.engine = 'hashlist' AND f.rule = r.name)`,
+		snapshotID, KindIOC, n, workloadID, seq)
+	if err != nil {
+		return 0, fmt.Errorf("match hash lists: %w", err)
+	}
+	k, err := res.RowsAffected()
+	return threats + int(k), err
+}
+
+// KeepUnread reduces the staged manifest of a backup that was scanned before
+// to the files whose content that scan could not read.
+func (s *Store) KeepUnread(ctx context.Context, snapshotID, workloadID int64) error {
+	_, err := s.w.ExecContext(ctx,
+		`DELETE FROM stage_manifest WHERE snapshot_id = ? AND (change <> '' OR NOT EXISTS (
+		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path AND `+unreadVersion+`))`,
+		snapshotID, workloadID)
+	return err
+}
+
+// CaughtBefore counts the staged files, read for the first time now, that the
+// backup before held as well. The others were counted as changes already.
+func (s *Store) CaughtBefore(ctx context.Context, snapshotID, workloadID, seq int64) (n int64, err error) {
+	err = s.r.QueryRowContext(ctx,
+		`SELECT count(*) FROM stage_manifest WHERE snapshot_id = ? AND change = 'U' AND EXISTS (
+		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path AND v.first_seq < ?)`,
+		snapshotID, workloadID, seq).Scan(&n)
+	return n, err
+}
+
+// ErrNotNewest means that a newer backup was scanned in the meantime.
+var ErrNotNewest = errors.New("a newer backup of this machine was scanned in the meantime")
+
+// ApplyReread adds the files that were read now, and not when the backup was
+// scanned, to the index. The backup has to be the newest scanned one still.
+func (s *Store) ApplyReread(ctx context.Context, sn Snapshot, out ScanOutcome) error {
+	stats, err := json.Marshal(out.Stats)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var seq int64
+		if err := tx.QueryRowContext(ctx,
+			`SELECT sn.seq FROM workloads w JOIN snapshots sn ON sn.workload_id = w.id AND sn.seq = w.head_seq
+			 WHERE sn.id = ?`, sn.ID).Scan(&seq); errors.Is(err, sql.ErrNoRows) {
+			return ErrNotNewest
+		} else if err != nil {
+			return err
+		}
+		const staged = ` FROM stage_manifest s WHERE s.snapshot_id = ? AND s.change = 'U'
+			AND v.workload_id = ? AND v.last_seq IS NULL AND v.path = s.path`
+		// A version that began with this backup is completed, an older one ends:
+		// what the backups before hold is still unknown.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE file_versions AS v SET sha256 = s.sha256, entropy = s.entropy, high_frac = s.high_frac, ftype = s.ftype,
+			   flags = s.flags, incident = s.incident`+staged+` AND v.first_seq = ?`, sn.ID, sn.WorkloadID, seq); err != nil {
+			return fmt.Errorf("complete file versions: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE file_versions AS v SET last_seq = ?`+staged+` AND v.first_seq < ?`, seq-1, sn.ID, sn.WorkloadID, seq); err != nil {
+			return fmt.Errorf("close file versions: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO file_versions (workload_id, path, size, mtime, content_id, token, sha256, entropy,
+			                            high_frac, ftype, flags, first_seq, incident)
+			 SELECT ?1, path, size, mtime, content_id, token, sha256, entropy, high_frac, ftype, flags, ?2, incident
+			 FROM stage_manifest s WHERE snapshot_id = ?3 AND change = 'U' AND NOT EXISTS (
+			   SELECT 1 FROM file_versions v WHERE v.workload_id = ?1 AND v.last_seq IS NULL AND v.path = s.path)`,
+			sn.WorkloadID, seq, sn.ID); err != nil {
+			return fmt.Errorf("insert file versions: %w", err)
+		}
+		if slices.ContainsFunc(out.Findings, func(f NewFinding) bool { return f.Rule == RuleEncryption }) {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE file_versions SET incident = ?1 WHERE workload_id = ?2 AND first_seq = ?1 AND flags & 34 <> 0`, seq, sn.WorkloadID); err != nil {
+				return fmt.Errorf("mark the incident: %w", err)
+			}
+		}
+		threats, err := insertFindings(ctx, tx, sn.WorkloadID, sn.ID, seq, out.Findings)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE snapshots SET score = max(score, ?), stats = ?, alert = CASE WHEN ? THEN 'verdict' ELSE alert END WHERE id = ?`,
+			out.Score, string(stats), threats > 0, sn.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stage_manifest WHERE snapshot_id = ?`, sn.ID); err != nil {
+			return err
+		}
+		return settle(ctx, tx, sn.WorkloadID)
 	})
 }
 

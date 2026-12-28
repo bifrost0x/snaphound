@@ -17,17 +17,22 @@ func (s *Store) ReadTests(ctx context.Context) (map[int64]Drill, error) {
 // DueReadTest returns a workload whose last read test is older than maxAge,
 // or than retry if it could not be finished. It waits while the workload has
 // scans to do or its source does not answer.
-func (s *Store) DueReadTest(ctx context.Context, maxAge, retry time.Duration) (Workload, bool, error) {
+func (s *Store) DueReadTest(ctx context.Context, maxAge, retry time.Duration, auto bool, asked []int64) (Workload, bool, error) {
+	ids, err := json.Marshal(asked)
+	if err != nil {
+		return Workload{}, false, err
+	}
 	var id int64
-	err := s.r.QueryRowContext(ctx,
+	err = s.r.QueryRowContext(ctx,
 		`SELECT w.id FROM workloads w JOIN snapshots h ON h.workload_id = w.id AND h.seq = w.head_seq AND h.gone = 0
 		 JOIN sources so ON so.id = w.source_id AND so.enabled = 1 AND so.last_error = ''
 		 LEFT JOIN read_tests t ON t.workload_id = w.id
-		 WHERE (t.ran_at IS NULL OR t.ran_at <= CASE WHEN t.error = '' THEN ? ELSE ? END)
+		 WHERE (w.id IN (SELECT value FROM json_each(?)) OR ? AND w.auto_scan = 1
+		   AND (t.ran_at IS NULL OR t.ran_at <= CASE WHEN t.error = '' THEN ? ELSE ? END)
 		   AND NOT EXISTS (SELECT 1 FROM snapshots sn WHERE sn.workload_id = w.id AND sn.gone = 0
-		                   AND sn.state IN ('pending', 'scanning') AND sn.retry_at <= ?)
+		                   AND sn.state IN ('pending', 'scanning') AND sn.retry_at <= ?))
 		 ORDER BY t.ran_at IS NOT NULL, t.ran_at, w.id LIMIT 1`,
-		now()-int64(maxAge.Seconds()), now()-int64(retry.Seconds()), now()).Scan(&id)
+		string(ids), auto, now()-int64(maxAge.Seconds()), now()-int64(retry.Seconds()), now()).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Workload{}, false, nil
 	}

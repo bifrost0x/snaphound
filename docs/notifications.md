@@ -45,7 +45,8 @@ a service such as Healthchecks. Set it to 5 minutes with some grace time, and ru
 
 Snaphound calls this address every 5 minutes with an empty GET request. It stops when the search for backups hangs, a
 configured signature engine cannot be used, messages have not been getting through for more than an hour, a backup has waited
-for its scan for more than a day, or its database cannot be written. The address is stored encrypted and not shown
+for its scan for more than a day although the schedule allows scans, a pause without an end has lasted for seven days, or
+its database cannot be written. The address is stored encrypted and not shown
 again. Without an address nothing is sent.
 
 ## ntfy

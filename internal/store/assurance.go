@@ -288,15 +288,20 @@ func (s *Store) tests(ctx context.Context, query string) (map[int64]Drill, error
 
 // DueDrill returns a clean workload whose last drill is older than maxAge. It
 // waits while the workload has scans to do.
-func (s *Store) DueDrill(ctx context.Context, maxAge time.Duration) (Workload, bool, error) {
+func (s *Store) DueDrill(ctx context.Context, maxAge time.Duration, auto bool, asked []int64) (Workload, bool, error) {
+	ids, err := json.Marshal(asked)
+	if err != nil {
+		return Workload{}, false, err
+	}
 	var id int64
-	err := s.r.QueryRowContext(ctx,
+	err = s.r.QueryRowContext(ctx,
 		`SELECT w.id FROM workloads w JOIN snapshots h ON h.workload_id = w.id AND h.seq = w.head_seq
 		 LEFT JOIN drills d ON d.workload_id = w.id
-		 WHERE h.verdict = 'clean' AND (d.ran_at IS NULL OR d.ran_at <= ?)
+		 WHERE h.verdict = 'clean' AND (w.id IN (SELECT value FROM json_each(?)) OR ? AND w.auto_scan = 1
+		   AND (d.ran_at IS NULL OR d.ran_at <= ?)
 		   AND NOT EXISTS (SELECT 1 FROM snapshots sn WHERE sn.workload_id = w.id AND sn.gone = 0
-		                   AND sn.state IN ('pending', 'scanning') AND sn.retry_at <= ?)
-		 ORDER BY d.ran_at IS NOT NULL, d.ran_at, w.id LIMIT 1`, now()-int64(maxAge.Seconds()), now()).Scan(&id)
+		                   AND sn.state IN ('pending', 'scanning') AND sn.retry_at <= ?))
+		 ORDER BY d.ran_at IS NOT NULL, d.ran_at, w.id LIMIT 1`, string(ids), auto, now()-int64(maxAge.Seconds()), now()).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Workload{}, false, nil
 	}

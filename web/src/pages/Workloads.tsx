@@ -1,11 +1,12 @@
 import { Fragment, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, errorText } from '../api/client';
-import type { Expected, Snapshot, Workload, WorkloadDetail } from '../api/types';
+import type { Expected, Scans, Snapshot, Workload, WorkloadDetail } from '../api/types';
 import { CheckedCell } from '../components/Checked';
+import { CheckButton, CheckList, MachineActions, useCommand } from '../components/Checks';
 import { ChurnChart } from '../components/ChurnChart';
 import { Dialog, useFeedback } from '../components/Dialog';
-import { CanaryPanel, CopiesPanel, DrillPanel, HoldsMalwarePanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
+import { AutoScanPanel, CanaryPanel, CopiesPanel, DrillPanel, HoldsMalwarePanel, IncidentPanel, ReadTestPanel, ReportedPanel, SchedulePanel } from '../components/Protection';
 import { RestoreCommand } from '../components/RestoreCommand';
 import { VerdictDots } from '../components/Trail';
 import { Stage } from '../components/Stage';
@@ -126,7 +127,12 @@ export function Workloads() {
       <PageHeader
         title="Machines"
         description="Everything your backups cover: computers, containers, virtual machines and folders."
-        actions={<ButtonLink to="/sources">Connected backups</ButtonLink>}
+        actions={
+          <>
+            <ButtonLink to="/scans">Scan or check again</ButtonLink>
+            <ButtonLink to="/sources">Connected backups</ButtonLink>
+          </>
+        }
       />
       <Async state={workloads}>
         {(raw) => {
@@ -226,7 +232,7 @@ function SnapshotRow({
   reportedSince,
   image,
   isAdmin,
-  onRetry,
+  onChanged,
 }: {
   snapshot: Snapshot;
   carried: Snapshot | null | undefined;
@@ -234,18 +240,12 @@ function SnapshotRow({
   reportedSince?: string;
   image: boolean;
   isAdmin: boolean;
-  onRetry: (sn: Snapshot) => Promise<void>;
+  onChanged: () => Promise<unknown>;
 }) {
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useCommand(onChanged);
   const s = sn.stats;
   const scanned = sn.state === 'scanned';
   const changed = (s.added ?? 0) + (s.modified ?? 0) + (s.renamed ?? 0) + (s.removed ?? 0);
-
-  const retry = async () => {
-    setBusy(true);
-    await onRetry(sn);
-    setBusy(false);
-  };
 
   return (
     <tr>
@@ -295,10 +295,24 @@ function SnapshotRow({
             {sn.error ||
               (sn.state === 'pending' ? 'Waiting in the scan queue' : sn.state === 'scanning' ? 'Scan in progress' : 'No details recorded')}
           </span>
-          {isAdmin && sn.state === 'failed' && !sn.gone && (
-            <Button small busy={busy} onClick={retry}>
-              Retry
-            </Button>
+          {isAdmin && !sn.gone && (
+            <span className="button-row">
+              {(sn.state === 'failed' || sn.state === 'pending') && (
+                <Button small busy={!!busy} onClick={() => run(`/snapshots/${sn.id}/scan`, 'It is scanned now, after the older ones that wait')}>
+                  {sn.state === 'failed' ? 'Scan again' : 'Scan now'}
+                </Button>
+              )}
+              {sn.state === 'scanning' && (
+                <Button small busy={!!busy} onClick={() => run(`/snapshots/${sn.id}/stop`, 'The scan is being stopped')}>
+                  Stop
+                </Button>
+              )}
+              {sn.state === 'skipped' && !image && (
+                <CheckButton small scope="snapshot" id={sn.id} indexed={false} onStarted={onChanged}>
+                  Check on its own
+                </CheckButton>
+              )}
+            </span>
           )}
         </td>
       )}
@@ -309,7 +323,6 @@ function SnapshotRow({
 export function WorkloadPage() {
   const { id } = useParams();
   const isAdmin = useIsAdmin();
-  const { toast } = useFeedback();
   const [offset, setOffset] = useState(0);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [unfolded, setUnfolded] = useState<number[]>([]);
@@ -320,18 +333,12 @@ export function WorkloadPage() {
   const snapshots = useApi<Snapshot[]>(offset ? `${base}&offset=${offset}` : base, { poll: 12_000 });
   const all = useApi<Workload[]>('/workloads', { poll: 60_000 });
 
-  const retry = async (sn: Snapshot) => {
-    try {
-      await api.post(`/snapshots/${sn.id}/retry`);
-      toast('Backup queued for scanning');
-      await Promise.all([snapshots.reload(), workload.reload()]);
-    } catch (err) {
-      toast(errorText(err), 'error');
-    }
-  };
+  const scans = useApi<Scans>('/scans', { poll: (s) => (s && s.checks_open > 0 ? 3_000 : 15_000) });
+  const changed = () => Promise.all([snapshots.reload(), workload.reload(), scans.reload()]);
 
   const w = workload.data;
   const twin = all.data?.find((t) => t.id === w?.twin_id);
+  const checks = (scans.data?.checks ?? []).filter((c) => c.workload_id === w?.id || (w?.twin_id && c.workload_id === w.twin_id)).slice(0, 3);
   // The files and the disks of a virtual machine go by the name of the machine.
   const name = w && twin?.kind === 'image' ? twin.name : w?.name;
   return (
@@ -380,7 +387,7 @@ export function WorkloadPage() {
                     <Link to={`/snapshots/${wl.unscanned.id}`}>
                       <DateTime value={wl.unscanned.taken_at} />
                     </Link>
-                    : {visible(wl.unscanned.error)}. The result shown here is that of an older one.
+                    : {visible(wl.unscanned.error)}{wl.latest_id === null ? '.' : '. The result shown here is that of an older one.'}
                   </p>
                 </Notice>
               )}
@@ -395,6 +402,12 @@ export function WorkloadPage() {
                 </Notice>
               )}
               <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
+              <MachineActions id={wl.id} auto={wl.auto} scanned={wl.latest_id !== null || (!!twin && twin.latest_id !== null)} pending={wl.pending + (twin?.pending ?? 0)} control={scans.data?.control} onChanged={changed} />
+              {checks.length > 0 && (
+                <Panel title="Checks on request">
+                  <CheckList checks={checks} progress={scans.data!.progress} named onChanged={changed} />
+                </Panel>
+              )}
               {wl.kind === 'image' && <ImageScopeNote />}
               <TabNav
                 label="This machine"
@@ -407,6 +420,7 @@ export function WorkloadPage() {
               {tab === 'checks' && (
                 <>
                   <div className="panel-pair">
+                    <AutoScanPanel workload={wl} onChanged={workload.reload} />
                     <DrillPanel workload={wl} onChanged={workload.reload} />
                     <SchedulePanel workload={wl} onChanged={workload.reload} />
                     <ReadTestPanel workload={wl} onChanged={workload.reload} />
@@ -465,7 +479,7 @@ export function WorkloadPage() {
                                     reportedSince={w?.reported?.since}
                                     image={w?.kind === 'image'}
                                     isAdmin={isAdmin}
-                                    onRetry={retry}
+                                    onChanged={changed}
                                   />
                                 ))}
                               </Fragment>

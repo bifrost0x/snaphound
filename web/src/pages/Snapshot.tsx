@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { api, errorText, query } from '../api/client';
+import { query } from '../api/client';
 import {
   FLAG_ANALYSED,
   FLAG_ENCRYPTED,
@@ -14,7 +14,7 @@ import {
   type WorkloadDetail,
 } from '../api/types';
 import { CheckedPanel } from '../components/Checked';
-import { useFeedback } from '../components/Dialog';
+import { CheckButton, CheckList, useCommand } from '../components/Checks';
 import { FindingDrawer, RuleName, presence } from '../components/FindingDrawer';
 import { IconCheck, IconChevronLeft, IconChevronRight, IconClock, IconInfected, IconUnknown, IconWarning } from '../components/icons';
 import { RestoreCommand } from '../components/RestoreCommand';
@@ -28,6 +28,7 @@ import {
   Notice,
   PageHeader,
   Pagination,
+  Panel,
   RelativeTime,
   SelectField,
   SeverityBadge,
@@ -53,7 +54,9 @@ function VerdictBanner({
   findings,
   history,
   reported,
-  onRetry,
+  onScan,
+  onStop,
+  busy,
 }: {
   snapshot: Snapshot;
   image: boolean;
@@ -62,9 +65,10 @@ function VerdictBanner({
   history: Finding[] | undefined;
   /** The report that calls the machine compromised, if the snapshot was taken after it. */
   reported?: Reported | null;
-  onRetry?: () => Promise<void>;
+  onScan?: () => void;
+  onStop?: () => void;
+  busy: boolean;
 }) {
-  const [busy, setBusy] = useState(false);
   const reasons = sn.stats.reasons ?? [];
   const open = (findings ?? []).filter((f) => f.status === 'open');
   const signatures = open.filter((f) => f.kind === 'malware' || f.kind === 'ioc');
@@ -186,16 +190,14 @@ function VerdictBanner({
           </ul>
         )}
       </div>
-      {sn.state === 'failed' && !sn.gone && onRetry && (
-        <Button
-          busy={busy}
-          onClick={async () => {
-            setBusy(true);
-            await onRetry();
-            setBusy(false);
-          }}
-        >
-          Retry scan
+      {(sn.state === 'failed' || sn.state === 'pending') && !sn.gone && onScan && (
+        <Button busy={busy} onClick={onScan}>
+          {sn.state === 'failed' ? 'Scan again' : 'Scan now'}
+        </Button>
+      )}
+      {sn.state === 'scanning' && onStop && (
+        <Button busy={busy} onClick={onStop}>
+          Stop the scan
         </Button>
       )}
     </section>
@@ -413,12 +415,16 @@ function ChangesTab({ snapshot: sn }: { snapshot: Snapshot }) {
 export function SnapshotPage() {
   const { id } = useParams();
   const isAdmin = useIsAdmin();
-  const { toast } = useFeedback();
   const [params] = useSearchParams();
   const tab = params.get('tab') ?? 'findings';
   const detail = useApi<SnapshotDetail>(`/snapshots/${id}`, {
-    poll: (d) => (d && (d.snapshot.state === 'pending' || d.snapshot.state === 'scanning') ? 10_000 : 0),
+    poll: (d) => {
+      if (!d) return 0;
+      if (d.checks.some((c) => c.state === 'queued' || c.state === 'running')) return 3_000;
+      return d.snapshot.state === 'pending' || d.snapshot.state === 'scanning' ? 5_000 : 0;
+    },
   });
+  const { busy, run } = useCommand(detail.reload);
   const workloadId = detail.data?.snapshot.workload_id;
   const scanned = detail.data?.snapshot.state === 'scanned';
   // Findings are stored with the snapshot that introduced the file, so what
@@ -448,15 +454,7 @@ export function SnapshotPage() {
   const steps = workload.data ? trailOf(workload.data, workload.data.nights) : [];
   const place = steps.findIndex((r) => r.id === sn.id);
 
-  const retry = async () => {
-    try {
-      await api.post(`/snapshots/${sn.id}/retry`);
-      toast('Backup queued for scanning');
-      await detail.reload();
-    } catch (err) {
-      toast(errorText(err), 'error');
-    }
-  };
+  const checkable = w.kind === 'files' && !sn.gone && sn.state !== 'pending' && sn.state !== 'scanning';
 
   const tabs = [
     { key: 'findings', label: 'Findings', count: present?.length, to: `/snapshots/${sn.id}` },
@@ -498,6 +496,7 @@ export function SnapshotPage() {
         }
         actions={
           <>
+            {checkable && <CheckButton scope="snapshot" id={sn.id} indexed={sn.seq !== null} onStarted={detail.reload}>{sn.seq === null && detail.data.checks.length === 0 ? 'Check this backup' : 'Check again'}</CheckButton>}
             {previous && (
               <ButtonLink to={`/snapshots/${previous}`}>
                 <IconChevronLeft />
@@ -523,8 +522,15 @@ export function SnapshotPage() {
           findings={present}
           history={findings.data?.items}
           reported={workload.data?.reported && sn.taken_at >= workload.data.reported.since ? workload.data.reported : null}
-          onRetry={isAdmin ? retry : undefined}
+          onScan={isAdmin ? () => void run(`/snapshots/${sn.id}/scan`, 'It is scanned now, after the older ones that wait') : undefined}
+          onStop={isAdmin ? () => void run(`/snapshots/${sn.id}/stop`, 'The scan is being stopped') : undefined}
+          busy={!!busy}
         />
+        {detail.data.checks.length > 0 && (
+          <Panel title="Checks on request">
+            <CheckList checks={detail.data.checks} progress={detail.data.progress} onChanged={() => Promise.all([detail.reload(), findings.reload()])} />
+          </Panel>
+        )}
         {(sn.owner || sn.crypt) && (
           <p className="muted">
             On the backup server:{sn.owner && <> owned by <span className="name">{visible(sn.owner)}</span></>}

@@ -485,6 +485,30 @@ func (s *Set) Runs(engine string) bool {
 	return false
 }
 
+// Only returns the Set without the engines that are not wanted. Its verdicts
+// are kept apart, because half a check must not pass for a whole one.
+func (s *Set) Only(yara, clam bool) *Set {
+	if s == nil || (yara || !s.Runs("yara")) && (clam || !s.Runs("clamav")) {
+		return s
+	}
+	part := *s
+	if !yara {
+		part.yaraRules, part.compiled = nil, ""
+	}
+	if !clam {
+		part.clamAddr = ""
+	}
+	switch {
+	case part.Runs("yara"):
+		part.ID += "-yara"
+	case part.Runs("clamav"):
+		part.ID += "-clamav"
+	default:
+		part.ID = ""
+	}
+	return &part
+}
+
 // Active reports whether the Set has any engine to run.
 func (s *Set) Active() bool { return s != nil && s.ID != "" }
 

@@ -172,6 +172,8 @@ type Workload struct {
 	HeadSeq  int64  `json:"head_seq"`
 	// HoldsMalware marks a machine that keeps malware on purpose.
 	HoldsMalware bool `json:"holds_malware"`
+	// Auto is false if its backups are only read when somebody asks.
+	Auto bool `json:"auto"`
 }
 
 type Snapshot struct {
@@ -471,8 +473,8 @@ func sortDiscovered(list []DiscoveredSnapshot) {
 func (s *Store) Workload(ctx context.Context, id int64) (Workload, error) {
 	var w Workload
 	err := s.r.QueryRowContext(ctx,
-		`SELECT id, source_id, key, name, kind, head_seq, holds_malware FROM workloads WHERE id = ?`, id).
-		Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware)
+		`SELECT id, source_id, key, name, kind, head_seq, holds_malware, auto_scan FROM workloads WHERE id = ?`, id).
+		Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware, &w.Auto)
 	return w, mapErr(err)
 }
 
@@ -506,8 +508,9 @@ func (s *Store) Snapshots(ctx context.Context, workloadID int64, p Page) ([]Snap
 // no scan running, marks it scanning and returns it. Within a workload
 // snapshots are always scanned oldest first.
 // Snapshots of a source whose last sync failed wait: an outage would only use
-// up their attempts.
-func (s *Store) ClaimNextScan(ctx context.Context) (Snapshot, bool, error) {
+// up their attempts. auto is false while the schedule allows no scans; what
+// somebody asked for is scanned all the same, and first.
+func (s *Store) ClaimNextScan(ctx context.Context, auto bool) (Snapshot, bool, error) {
 	var sn Snapshot
 	found := false
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -531,8 +534,8 @@ func (s *Store) ClaimNextScan(ctx context.Context) (Snapshot, bool, error) {
 			                     AND (o.taken_at < sn.taken_at OR (o.taken_at = sn.taken_at AND o.id < sn.id)))
 			   AND EXISTS (SELECT 1 FROM workloads w JOIN sources so ON so.id = w.source_id
 			               WHERE w.id = sn.workload_id AND so.enabled = 1
-			                 AND so.last_error = '')
-			 ORDER BY sn.taken_at LIMIT 1`, now())
+			                 AND so.last_error = '' AND (sn.asked = 1 OR (? AND w.auto_scan = 1)))
+			 ORDER BY sn.asked DESC, sn.taken_at LIMIT 1`, now(), auto)
 		var err error
 		sn, err = scanSnapshot(row)
 		if errors.Is(err, ErrNotFound) {

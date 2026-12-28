@@ -64,11 +64,13 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
             : `${short} looks encrypted`;
     return { tone: 'bad', title: `${what}${since}`, text: back };
   }
+  // While others wait the newest that was read is not the newest there is.
+  const last = w.pending > 0 ? 'last scanned' : 'newest';
   if (w.verdict === 'unknown') {
     return {
       tone: 'none',
       title: `${short} was not fully read`,
-      text: `Parts of the newest backup of ${name} could not be read or checked. ${best ? back : ''}`,
+      text: `Parts of the ${last} backup of ${name} could not be read or checked. ${best ? back : ''}`,
     };
   }
   const lastBad = scanned.findLastIndex((r) => isBad(r.look));
@@ -83,15 +85,15 @@ function story(w: Workload, steps: Step[]): { tone: Tone; title: string; text: s
     return {
       tone: 'ok',
       title: `${short} is clean again since ${formatDay(scanned[lastBad + 1]!.taken_at)}`,
-      text: `${what} ${when}. The newest one is clean.`,
+      text: `${what} ${when}. The ${last} one is clean.`,
     };
   }
   return {
     tone: 'ok',
     title: `${short} is clean`,
     text: scanned.every((r) => r.look === 'clean' || r.look === 'best')
-      ? `Nothing was found in the ${scanned.length === 1 ? 'only backup' : `last ${plural(scanned.length, 'backup')}`} of ${name}.`
-      : `Nothing was found in the newest backup of ${name}.`,
+      ? `Nothing was found in the ${scanned.length === 1 ? 'only backup' : `last ${plural(scanned.length, w.pending > 0 ? 'scanned backup' : 'backup')}`} of ${name}.`
+      : `Nothing was found in the ${last} backup of ${name}.`,
   };
 }
 

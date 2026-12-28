@@ -8,6 +8,7 @@ import { HuntDetail, HuntForm, Hunts } from './pages/Hunts';
 import { Overview } from './pages/Overview';
 import { RuleEditor, Rules } from './pages/Rules';
 import { ProtectionPage } from './pages/Protection';
+import { Scans } from './pages/Scans';
 import { Search } from './pages/Search';
 import { SecondFactor, Settings } from './pages/Settings';
 import { SnapshotPage } from './pages/Snapshot';
@@ -121,6 +122,7 @@ export function App() {
         <Route path="findings" element={<Findings />} />
         <Route path="hunts" element={<Hunts />} />
         <Route path="hunts/:id" element={<HuntDetail />} />
+        <Route path="scans" element={<Scans />} />
         <Route path="search" element={<Search />} />
         <Route path="sources" element={<Sources />} />
         <Route path="protection" element={<ProtectionPage />} />

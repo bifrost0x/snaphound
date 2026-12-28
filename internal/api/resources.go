@@ -63,6 +63,20 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/snapshots/{id}/download", s.guard(admin, s.download))
 	m.HandleFunc("POST "+v+"/snapshots/{id}/retry", s.guard(admin, s.retrySnapshot))
 
+	m.HandleFunc("GET "+v+"/scans", s.guard(anyRole, s.getScans))
+	m.HandleFunc("PUT "+v+"/scans/window", s.guard(admin, s.setWindow))
+	m.HandleFunc("POST "+v+"/scans/pause", s.guard(admin, s.pauseScans))
+	m.HandleFunc("POST "+v+"/scans/resume", s.guard(admin, s.resumeScans))
+	m.HandleFunc("POST "+v+"/scans/now", s.guard(admin, s.scanAll))
+	m.HandleFunc("POST "+v+"/workloads/{id}/scan", s.guard(admin, s.scanWorkload))
+	m.HandleFunc("POST "+v+"/workloads/{id}/check", s.guard(admin, s.checkWorkload))
+	m.HandleFunc("POST "+v+"/snapshots/{id}/scan", s.guard(admin, s.scanSnapshot))
+	m.HandleFunc("POST "+v+"/snapshots/{id}/stop", s.guard(admin, s.stopScan))
+	m.HandleFunc("POST "+v+"/snapshots/{id}/check", s.guard(admin, s.checkSnapshot))
+	m.HandleFunc("POST "+v+"/checks", s.guard(admin, s.checkAll))
+	m.HandleFunc("POST "+v+"/checks/stop", s.guard(admin, s.stopCheck))
+	m.HandleFunc("POST "+v+"/checks/{id}/stop", s.guard(admin, s.stopCheck))
+
 	m.HandleFunc("GET "+v+"/findings", s.guard(anyRole, s.listFindings))
 	m.HandleFunc("GET "+v+"/findings/{id}", s.guard(anyRole, s.getFinding))
 	m.HandleFunc("POST "+v+"/findings/{id}/status", s.guard(admin, s.setFindingStatus))
@@ -136,6 +150,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 	if err != nil {
 		return err
 	}
+	control, err := s.Svc.Control(ctx)
+	if err != nil {
+		return err
+	}
+	if o.Held, err = s.Store.Held(ctx, control.Open); err != nil {
+		return err
+	}
 	activity, err := s.Store.RecentActivity(ctx, 12)
 	if err != nil {
 		return err
@@ -194,7 +215,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ *principal) 
 		}
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{
-		"heartbeat": beat, "guide": guide,
+		"heartbeat": beat, "guide": guide, "control": control,
 		"summary": o, "activity": activity, "workloads": workloads, "engines": s.Svc.Engines.Status(),
 		"record": record, "alerts": alerts, "nights": nights, "working": s.Svc.Working(),
 	})
@@ -348,17 +369,35 @@ func (s *Server) updateWorkload(w http.ResponseWriter, r *http.Request, p *princ
 	}
 	var in struct {
 		Watch *bool `json:"watch"`
+		// Auto decides whether new backups are read without anybody asking.
+		Auto *bool `json:"auto"`
 	}
 	if err := decode(w, r, bodyLimit, &in); err != nil {
 		return err
 	}
-	if in.Watch == nil {
-		return bad("watch is required")
+	if in.Watch == nil && in.Auto == nil {
+		return bad("watch or auto is required")
 	}
-	if err := s.Store.SetWatch(r.Context(), id, *in.Watch); err != nil {
-		return err
+	target := "workload:" + strconv.FormatInt(id, 10)
+	if in.Watch != nil {
+		if err := s.Store.SetWatch(r.Context(), id, *in.Watch); err != nil {
+			return err
+		}
+		s.audit(r, p, "workload.watch", target, strconv.FormatBool(*in.Watch))
 	}
-	s.audit(r, p, "workload.watch", "workload:"+strconv.FormatInt(id, 10), strconv.FormatBool(*in.Watch))
+	if in.Auto != nil {
+		list, err := s.halves(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		for _, wl := range list {
+			if err := s.Store.SetAutoScan(r.Context(), wl.ID, *in.Auto); err != nil {
+				return err
+			}
+		}
+		s.audit(r, p, "workload.auto", target, strconv.FormatBool(*in.Auto))
+		s.Svc.Kick()
+	}
 	s.writeJSON(w, http.StatusNoContent, nil)
 	return nil
 }
@@ -625,7 +664,11 @@ func (s *Server) getSnapshot(w http.ResponseWriter, r *http.Request, _ *principa
 	if err := s.addCoverage(ctx, wl.Workload, one); err != nil {
 		return err
 	}
-	out := map[string]any{"snapshot": one[0], "workload": wl}
+	checks, err := s.Store.Checks(ctx, id, 5)
+	if err != nil {
+		return err
+	}
+	out := map[string]any{"snapshot": one[0], "workload": wl, "checks": checks, "progress": s.Svc.Checking()}
 	if sn.Seq != nil {
 		for key, seq := range map[string]int64{"previous_id": *sn.Seq - 1, "next_id": *sn.Seq + 1} {
 			if other, err := s.Store.SnapshotBySeq(ctx, sn.WorkloadID, seq); err == nil {

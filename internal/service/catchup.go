@@ -49,7 +49,7 @@ type catchUpTry struct {
 
 func (s *Service) catchUp(ctx context.Context, tried map[int64]catchUpTry) error {
 	set, err := s.Engines.Ready()
-	if err != nil || !set.Active() {
+	if err != nil || !set.Active() || !s.auto(ctx) {
 		return nil //nolint:nilerr // nothing to check with yet
 	}
 	if done, err := s.Store.Setting(ctx, checkedBefore); err != nil {
@@ -67,7 +67,7 @@ func (s *Service) catchUp(ctx context.Context, tried map[int64]catchUpTry) error
 		return err
 	}
 	for _, w := range list {
-		if w.Kind != source.KindFiles || w.LatestID == nil {
+		if w.Kind != source.KindFiles || w.LatestID == nil || !w.Auto {
 			continue
 		}
 		try := catchUpTry{snapshot: *w.LatestID, yara: set.Runs("yara"), clam: set.Runs("clamav")}
@@ -83,7 +83,7 @@ func (s *Service) catchUp(ctx context.Context, tried map[int64]catchUpTry) error
 		if err != nil {
 			return err
 		}
-		if o.Scanning > 0 {
+		if o.Scanning > 0 || !s.auto(ctx) {
 			return nil
 		}
 		err = s.catchUpOne(ctx, w.Workload, *w.LatestID)

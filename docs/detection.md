@@ -223,7 +223,8 @@ source that could be read since. Switch it off on the page of the machine for th
 
 Changed files are passed to YARA and ClamAV. Verdicts are cached by content and rule set, so identical files are
 scanned once per rule set. No rules are included; public collections have licenses of their own. Changing the rules affects
-snapshots scanned from then on. To check older ones use *Search → Expert search*.
+snapshots scanned from then on. To check older ones use *Check again*, described below, or *Search → Expert search*
+for a single rule.
 
 A scan reads only what is new or changed, so an engine that is switched on later would never see the files that stay
 as they are. Snaphound makes up for that: once YARA or ClamAV is switched on, it reads the files that engine has not
@@ -266,6 +267,39 @@ confirmed. Two public ones:
 | MalwareBazaar of abuse.ch | Samples of the last 48 hours, or all of them | Needs a free key from abuse.ch. Its export page names the address, with the key in it; paste that as the address. The address is stored and shown as it is. |
 
 No list is loaded unless you add it.
+
+## Scans and checks on request
+
+The page *Scans* shows what is read now, what waits and why, and what came of it.
+
+![The page Scans](screenshots/scans.png)
+
+**When backups are read.** By default as soon as they are found. *Change hours* limits that to days and times of day, in
+the time zone of the browser that sets them; hours that end before they begin last into the next morning. *Pause scans*
+stops the automatic work for a while or until somebody resumes. Both also hold back the catching up after an engine was
+switched on, the simulated attacks, the read tests and the second look at findings. A scan that has begun is finished.
+A pause also holds back the scans that were asked for before it; what is started during the pause runs.
+Snaphound goes on looking for new backups and reports missing ones, but **a bad backup is noticed later, namely when it
+is read**. A pause is shown on every page, and after seven days without an end it stops the
+[signal to an outside monitor](notifications.md#if-snaphound-itself-stops).
+
+*Checks and settings → Automatic scans* on the page of a machine leaves that machine out until somebody asks.
+
+**Scan now** on the page *Scans*, on a machine or on a backup looks for new backups and scans what waits, whatever the
+schedule says. The older backups of the same machine that wait go first, because each is compared with the one before it.
+A scan can be stopped; the backup then counts as failed and is scanned again when somebody asks for it.
+
+**Check again** reads a backup that was scanned already once more, for one backup, the newest or all of a machine, or all
+machines. YARA, ClamAV or both look at every file up to `SNAPHOUND_ENGINE_MAX_SIZE`, also at content they have seen
+before, and each file is compared with what the scan saw; the result says how many were larger. The result of the backup stays until something new is found, so an alarm never disappears because of
+a check. In the newest backup, files the scan could not read are tried again and judged. With neither engine the check
+only shows whether everything can still be read and is unchanged. Machines whose disks are only compared by block have
+no files to check; for a virtual machine with both, the files inside it are checked.
+
+A backup that was left out, for example because it is older than the first scans go back, can be checked on its own. The
+engines and hash lists look at it and a match is reported, but it does not join the history, and whether its files were
+encrypted cannot be said. No message is sent about files on the list of known files, or for a machine that keeps malware
+on purpose; the matches are listed all the same.
 
 ## Sensitive data
 

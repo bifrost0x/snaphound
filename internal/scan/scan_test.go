@@ -127,7 +127,7 @@ func (f *fixture) scanAll() {
 		f.t.Fatal(err)
 	}
 	for {
-		sn, ok, err := f.st.ClaimNextScan(ctx)
+		sn, ok, err := f.st.ClaimNextScan(ctx, true)
 		if err != nil {
 			f.t.Fatal(err)
 		}
@@ -337,7 +337,7 @@ func TestInterruptedScanLeavesNoTrace(t *testing.T) {
 	if _, err := f.st.SyncSnapshots(ctx, f.srcID, 100, found); err != nil {
 		t.Fatal(err)
 	}
-	sn, ok, err := f.st.ClaimNextScan(ctx)
+	sn, ok, err := f.st.ClaimNextScan(ctx, true)
 	if err != nil || !ok {
 		t.Fatalf("claim: %v %v", ok, err)
 	}

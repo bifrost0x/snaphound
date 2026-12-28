@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Overview, RuleItem, Snapshot, Workload } from '../src/api/types.ts';
+import type { CheckJob, Control, Overview, RuleItem, Snapshot, Waiting, Workload } from '../src/api/types.ts';
 import { copiesOf } from '../src/lib/copies.ts';
 import { seenOf } from '../src/lib/coverage.ts';
 import { firstSteps, nextStep } from '../src/lib/firstSteps.ts';
@@ -11,6 +11,8 @@ import { draw } from '../src/lib/rig.ts';
 import { carriedFrom, foldClean, looksOf, trailOf } from '../src/lib/hound.ts';
 import { machinesOf } from '../src/lib/machines.ts';
 import { tokenCommands } from '../src/lib/pbs.ts';
+import { controlText, outcomeOf, waitText, windowText } from '../src/lib/scans.ts';
+import { workOf } from '../src/lib/work.ts';
 
 let next = 1;
 const machine = (w: Partial<Workload> = {}) =>
@@ -237,4 +239,44 @@ test('the hound never stands still, never jumps and walks to its new place', () 
   }
   assert.ok(seen.size >= 5, 'it searches the whole ground');
   assert.ok(farthest < 16, `one step went ${farthest}`);
+});
+
+test('the schedule is said in words', () => {
+  const now = new Date(2026, 0, 5, 12).getTime();
+  const later = new Date(2026, 0, 5, 22).toISOString();
+  const window = { days: [1, 2, 3, 4, 5], from: '22:00', to: '06:00', zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  const c = (over: Partial<Control>): Control => ({ window: null, paused: false, paused_until: null, open: true, next: null, ...over });
+  assert.equal(windowText(window), 'Monday to Friday, 22:00 to 06:00');
+  assert.equal(windowText({ ...window, days: [0, 6], to: '22:00' }), 'Sat, Sun, all day');
+  assert.equal(windowText({ ...window, zone: 'Elsewhere' }), 'Monday to Friday, 22:00 to 06:00 (Elsewhere)');
+  assert.match(controlText(c({}), now), /as soon as they are found/);
+  assert.match(controlText(c({ window, open: false, next: later }), now), /Next at/);
+  assert.match(controlText(c({ paused: true, open: false }), now), /until somebody resumes/);
+
+  const w = (over: Partial<Waiting>) => ({ asked: false, auto: true, retry_at: null, source_problem: '', ...over }) as Waiting;
+  const shut = c({ window, open: false, next: later });
+  assert.match(waitText(w({}), shut, now), /^Waits until/);
+  assert.equal(waitText(w({ asked: true }), shut, now), 'Next in line');
+  assert.equal(waitText(w({ auto: false }), c({}), now), 'Waits until you scan it');
+  assert.equal(waitText(w({ asked: true, source_problem: 'timeout' }), c({}), now), 'Its source does not answer');
+  assert.equal(waitText(w({ source_problem: 'switched off' }), c({}), now), 'Its source is switched off');
+});
+
+test('a check is only called fine if every file was looked at', () => {
+  const job = (state: string, result: object) => ({ yara: true, clamav: false, state, error: '', result: { indexed: true, done: 10, ...result } }) as CheckJob;
+  assert.equal(outcomeOf(job('done', {})).tone, 'ok');
+  for (const gap of ['unreadable', 'changed', 'unread', 'missed']) assert.equal(outcomeOf(job('done', { [gap]: 1 })).tone, 'warn', gap);
+  assert.equal(outcomeOf(job('done', { found: 1, unreadable: 1 })).tone, 'bad');
+  assert.equal(outcomeOf(job('cancelled', {})).tone, 'warn');
+  assert.equal(outcomeOf(job('failed', { found: 2 })).tone, 'bad');
+  assert.equal(outcomeOf(job('done', { indexed: false, found: 1, serious: 0 })).tone, 'warn');
+  assert.equal(outcomeOf(job('done', { indexed: false, found: 2, serious: 1 })).tone, 'bad');
+  assert.match(outcomeOf({ ...job('done', { indexed: false }), yara: false }).title, /none is on a hash list$/);
+  assert.match(outcomeOf(job('done', { indexed: false })).notes.join(' '), /never compared/);
+});
+
+test('backups that are held back do not count as work', () => {
+  const o = (pending: number, held: number) => overview([], {}, { summary: { scanned: 4, scanning: 0, pending, held }, activity: [] });
+  assert.equal(workOf(o(3, 3)), null);
+  assert.deepEqual([workOf(o(3, 1))!.waiting, workOf(o(3, 1))!.total], [2, 6]);
 });

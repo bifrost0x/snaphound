@@ -60,7 +60,7 @@ func TestAFailingEngineEndsTheScan(t *testing.T) {
 		WorkloadName: snaps[0].WorkloadName, WorkloadKind: snaps[0].Kind, NativeID: snaps[0].ID, TakenAt: snaps[0].Time}}); err != nil {
 		t.Fatal(err)
 	}
-	sn, ok, err := f.st.ClaimNextScan(ctx)
+	sn, ok, err := f.st.ClaimNextScan(ctx, true)
 	if err != nil || !ok {
 		t.Fatalf("nothing to scan: %v", err)
 	}

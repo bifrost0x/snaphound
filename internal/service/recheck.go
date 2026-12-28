@@ -27,6 +27,14 @@ func (s *Service) recheckLoop(ctx context.Context) {
 	defer t.Stop()
 	docsFailed := ""
 	for {
+		if !s.auto(ctx) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				continue
+			}
+		}
 		if err := s.RecheckFindings(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Warn("read the files of findings again", "error", err)
 		}

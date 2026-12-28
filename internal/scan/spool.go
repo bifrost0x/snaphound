@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/bifrost0x/snaphound/internal/analyze"
 	"github.com/bifrost0x/snaphound/internal/engine"
@@ -81,7 +82,7 @@ func (c *checks) start(ctx context.Context, sp *spool) {
 	c.wg.Go(func() {
 		defer func() { <-c.slots }()
 		defer sp.close()
-		no, bad, err := c.sc.runEngines(ctx, c.set, sp)
+		no, bad, err := c.sc.runEngines(ctx, c.set, sp, time.Time{})
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.refused, c.failed = append(c.refused, no...), append(c.failed, bad...)

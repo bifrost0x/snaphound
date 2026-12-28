@@ -12,6 +12,7 @@ const (
 	WorkRecheck   = "recheck"   // reads the files of findings again
 	WorkDocuments = "documents" // reads documents for sensitive data
 	WorkCatchUp   = "catchup"   // checks stored backups with an engine that is new
+	WorkCheck     = "check"     // reads a backup again on request
 	WorkHunt      = "hunt"      // searches all backups for something
 	WorkDrill     = "drill"     // simulates an attack
 	WorkReadTest  = "readtest"  // tries a restore

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { Overview } from '../api/types';
 import { formatNumber, plural } from '../lib/format';
+import { controlText } from '../lib/scans';
 import { workOf } from '../lib/work';
 import { DateTime } from './ui';
 import { visible } from './text';
@@ -8,7 +9,20 @@ import { visible } from './text';
 /** Says on Home that backups are being read, how far that is and what is read right now. */
 export function Working({ overview }: { overview: Overview }) {
   const work = workOf(overview);
-  if (!work) return null;
+  const { held } = overview.summary;
+  const wait = held > 0 && (
+    <>
+      {plural(held, 'backup')} {held === 1 ? 'waits' : 'wait'}
+      {overview.control.open
+        ? ' until you scan them, as their machine is not scanned by itself'
+        : overview.control.paused
+          ? ' for the end of the pause'
+          : `. ${controlText(overview.control)}`}
+      .{' '}
+      <Link to="/scans">Show scans</Link>
+    </>
+  );
+  if (!work) return wait ? <p className="held muted">{wait}</p> : null;
   const first = work.done === 0 || overview.workloads.some((w) => w.latest_id === null);
   return (
     <section className="working" aria-labelledby="working-title">
@@ -44,6 +58,7 @@ export function Working({ overview }: { overview: Overview }) {
         {work.waiting > 0 && `${formatNumber(work.waiting)} more ${work.waiting === 1 ? 'is' : 'are'} waiting. `}
         {first && 'The first reading takes the longest, hours for large backups. It goes on when you close this page.'}
       </p>
+      {wait && <p className="muted">{wait}</p>}
     </section>
   );
 }

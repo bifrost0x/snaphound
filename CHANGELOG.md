@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The page *Scans* steers when backups are read: at any time or on certain days and hours, with a pause for hours or
+  without an end. It shows what is scanned, what waits and why. A machine can be left out of the automatic scans under
+  *Checks and settings*. Without a setting everything stays as it was.
+- *Scan now* for a backup, a machine or everything, also outside the hours and during a pause, and *Stop* for a running
+  scan.
+- *Check again* for a backup, a machine or all machines: YARA, ClamAV or both read every file once more, in the newest
+  backup or in all of them, or without an engine only to see whether everything is still readable and unchanged. A
+  backup that was never scanned can be checked on its own.
+- The simulated attack and the read test of a machine can be started before their first run.
 - A guided setup. After the administrator is created it asks one question at a time: where the backups are, how messages
   reach you, whether to look for known malware, whether every machine is there, who notices when Snaphound stops, and
   whether you get a file back. Each step can be left out; *Home* shows the next one that is open. An existing
