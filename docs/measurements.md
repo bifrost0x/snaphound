@@ -1,7 +1,7 @@
 # Measurements
 
-Taken in December 2026 with the scripts in [hack/measure](../hack/measure) (`run.sh` starts a run). The [plan](../hack/measure/PLAN.md) with the
-data, the attacks and the pass criteria was written before the first run. The first run found weaknesses, they were
+Taken in December 2026 with the scripts in [hack/measure](../hack/measure) (`run.sh` starts a run). The
+[data, the attacks and the pass criteria](../hack/measure/README.md#data-and-criteria) were set before the first run. The first run found weaknesses, they were
 fixed, and every set was measured again. Both results are given.
 
 Rules: YARA Forge Core 0.9.1 of 2026-12-20, 5,088 rules. ClamAV 1.5.5, database 28221. Default settings, 1 GiB memory
