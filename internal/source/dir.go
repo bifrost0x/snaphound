@@ -277,6 +277,9 @@ func (s *dirSource) Manifest(ctx context.Context, snap Snapshot, fn func(Entry) 
 			}
 			return nil
 		}
+		if d.IsDir() && snap.skips(normPath(p)) {
+			return fs.SkipDir
+		}
 		if !d.Type().IsRegular() {
 			return nil
 		}

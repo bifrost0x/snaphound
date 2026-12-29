@@ -77,6 +77,9 @@ func TestAPracticeRestoreTakesAFileOneCanOpen(t *testing.T) {
 	put(t, filepath.Join(snaps, day, "home/.cache/page.txt"), strings.Repeat("cache ", 100))
 	put(t, filepath.Join(snaps, day, "docs/empty.txt"), "")
 	put(t, filepath.Join(snaps, day, "docs/letter.txt"), strings.Repeat("Dear all, ", 100))
+	for i := range 9 { // no link can name them
+		put(t, filepath.Join(snaps, day, fmt.Sprintf("docs/\xff%d.txt", i)), strings.Repeat("odd name ", 100))
+	}
 	run(t, svc)
 	f, err := svc.PickPractice(ctx)
 	if err != nil || f == nil || !strings.HasSuffix(f.Path, "docs/letter.txt") || f.Name != "nas" {

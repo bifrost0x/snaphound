@@ -160,6 +160,9 @@ function PracticeStep({ onSaved }: { onSaved: () => Promise<void> }) {
                   Another file
                 </Button>
               </div>
+              <p className="help" role="status">
+                {loaded && 'Snaphound looks for the file in the backup. In a large one the download can stay at zero for some minutes; click only once.'}
+              </p>
             </div>
             <div className="stack">
               <h2>2. Open it: is it what it should be?</h2>

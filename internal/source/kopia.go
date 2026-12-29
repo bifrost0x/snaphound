@@ -321,7 +321,9 @@ func (s *kopiaSource) Manifest(ctx context.Context, snap Snapshot, fn func(Entry
 				files = append(files, Entry{Path: p, Size: e.Size, MTime: e.MTime.UnixNano(),
 					ContentID: e.Obj, Ref: e.Obj})
 			case "d":
-				dirs = append(dirs, treeDir{ref: e.Obj, path: p})
+				if !snap.skips(p) {
+					dirs = append(dirs, treeDir{ref: e.Obj, path: p})
+				}
 			}
 		}
 		return files, dirs, nil

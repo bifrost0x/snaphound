@@ -539,10 +539,15 @@ func (s *pbsSource) Manifest(ctx context.Context, snap Snapshot, fn func(Entry) 
 					}
 					out = append(out, Entry{Path: p, Size: e.Size, MTime: e.MTime * int64(time.Second), Ref: ref})
 				case "d":
-					dirs = append(dirs, treeDir{ref: e.Filepath, path: p})
+					if !snap.skips(p) {
+						dirs = append(dirs, treeDir{ref: e.Filepath, path: p})
+					}
 				}
 			}
 			return out, dirs, nil
+		}
+		if snap.skips(prefix) {
+			continue
 		}
 		root := treeDir{ref: b64("/" + archive), path: prefix}
 		if split {

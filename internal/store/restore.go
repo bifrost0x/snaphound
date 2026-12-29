@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ReadTests returns the last read test per workload.
@@ -84,16 +85,19 @@ func (s *Store) PracticeFile(ctx context.Context, workloadID, maxSize int64) (*S
 		   AND (path LIKE '%.pdf' OR path LIKE '%.jpg' OR path LIKE '%.jpeg' OR path LIKE '%.png' OR path LIKE '%.docx'
 		     OR path LIKE '%.xlsx' OR path LIKE '%.odt' OR path LIKE '%.ods' OR path LIKE '%.txt' OR path LIKE '%.md')
 		   AND NOT EXISTS (SELECT 1 FROM findings f WHERE f.file_version_id = v.id AND f.status <> 'false_positive')
-		 ORDER BY path LIKE '%/usr/%' OR path LIKE '%/node_modules/%' OR path LIKE '%/.%', random() LIMIT 1`,
+		 ORDER BY path LIKE '%/usr/%' OR path LIKE '%/node_modules/%' OR path LIKE '%/.%', random() LIMIT 20`,
 		workloadID, maxSize)
 	if err != nil {
 		return nil, err
 	}
 	files, err := storedFiles(rows)
-	if err != nil || len(files) == 0 {
-		return nil, err
+	for _, f := range files {
+		// A link cannot name a file whose name is no valid text.
+		if err == nil && utf8.ValidString(f.Path) && !strings.ContainsRune(f.Path, utf8.RuneError) {
+			return &f, nil
+		}
 	}
-	return &files[0], nil
+	return nil, err
 }
 
 // StoredFile is a file of a scanned snapshot, as far as a restore needs it.

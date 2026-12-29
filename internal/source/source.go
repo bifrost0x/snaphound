@@ -44,7 +44,13 @@ type Snapshot struct {
 	// where the source does not tell.
 	Owner string
 	Crypt string
+	// Dirs, if set, holds the directories that somebody is interested in, with
+	// all their parents. Manifest may leave out the files in others.
+	Dirs map[string]bool
 }
+
+// skips tells whether nobody wants to know what is in a directory.
+func (s Snapshot) skips(dir string) bool { return s.Dirs != nil && !s.Dirs[dir] }
 
 // CryptNone marks a backup that is known not to be encrypted.
 const CryptNone = "none"

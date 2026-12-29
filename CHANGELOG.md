@@ -125,6 +125,10 @@ All notable changes to this project are documented here. The format follows
 - Rules for NSSM, Don't Sleep, HFS, Cheat Engine, PAExec and NSudo are weak rules, like the ones for `socat` and
   `nmap`: a program that an administrator installs no longer makes a backup infected. Rules for remote support
   software count in full as before.
+- Downloading a single file from a large backup read the list of the whole backup first. For minutes the browser got
+  no answer, a reverse proxy gave up, and the backup server was busy. Only the folders on the way to the file are
+  read now, the download shows up at once, and Borg reads no other files for it. *Check again*, the read test, hunts
+  and the search for sensitive data find their files the same way.
 
 ## [0.1.1] - 2026-12-27
 

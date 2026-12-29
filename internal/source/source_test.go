@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,7 +17,9 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -465,5 +468,68 @@ func TestAnUnreadableRotatingDirectoryIsNewEveryTime(t *testing.T) {
 	}
 	if len(ids) != 2 {
 		t.Errorf("two snapshots share an identity: %v", ids)
+	}
+}
+
+func TestOneFileIsFoundWithoutListingEverything(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any = []any{}
+		switch path.Base(r.URL.Path) {
+		case "files":
+			data = []any{map[string]any{"filename": "root.pxar.didx", "crypt-mode": "none", "size": 1}}
+		case "catalog":
+			raw, _ := base64.StdEncoding.DecodeString(r.URL.Query().Get("filepath"))
+			dir := string(raw)
+			mu.Lock()
+			asked = append(asked, dir)
+			mu.Unlock()
+			entry := func(kind, name string) any {
+				return map[string]any{"type": kind, "text": name, "size": 1, "filepath": base64.StdEncoding.EncodeToString([]byte(dir + "/" + name))}
+			}
+			if strings.Count(dir, "/") < 4 {
+				data = []any{entry("d", "a"), entry("d", "b"), entry("f", "x")}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	s, err := Open("pbs", Env{}, map[string]string{"server": strings.TrimPrefix(srv.URL, "https://"), "datastore": "d",
+		"token_id": "a@pbs!b", "fingerprint": hex.EncodeToString(sum[:])}, map[string]string{"token_secret": "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := Snapshot{ID: "ct/1/2026-11-01T00:00:00Z", Workload: "\x1fct/1", Kind: KindFiles,
+		Dirs: map[string]bool{"/": true, "/root.pxar": true, "/root.pxar/b": true, "/root.pxar/b/a": true}}
+	var got []string
+	if err := s.Manifest(context.Background(), snap, func(e Entry) error { got = append(got, e.Path); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got, "/root.pxar/b/a/x") || len(asked) != 3 {
+		t.Errorf("files %q after %d directories: %q", got, len(asked), asked)
+	}
+
+	root := t.TempDir()
+	for _, p := range []string{"day/a/x", "day/b/a/x", "day/b/c/x"} {
+		_ = os.MkdirAll(filepath.Join(root, filepath.Dir(p)), 0o755)
+		_ = os.WriteFile(filepath.Join(root, p), []byte("1"), 0o644)
+	}
+	d, err := Open("dir", Env{AllowedRoots: []string{root}}, map[string]string{"path": root}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	days, err := d.Snapshots(context.Background())
+	if err != nil || len(days) != 1 {
+		t.Fatalf("%+v %v", days, err)
+	}
+	days[0].Dirs = map[string]bool{"/": true, "/b": true, "/b/a": true}
+	got = nil
+	if err := d.Manifest(context.Background(), days[0], func(e Entry) error { got = append(got, e.Path); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"/b/a/x"}) {
+		t.Errorf("folder: %q", got)
 	}
 }

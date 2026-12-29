@@ -136,6 +136,8 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request, p *principal) 
 	h.Set("Cache-Control", "no-store")
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
+	// Show the download at once: finding the file can take a while.
+	_ = rc.Flush()
 	missing, err := s.Svc.WriteZip(r.Context(), &stallWriter{w, rc}, wl, sn, keep)
 	if err != nil {
 		if r.Context().Err() == nil {

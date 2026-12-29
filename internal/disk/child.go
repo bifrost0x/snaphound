@@ -40,6 +40,7 @@ const (
 	msgDone    = 'z'
 
 	maxMessage = 96 << 20
+	maxDirs    = 10_000 // more are not worth to be sent
 
 	// ChildArg is the hidden command under which the service starts itself
 	// to read a disk.
@@ -90,6 +91,7 @@ type request struct {
 	// and payload.
 	Archive bool
 	Want    []Wanted
+	Dirs    []string
 }
 
 // Reader lists and reads files on the disks of one machine in a child
@@ -99,6 +101,9 @@ type Reader struct {
 	Command execx.Cmd
 	Images  []Image
 	Archive bool
+	// Dirs, if set, holds the directories to list with all their parents, each
+	// beginning with the volume. Files in others may be left out.
+	Dirs []string
 }
 
 // Handler receives what the child finds. Paths and names in it come from
@@ -123,6 +128,9 @@ func (r *Reader) Read(ctx context.Context, want []Wanted, h Handler) error {
 
 func (r *Reader) run(ctx context.Context, want []Wanted, h Handler) error {
 	req := request{Archive: r.Archive, Want: want}
+	if len(want) == 0 && len(r.Dirs) <= maxDirs {
+		req.Dirs = r.Dirs
+	}
 	for _, img := range r.Images {
 		req.Disks, req.Sizes = append(req.Disks, img.Name), append(req.Sizes, img.Size)
 	}
@@ -494,7 +502,7 @@ func (c *child) run() (err error) {
 		return err
 	}
 	if len(req.Want) == 0 {
-		return c.list(vols)
+		return c.list(vols, req.Dirs)
 	}
 	return c.contents(vols, req.Want)
 }
@@ -511,13 +519,24 @@ func open(images []Image, archive bool) ([]Volume, error) {
 		meta: newVolume(first.R, 0, first.Size), payload: newVolume(last.R, 0, last.Size)}}}, nil
 }
 
-func (c *child) list(vols []Volume) error {
+func (c *child) list(vols []Volume, dirs []string) error {
+	var wanted map[string]bool
+	if len(dirs) > 0 {
+		wanted = map[string]bool{}
+		for _, d := range dirs {
+			wanted[d] = true
+		}
+	}
 	for _, v := range vols {
 		if err := send(c.w, msgVolume, []byte(v.Name+"\x00"+v.Problem)); err != nil {
 			return c.lost(err)
 		}
-		if v.Problem != "" {
+		only := scope{v.Name, wanted}
+		if v.Problem != "" || only.skips("/") {
 			continue
+		}
+		if fs, ok := v.fs.(interface{ limit(scope) }); ok {
+			fs.limit(only)
 		}
 		file := func(f File) error {
 			b, err := json.Marshal(f)

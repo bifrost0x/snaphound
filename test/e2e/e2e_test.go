@@ -5,12 +5,14 @@
 package e2e
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -247,7 +249,7 @@ func TestEndToEnd(t *testing.T) {
 			if got := snaps[0].Stats.Files; got != files {
 				t.Errorf("first snapshot lists %d files, want %d", got, files)
 			}
-			c.checkOddName(w)
+			c.checkDownload(w, snaps[0].ID, c.checkOddName(w))
 			if got := snaps[7].Stats; got.AppendedExt != "locked" || got.Encrypted < 150 {
 				t.Errorf("ransomware snapshot: appended_ext=%q encrypted=%d", got.AppendedExt, got.Encrypted)
 			}
@@ -394,7 +396,7 @@ func (c *client) checkAgain() {
 // checkOddName makes sure that a source lists and reads the file whose name
 // is not valid UTF-8. A source that dropped it would call snapshots clean
 // without having seen every file.
-func (c *client) checkOddName(w workload) {
+func (c *client) checkOddName(w workload) string {
 	c.t.Helper()
 	var files []struct {
 		Path   string `json:"path"`
@@ -404,8 +406,36 @@ func (c *client) checkOddName(w workload) {
 	c.do("GET", fmt.Sprintf("/api/v1/search?q=name.txt&workload=%d", w.ID), nil, &files)
 	for _, f := range files {
 		if strings.Contains(f.Path, "docs/odd") && f.First == 1 && f.SHA256 != "" {
-			return
+			return f.Path
 		}
 	}
 	c.t.Errorf("%s: the file with an undecodable name was not read: %+v", w.Name, files)
+	return ""
+}
+
+// checkDownload gets single files back. The archive carries a note when one
+// of them is missing or differs from what the scan read.
+func (c *client) checkDownload(w workload, snap int64, odd string) {
+	c.t.Helper()
+	dir := odd[:strings.LastIndex(odd, "/")+1]
+	paths := []string{dir + "report-001.txt", dir + "report-050.txt"}
+	if w.SourceName == "borg" || w.SourceName == "kopia" {
+		paths = append(paths, odd) // the others cannot fetch it by its name
+	}
+	for _, p := range paths {
+		resp, err := c.http.Get(fmt.Sprintf("%s/api/v1/snapshots/%d/download?path=%s", c.url, snap, url.QueryEscape(p)))
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		raw, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 {
+			c.t.Errorf("%s: download of %q: %d %v", w.SourceName, p, resp.StatusCode, err)
+			continue
+		}
+		zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+		if err != nil || len(zr.File) != 1 || strings.Contains(zr.File[0].Name, "INCOMPLETE") || zr.File[0].UncompressedSize64 == 0 {
+			c.t.Errorf("%s: download of %q: %v %d bytes", w.SourceName, p, err, len(raw))
+		}
+	}
 }
