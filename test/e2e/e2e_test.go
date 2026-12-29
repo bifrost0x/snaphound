@@ -413,12 +413,33 @@ func (c *client) checkOddName(w workload) string {
 	return ""
 }
 
+// holds tells whether the first backup has a file with this path.
+func (c *client) holds(w workload, path string) bool {
+	c.t.Helper()
+	var files []struct {
+		Path  string `json:"path"`
+		First int64  `json:"first_seq"`
+	}
+	c.do("GET", fmt.Sprintf("/api/v1/search?q=%s&workload=%d", url.QueryEscape(path), w.ID), nil, &files)
+	for _, f := range files {
+		if f.Path == path && f.First == 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // checkDownload gets single files back. The archive carries a note when one
 // of them is missing or differs from what the scan read.
 func (c *client) checkDownload(w workload, snap int64, odd string) {
 	c.t.Helper()
 	dir := odd[:strings.LastIndex(odd, "/")+1]
 	paths := []string{dir + "report-001.txt", dir + "report-050.txt"}
+	if w.SourceName == "borg" && !c.holds(w, paths[1]) {
+		// Borg keeps the content under the name it read first, which is up to
+		// the file system.
+		paths[1] = dir + "linked.txt"
+	}
 	if w.SourceName == "borg" || w.SourceName == "kopia" {
 		paths = append(paths, odd) // the others cannot fetch it by its name
 	}
