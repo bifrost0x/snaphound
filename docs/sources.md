@@ -21,9 +21,9 @@ as skipped. The first scan reads everything, later ones only what changed.
 
 ## Proxmox Backup Server
 
-The interface writes the commands for you once you have entered the name of the datastore: *Connect a backup →
-Proxmox Backup Server → No read-only token yet?* They check that the datastore exists, create the user `snaphound@pbs`
-and the token `read`, give both read access to that one datastore and print the token ID and the secret. A token never
+The interface has the commands ready to copy: *Connect a backup → Proxmox Backup Server → No read-only token yet?* They
+find the datastore themselves and ask which one if there are several, create the user `snaphound@pbs` and the token
+`read`, give both read access to that one datastore and print the token ID and the secret. A token never
 has more rights than its user, so **both** need the role. Running them again is safe; the secret of a token that exists
 is not shown a second time.
 
