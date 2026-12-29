@@ -35,6 +35,16 @@ func (s *Server) requestReadTest(w http.ResponseWriter, r *http.Request, p *prin
 	return nil
 }
 
+// restorePath returns the path to restore as people type it, with or without
+// the slash at its front.
+func restorePath(r *http.Request) string {
+	p := strings.TrimSpace(r.URL.Query().Get("path"))
+	if p != "" && !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return p
+}
+
 // restorable resolves the files a download asks for.
 func (s *Server) restorable(r *http.Request) (wl store.Workload, sn store.Snapshot, files []store.StoredFile, err error) {
 	id, err := pathID(r)
@@ -59,11 +69,7 @@ func (s *Server) restorable(r *http.Request) (wl store.Workload, sn store.Snapsh
 	if err != nil {
 		return wl, sn, nil, err
 	}
-	p := strings.TrimSpace(r.URL.Query().Get("path"))
-	if p != "" && !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
-	if files, err = s.Store.SnapshotFiles(ctx, sn, p); err != nil {
+	if files, err = s.Store.SnapshotFiles(ctx, sn, restorePath(r)); err != nil {
 		return wl, sn, nil, err
 	}
 	if len(files) == 0 {

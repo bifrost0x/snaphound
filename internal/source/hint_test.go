@@ -20,3 +20,21 @@ func TestRestoreHintTakesNamesLiterally(t *testing.T) {
 		t.Errorf("borg: %s", borg)
 	}
 }
+
+func TestPBSRestoreHintNamesTheNamespaceAndSkipsFilesInsideMachines(t *testing.T) {
+	pbs := &pbsSource{server: "pbs", store: "main"}
+	files := Snapshot{ID: "host/a/1", Workload: "cust/a\x1fhost/a", Kind: KindFiles}
+	inside := Snapshot{ID: "vm/100/1", Workload: "cust/a\x1fvm/100" + filesSuffix, Kind: KindFiles}
+	for _, cmd := range []string{pbs.RestoreHint(files, ""), pbs.RestoreHint(files, "/root.pxar/etc/hosts"), pbs.RestoreHint(inside, "")} {
+		if !strings.HasSuffix(cmd, " --ns cust/a") {
+			t.Errorf("no namespace: %s", cmd)
+		}
+	}
+	files.Workload = "\x1fhost/a"
+	if cmd := pbs.RestoreHint(files, ""); strings.Contains(cmd, "--ns") {
+		t.Errorf("a namespace for the root: %s", cmd)
+	}
+	if cmd := pbs.RestoreHint(inside, "/scsi0/p2/etc/passwd"); cmd != "" {
+		t.Errorf("a command that cannot work: %s", cmd)
+	}
+}

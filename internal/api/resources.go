@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -728,7 +729,7 @@ func (s *Server) restoreHint(w http.ResponseWriter, r *http.Request, _ *principa
 		return bad("the source cannot be opened: %s", err.Error())
 	}
 	hint := a.RestoreHint(source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name,
-		Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}, r.URL.Query().Get("path"))
+		Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}, restorePath(r))
 	s.writeJSON(w, http.StatusOK, map[string]string{"command": hint})
 	return nil
 }
@@ -1331,7 +1332,19 @@ func (s *Server) setHeartbeat(w http.ResponseWriter, r *http.Request, p *princip
 	return nil
 }
 
-func (s *Server) listRules(w http.ResponseWriter, r *http.Request, _ *principal) error {
+// feedAddress leaves only the server of a hash list's address to viewers. The
+// rest of it may carry a key.
+func feedAddress(address string, p *principal) string {
+	if u, err := url.Parse(address); address != "" && !p.admin() {
+		if err != nil {
+			return ""
+		}
+		return u.Scheme + "://" + u.Host
+	}
+	return address
+}
+
+func (s *Server) listRules(w http.ResponseWriter, r *http.Request, p *principal) error {
 	rules, err := s.Store.Rules(r.Context())
 	if err != nil {
 		return err
@@ -1346,12 +1359,13 @@ func (s *Server) listRules(w http.ResponseWriter, r *http.Request, _ *principal)
 	for _, rule := range rules {
 		out = append(out, item{Rule: rule, Bytes: len(rule.Body)})
 		out[len(out)-1].Rule.Body = ""
+		out[len(out)-1].FeedURL = feedAddress(rule.FeedURL, p)
 	}
 	s.writeJSON(w, http.StatusOK, out)
 	return nil
 }
 
-func (s *Server) getRule(w http.ResponseWriter, r *http.Request, _ *principal) error {
+func (s *Server) getRule(w http.ResponseWriter, r *http.Request, p *principal) error {
 	id, err := pathID(r)
 	if err != nil {
 		return err
@@ -1363,6 +1377,7 @@ func (s *Server) getRule(w http.ResponseWriter, r *http.Request, _ *principal) e
 	if rule.Feed != "" {
 		rule.Body = "" // megabytes that nobody edits
 	}
+	rule.FeedURL = feedAddress(rule.FeedURL, p)
 	s.writeJSON(w, http.StatusOK, rule)
 	return nil
 }
@@ -1424,6 +1439,9 @@ func (s *Server) saveRule(w http.ResponseWriter, r *http.Request, p *principal) 
 			}
 			s.writeJSON(w, http.StatusOK, map[string]any{"id": id})
 			return nil
+		}
+		if old.FeedKeySet && in.FeedKey == nil && rule.FeedURL != "" && rule.FeedURL != old.FeedURL {
+			return reenter("The address", []string{"Request header"})
 		}
 		rule.ID, rule.Kind = id, old.Kind
 	}

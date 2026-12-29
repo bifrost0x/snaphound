@@ -73,7 +73,7 @@ jobs:
           go-version-file: go.mod
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
-          version: v2.15.0
+          version: v2.16.0
       - run: shellcheck -S warning deploy/*.sh hack/*.sh test/e2e/*.sh test/e2e/*/*.sh
       - run: sh hack/checked-tree_test.sh
       - name: zizmor (workflows)

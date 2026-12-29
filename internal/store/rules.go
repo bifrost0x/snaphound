@@ -304,11 +304,12 @@ func (s *Store) SaveRule(ctx context.Context, r Rule) (int64, error) {
 			id, _ = res.LastInsertId()
 		} else {
 			res, err := tx.ExecContext(ctx,
-				// Another address has other hashes, so the list is due at once.
+				// Another address has other hashes, so the list is due at once,
+				// and the key of the old one is not meant for it.
 				`UPDATE rules SET name = ?, body = ?, enabled = ?, note = ?, updated_at = ?,
 				   checked_at = CASE WHEN feed_url = ?7 THEN checked_at ELSE 0 END,
 				   feed_error = CASE WHEN feed_url = ?7 THEN feed_error ELSE '' END,
-				   feed_key = CASE WHEN ?7 = '' THEN NULL ELSE feed_key END, feed_url = ?7
+				   feed_key = CASE WHEN feed_url = ?7 THEN feed_key END, feed_url = ?7
 				 WHERE id = ?6 AND kind = ?8`, r.Name, packBody(r.Kind, r.Body), b2i(r.Enabled), r.Note, n, id, r.FeedURL, r.Kind)
 			if err != nil {
 				return err
