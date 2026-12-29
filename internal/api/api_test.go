@@ -203,6 +203,13 @@ func TestRolesAndTokens(t *testing.T) {
 		t.Fatal("token list reveals the token")
 	}
 
+	var admin struct{ Token string }
+	e.do("POST", "/api/v1/tokens", map[string]any{"name": "script", "role": "admin"}, &admin)
+	script := &env{t: t, url: e.url, client: &http.Client{}, token: admin.Token}
+	if code := script.do("POST", "/api/v1/tokens", map[string]any{"name": "next", "role": "viewer"}, nil); code != 403 {
+		t.Fatalf("a token creates a token: %d", code)
+	}
+
 	viewer := &env{t: t, url: e.url, client: &http.Client{}, token: created.Token}
 	if code := viewer.do("GET", "/api/v1/overview", nil, nil); code != 200 {
 		t.Fatalf("viewer read: %d", code)
@@ -661,6 +668,21 @@ func TestAHashListWithAnAddressIsCheckedAndItsKeyStaysInside(t *testing.T) {
 	}
 	if e.do("GET", path, nil, &got); !got.FeedKeySet {
 		t.Error("the header was lost by a save that did not name it")
+	}
+	// The header belongs to one address. Another one needs it entered again.
+	if code := e.do("PUT", path, list(map[string]any{"feed_url": "https://other.example/sha256.txt"}), nil); code != 400 {
+		t.Errorf("the stored header went to another address: %d", code)
+	}
+	if code := e.do("PUT", path, list(map[string]any{"feed_url": "https://other.example/list?key=s3cret", "feed_key": "Auth-Key: k-9"}), nil); code != 200 {
+		t.Errorf("another address with its own header: %d", code)
+	}
+	var tok struct{ Token string }
+	e.do("POST", "/api/v1/tokens", map[string]any{"name": "view", "role": "viewer"}, &tok)
+	viewer := &env{t: t, url: e.url, client: &http.Client{}, token: tok.Token}
+	for _, p := range []string{path, "/api/v1/rules"} {
+		if code := viewer.do("GET", p, nil, &raw); code != 200 || strings.Contains(string(raw), "s3cret") || !strings.Contains(string(raw), "https://other.example") {
+			t.Errorf("a viewer reads %s: %d %s", p, code, raw)
+		}
 	}
 	if code := e.do("PUT", path, list(map[string]any{"body": strings.Repeat("ab", 32)}), nil); code != 200 {
 		t.Fatalf("turn into a typed list: %d", code)

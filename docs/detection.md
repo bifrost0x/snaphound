@@ -254,7 +254,8 @@ the ones scanned long ago. The list is plain text with one SHA-256 per line; tex
 starting with `#` are ignored. Columns before the hash, such as a date in a CSV export, are skipped, and so are lines
 that hold an MD5 or SHA-1 instead. For an address that wants a key, enter the request header it asks for, such as
 `Auth-Key: …`. It is stored encrypted, never shown again and sent to the server of that address only; a redirect to
-another server is refused. The request says nothing about your backups. A list that is empty, has a line that is no
+another server is refused. With another address the header has to be entered again, and viewers see only the server of
+the address. The request says nothing about your backups. A list that is empty, has a line that is no
 hash or is larger than 256 MiB is refused and the hashes loaded before stay; the page says why, and the next try
 follows six hours later.
 

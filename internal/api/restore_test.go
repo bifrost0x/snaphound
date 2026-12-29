@@ -99,6 +99,10 @@ func TestDownloadHoldsTheFilesOfTheBackup(t *testing.T) {
 	if e.do("GET", "/api/v1/snapshots/1/download-size?path=docs", nil, &size); size.Files != 2 || size.Bytes != len(text)+1 {
 		t.Errorf("size: %+v", size)
 	}
+	var hint struct{ Command string }
+	if e.do("GET", "/api/v1/snapshots/1/restore-hint?path=docs", nil, &hint); !strings.Contains(hint.Command, "daily-2026-11-01/docs ") {
+		t.Errorf("a path without a slash at the front: %s", hint.Command)
+	}
 
 	// The repository loses a file and another one rots.
 	os.Remove(filepath.Join(day, "docs2", "c.txt"))

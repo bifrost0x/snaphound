@@ -303,5 +303,6 @@ func (s *Service) huntSnapshot(ctx context.Context, a source.Source, set *engine
 	if err != nil && !errors.Is(err, source.ErrNoContent) {
 		return nil, 0, err
 	}
-	return out, missed, flush()
+	err = flush() // changes the other two
+	return out, missed, err
 }

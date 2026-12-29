@@ -398,6 +398,8 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
   const [feedUrl, setFeedUrl] = useState(rule?.feed_url ?? '');
   const [feedKey, setFeedKey] = useState<string | null>(null);
   const loaded = kind === 'hashes' && feedUrl.trim() !== '';
+  // The stored header is for the stored address and is not sent to another one.
+  const moved = !!rule?.feed_key_set && feedUrl.trim() !== rule.feed_url;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -408,7 +410,7 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
     const input: RuleInput = { kind, name: name.trim(), body: loaded ? '' : body, enabled, note: note.trim() };
     if (loaded) {
       input.feed_url = feedUrl.trim();
-      if (feedKey !== null) input.feed_key = feedKey;
+      if (feedKey !== null || moved) input.feed_key = feedKey ?? '';
     }
     try {
       const saved = rule ? await api.put<SaveResult>(`/rules/${rule.id}`, input) : await api.post<SaveResult>('/rules', input);
@@ -464,8 +466,12 @@ function EditorForm({ kind, rule }: { kind: RuleKind; rule?: Rule }) {
               type="password"
               autoComplete="off"
               maxLength={1000}
-              placeholder={rule?.feed_key_set ? 'Stored. Type to replace it' : 'Auth-Key: …'}
-              help="For an address that wants a key, as “Name: value”. Stored encrypted and sent to this address only."
+              placeholder={rule?.feed_key_set && !moved ? 'Stored. Type to replace it' : 'Auth-Key: …'}
+              help={
+                moved
+                  ? 'The stored header belongs to the old address. Enter it again if this one needs it, or leave this empty.'
+                  : 'For an address that wants a key, as “Name: value”. Stored encrypted and sent to this address only.'
+              }
               readOnly={!isAdmin}
               value={feedKey ?? ''}
               onChange={(e) => setFeedKey(e.target.value)}

@@ -98,6 +98,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A hash list that is given another address no longer sends the stored request header there. The header has to be entered
+  again, as with sources and channels.
+- Viewers see only the server of a hash list's address, because the rest of it may carry a key.
+- The restore command for a Proxmox Backup Server names the namespace of the backup. For a file inside a virtual machine
+  the page points to the download and to File Restore instead of showing a command that cannot work.
+- The restore command is right for a path that is typed without the slash at its front.
+- Creating an API token with an API token is refused with a reason instead of an internal error.
 - *Home* and *Protection* did not answer while YARA rules were being compiled or ClamAV was slow to reply.
 - A Word, Excel or OpenDocument file made for it could keep a scan busy for hours. How much of a document is unpacked
   is limited now.

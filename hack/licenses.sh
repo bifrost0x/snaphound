@@ -22,7 +22,7 @@ emit() { # name directory
   GOOS=linux go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' ./cmd/snaphound |
     sort -u | while IFS='|' read -r name dir; do emit "$name" "$dir"; done
   # react-router bundles cookie and set-cookie-parser.
-  for p in @fontsource/ibm-plex-mono @fontsource/ibm-plex-sans cookie react react-dom react-router react-router-dom scheduler set-cookie-parser; do
+  for p in @fontsource-variable/mona-sans @fontsource/ibm-plex-mono cookie react react-dom react-router react-router-dom scheduler set-cookie-parser; do
     emit "$p $(node -p "require('./web/node_modules/$p/package.json').version")" "web/node_modules/$p"
   done
 } > "$out"

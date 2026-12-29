@@ -73,7 +73,17 @@ export function RestoreCommand({ snapshotId, initialPath = '', image }: { snapsh
           writes to one.
         </p>
         <Async state={hint} skeleton={<Skeleton rows={1} tall />}>
-          {(h) => <CodeBox text={h.command} copyLabel="Copy command" />}
+          {(h) =>
+            h.command ? (
+              <CodeBox text={h.command} copyLabel="Copy command" />
+            ) : (
+              <p className="prose">
+                The backup program has no command for this path. For a file inside a virtual machine, an administrator can download it
+                here, or you use File Restore in Proxmox VE. In other backups the path starts with the archive, as in{' '}
+                <code>/root.pxar/etc/hosts</code>.
+              </p>
+            )
+          }
         </Async>
       </section>
     </div>

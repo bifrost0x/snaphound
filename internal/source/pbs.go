@@ -807,14 +807,18 @@ func (s *pbsSource) imageContents(ctx context.Context, q url.Values, want []Entr
 }
 
 func (s *pbsSource) RestoreHint(snap Snapshot, p string) string {
-	repo := "USER@REALM@" + s.server + ":" + s.store
+	repo := " --repository " + shellQuote("USER@REALM@"+s.server+":"+s.store)
+	if ns, _, _ := strings.Cut(snap.Workload, "\x1f"); ns != "" {
+		repo += " --ns " + shellQuote(ns)
+	}
 	if p == "" || snap.Kind == KindImage {
-		return "proxmox-backup-client restore " + shellQuote(snap.ID) + " <archive> /path/to/restore --repository " + shellQuote(repo)
+		return "proxmox-backup-client restore " + shellQuote(snap.ID) + " <archive> /path/to/restore" + repo
 	}
 	parts := strings.SplitN(strings.TrimPrefix(p, "/"), "/", 2)
-	if len(parts) != 2 {
+	// The client cannot reach the files inside the disks of a machine.
+	if len(parts) != 2 || strings.HasSuffix(snap.Workload, filesSuffix) {
 		return ""
 	}
 	return "proxmox-backup-client restore " + shellQuote(snap.ID) + " " + shellQuote(parts[0]) +
-		" /path/to/restore --pattern " + shellQuote(literalPattern.Replace("/"+parts[1])) + " --repository " + shellQuote(repo)
+		" /path/to/restore --pattern " + shellQuote(literalPattern.Replace("/"+parts[1])) + repo
 }

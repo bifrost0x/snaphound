@@ -592,6 +592,10 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request, p *principa
 	if !validRole(in.Role) {
 		return bad("unknown role")
 	}
+	if p.viaToken {
+		// A token ends with the account that made it, and this one has none.
+		return &httpError{http.StatusForbidden, "a token cannot create another one; sign in to do it"}
+	}
 	token, err := auth.NewToken(tokenPrefix)
 	if err != nil {
 		return err
