@@ -111,6 +111,8 @@ All notable changes to this project are documented here. The format follows
 
 - Proxmox Backup Server: the commands for a read-only token are shown at once instead of only after the name of the
   datastore was typed. They find the datastore themselves and ask which one if there are several.
+- After the scan of a machine with very many files every page could stand still, with millions of files for minutes,
+  until the result was stored.
 - A hash list that is given another address no longer sends the stored request header there. The header has to be entered
   again, as with sources and channels.
 - Viewers see only the server of a hash list's address, because the rest of it may carry a key.
