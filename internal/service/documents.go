@@ -93,15 +93,8 @@ func (s *Service) readDocumentsOf(ctx context.Context, workloadID int64) (int, e
 	if err != nil {
 		return 0, err
 	}
-	snap := source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name, Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}
-	var want []source.Entry
-	err = a.Manifest(ctx, snap, func(e source.Entry) error {
-		snap.Size += e.Size
-		if v, ok := docs[e.Path]; ok && v.size == e.Size {
-			want = append(want, e)
-		}
-		return nil
-	})
+	snap := s.sourceSnapshot(wl, sn)
+	want, err := find(ctx, a, snap, docs, func(e source.Entry) bool { return docs[e.Path].size == e.Size })
 	if err != nil || len(want) == 0 {
 		return 0, err
 	}

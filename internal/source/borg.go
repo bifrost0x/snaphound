@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -195,6 +196,9 @@ func (s *borgSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 	return snaps, nil
 }
 
+// borgPaths is how many files are named on the command line.
+const borgPaths = 200
+
 type borgItem struct {
 	Type  string `json:"type"`
 	Path  string `json:"path"`
@@ -284,7 +288,15 @@ func (s *borgSource) Contents(ctx context.Context, snap Snapshot, want []Entry, 
 		return err
 	}
 	set := wantSet(want)
-	err = s.cmd("export-tar", arch, "-").Stream(ctx, func(r io.Reader) error {
+	args := []string{arch, "-"}
+	if len(want) <= borgPaths && !slices.ContainsFunc(want, func(e Entry) bool { return strings.ContainsAny(e.Ref, "?\uFFFD") }) {
+		// Borg then leaves out the content of all others. A question mark may
+		// stand for a byte that it cannot show.
+		for _, e := range want {
+			args = append(args, "pp:"+e.Ref)
+		}
+	}
+	err = s.cmd("export-tar", args...).Stream(ctx, func(r io.Reader) error {
 		return readTar(r, borgTarPath, set, fn)
 	})
 	// Borg exits with 1 for warnings such as a socket it cannot export.

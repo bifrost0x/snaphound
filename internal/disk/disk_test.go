@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"path"
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -149,4 +151,32 @@ func TestFilesOnRealImages(t *testing.T) {
 		t.Errorf("%d of %d files differ, for example:\n%s", len(bad), len(want), strings.Join(bad[:min(len(bad), 20)], "\n"))
 	}
 	t.Logf("%d files on %d volumes", len(got), len(vols))
+
+	// One file is found without a look into the other directories.
+	for one := range want {
+		dirs := map[string]bool{}
+		for d := path.Dir(one); !dirs[d]; d = path.Dir(d) {
+			dirs[d] = true
+		}
+		found := false
+		for _, v := range vols {
+			only := scope{v.Name, dirs}
+			if fs, ok := v.fs.(interface{ limit(scope) }); ok && v.Problem == "" && !only.skips("/") {
+				fs.limit(only)
+				if err := v.fs.walk(func(f File) error {
+					p := "/" + v.Name + f.Path
+					found = found || p == one
+					if !dirs[path.Dir(p)] && utf8.ValidString(p) {
+						t.Errorf("%s was listed on the way to %s", p, one)
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if !found {
+					t.Errorf("%s was not found", one)
+				}
+			}
+		}
+	}
 }

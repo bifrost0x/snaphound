@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // File is one regular file on a volume.
@@ -36,6 +37,20 @@ type File struct {
 type filesystem interface {
 	walk(fn func(File) error) error
 	open(ref string) (io.Reader, error)
+}
+
+// scope limits a walk to the directories somebody is interested in.
+type scope struct {
+	volume string
+	dirs   map[string]bool // nil means all
+}
+
+func (s *scope) limit(to scope) { *s = to }
+
+// skips tells whether a directory can be left out. The parent knows a name
+// that is no valid text by another one, so such a directory is read.
+func (s *scope) skips(dir string) bool {
+	return s.dirs != nil && !s.dirs[path.Join("/", s.volume, dir)] && utf8.ValidString(dir)
 }
 
 // Volume is a partition or logical volume.

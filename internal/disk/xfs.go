@@ -16,6 +16,7 @@ type xfs struct {
 	agCount                 int64
 	root                    uint64
 	v5, ftype               bool
+	scope
 }
 
 func openXFS(v *volume) (filesystem, error) {
@@ -327,6 +328,9 @@ func (fs *xfs) walk(fn func(File) error) error {
 			}
 			switch child.mode & 0xF000 {
 			case 0x4000:
+				if fs.skips(full) {
+					continue
+				}
 				if err := orDamaged(dir(e.ino, child, full, depth+1), full, fn); err != nil {
 					return err
 				}

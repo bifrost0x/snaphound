@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -83,6 +85,7 @@ func (s *pbsSource) insideManifest(ctx context.Context, q url.Values, snap Snaps
 		if err != nil {
 			return err
 		}
+		in.Dirs = slices.Collect(maps.Keys(snap.Dirs))
 		err = in.List(ctx, disk.Handler{
 			Volume: func(name, problem string) error {
 				if problem == "" {

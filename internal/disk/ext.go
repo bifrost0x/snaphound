@@ -17,6 +17,7 @@ type ext struct {
 	inodes         uint32
 	inodesPerGroup uint32
 	tables         []int64 // first block of each group's inode table
+	scope
 }
 
 const (
@@ -286,6 +287,9 @@ func (fs *ext) walk(fn func(File) error) error {
 						}
 						switch child.mode & 0xF000 {
 						case 0x4000:
+							if fs.skips(full) {
+								break
+							}
 							subs = append(subs, struct {
 								ino  uint32
 								path string

@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bifrost0x/snaphound/internal/source"
 	"github.com/bifrost0x/snaphound/internal/store"
 )
 
@@ -99,5 +101,34 @@ func TestAnIncompleteBackupAlertsOnce(t *testing.T) {
 	ev, err := svc.verdictEvent(ctx, wl, sn)
 	if err != nil || ev == nil || ev.Type != "snapshot_incomplete" {
 		t.Fatalf("%v %v", ev, err)
+	}
+}
+
+type listing struct {
+	source.Source
+	files []string
+	seen  int
+}
+
+func (l *listing) Manifest(_ context.Context, _ source.Snapshot, fn func(source.Entry) error) error {
+	for _, p := range l.files {
+		l.seen++
+		if err := fn(source.Entry{Path: p, Size: 1}); err != nil {
+			return errors.New("the tool was stopped") // not every adapter passes the error on
+		}
+	}
+	return nil
+}
+
+func TestTheSearchEndsWithTheLastFile(t *testing.T) {
+	l := &listing{files: []string{"/a/1", "/a/2", "/b/3", "/b/4"}}
+	all := func(source.Entry) bool { return true }
+	got, err := find(context.Background(), l, source.Snapshot{}, map[string]int{"/a/1": 0, "/b/3": 0}, all)
+	if err != nil || len(got) != 2 || l.seen != 3 {
+		t.Errorf("%v %v after %d files", got, err, l.seen)
+	}
+	l.seen = 0
+	if got, err := find(context.Background(), l, source.Snapshot{}, map[string]int{"/a/1": 0, "/gone": 0}, all); err != nil || len(got) != 1 || l.seen != 4 {
+		t.Errorf("%v %v after %d files", got, err, l.seen)
 	}
 }

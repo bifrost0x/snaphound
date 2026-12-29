@@ -228,21 +228,11 @@ func (s *Service) huntSnapshot(ctx context.Context, a source.Source, set *engine
 
 	// The index does not keep the adapters' fetch handles, so the manifest
 	// supplies them again.
-	snap := source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name, Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}
-	var want []source.Entry
-	var size int64
-	err = a.Manifest(ctx, snap, func(e source.Entry) error {
-		size += e.Size
-		if v, ok := need[e.Path]; ok && v.Size == e.Size {
-			want = append(want, e)
-		}
-		return nil
-	})
+	snap := s.sourceSnapshot(wl, sn)
+	want, err := find(ctx, a, snap, need, func(e source.Entry) bool { return need[e.Path].Size == e.Size })
 	if err != nil {
 		return nil, 0, err
 	}
-
-	snap.Size = size
 
 	dir, err := os.MkdirTemp(s.cfg.Scan.SpoolDir, "hunt-")
 	if err != nil {

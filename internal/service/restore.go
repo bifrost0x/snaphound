@@ -41,7 +41,7 @@ type ReadTest struct {
 }
 
 func (s *Service) sourceSnapshot(wl store.Workload, sn store.Snapshot) source.Snapshot {
-	return source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name, Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}
+	return source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name, Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt, Size: sn.Size}
 }
 
 // readBack fetches files of a snapshot and hands them to fn. Entries that the
@@ -56,20 +56,45 @@ func (s *Service) readBack(ctx context.Context, wl store.Workload, sn store.Snap
 		need[f.Path] = f.Size
 	}
 	snap := s.sourceSnapshot(wl, sn)
-	var want []source.Entry
-	total := 0
-	err = a.Manifest(ctx, snap, func(e source.Entry) error {
-		total++
-		snap.Size += e.Size
-		if size, ok := need[e.Path]; ok && size == e.Size {
-			want = append(want, e)
-		}
-		return nil
-	})
+	want, err := find(ctx, a, snap, need, func(e source.Entry) bool { return need[e.Path] == e.Size })
 	if err != nil || len(want) == 0 {
 		return err
 	}
-	return a.Contents(ctx, snap, want, len(want) == total, fn)
+	var stats struct {
+		Files int `json:"files"`
+	}
+	_ = json.Unmarshal(sn.Stats, &stats) // without it the files are fetched one by one
+	return a.Contents(ctx, snap, want, len(want) == stats.Files, fn)
+}
+
+var errFound = errors.New("all files are found")
+
+// find returns the entries for the paths that are the keys of need, as far as
+// ok accepts them. It looks no further than it has to: listing all of a large
+// backup takes minutes and keeps the backup server busy.
+func find[T any](ctx context.Context, a source.Source, snap source.Snapshot, need map[string]T, ok func(source.Entry) bool) ([]source.Entry, error) {
+	snap.Dirs = map[string]bool{}
+	for p := range need {
+		for d := path.Dir(p); !snap.Dirs[d]; d = path.Dir(d) {
+			snap.Dirs[d] = true
+		}
+	}
+	var want []source.Entry
+	found := map[string]bool{}
+	err := a.Manifest(ctx, snap, func(e source.Entry) error {
+		if _, wanted := need[e.Path]; !wanted || !ok(e) {
+			return nil
+		}
+		want = append(want, e)
+		if found[e.Path] = true; len(found) == len(need) {
+			return errFound
+		}
+		return nil
+	})
+	if len(found) == len(need) && ctx.Err() == nil {
+		err = nil // some tools report the early end in their own words
+	}
+	return want, err
 }
 
 func (s *Service) runReadTest(ctx context.Context, wl store.Workload) error {

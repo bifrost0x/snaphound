@@ -255,6 +255,21 @@ func TestFilesInsideAnEncryptedMachine(t *testing.T) {
 		t.Errorf("%d of %d files, %v", good, lines, err)
 	}
 
+	target := want[len(want)/2]
+	snap.Dirs = map[string]bool{}
+	for d := path.Dir(target.Path); !snap.Dirs[d]; d = path.Dir(d) {
+		snap.Dirs[d] = true
+	}
+	few, found := 0, false
+	if err := s.Manifest(ctx, snap, func(e Entry) error {
+		few++
+		found = found || e == target
+		return nil
+	}); err != nil || !found || few >= len(want)/2 {
+		t.Errorf("%s: found %v among %d of %d files, %v", target.Path, found, few, len(want), err)
+	}
+	snap.Dirs = nil
+
 	var ue *UnsupportedError
 	for name, key := range map[string]string{"no key": "", "another key": strings.Replace(file, "AQEB", "AgIC", 1)} {
 		if err := openWith(key).Manifest(ctx, snap, func(Entry) error { return nil }); !errors.As(err, &ue) {

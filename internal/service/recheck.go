@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/engine"
@@ -207,17 +208,9 @@ func (s *Service) recheckSnapshot(ctx context.Context, a source.Source, set *eng
 	for _, it := range items {
 		need[it.Path] = append(need[it.Path], it)
 	}
-	snap := source.Snapshot{ID: sn.NativeID, Workload: wl.Key, WorkloadName: wl.Name, Label: sn.Label, Kind: wl.Kind, Time: sn.TakenAt}
-	var want []source.Entry
-	err := a.Manifest(ctx, snap, func(e source.Entry) error {
-		snap.Size += e.Size
-		for _, it := range need[e.Path] {
-			if it.Size == e.Size {
-				want = append(want, e)
-				break
-			}
-		}
-		return nil
+	snap := s.sourceSnapshot(wl, sn)
+	want, err := find(ctx, a, snap, need, func(e source.Entry) bool {
+		return slices.ContainsFunc(need[e.Path], func(it store.RecheckItem) bool { return it.Size == e.Size })
 	})
 	if err != nil || len(want) == 0 {
 		return err
