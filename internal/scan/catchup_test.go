@@ -127,8 +127,3 @@ func TestVerdictsOfAnEarlierVersionNameTheirEngine(t *testing.T) {
 		t.Errorf("a verdict of the set in use: %+v", c)
 	}
 }
-
-// The memory for files can be full just when the next batch needs its place.
-func TestCatchUpSurvivesAFullSpool(t *testing.T) {
-	(*spool)(nil).close()
-}

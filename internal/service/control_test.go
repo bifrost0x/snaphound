@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -337,5 +339,37 @@ func TestACheckStartsOverWhenItsSourceChanges(t *testing.T) {
 	svc.runCheck(ctx, c)
 	if got := state(); got.State != store.CheckFailed || !strings.Contains(got.Error, "switched off") {
 		t.Errorf("%s: %s", got.State, got.Error)
+	}
+}
+
+func TestHowManyMachinesAreReadAtOnce(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := setup(t)
+	automatic := 1
+	if runtime.GOMAXPROCS(0) >= 4 {
+		automatic = 2
+	}
+	for _, c := range []struct{ configured, chosen, want int }{
+		{1, 0, automatic}, {5, 0, 5}, {5, 1, 1}, {1, 3, 3},
+	} {
+		s.cfg.ScanWorkers = c.configured
+		if err := s.SetParallel(ctx, c.chosen); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.Control(ctx); err != nil || got.Machines != c.want || got.Parallel != c.chosen {
+			t.Errorf("%+v: %+v %v", c, got, err)
+		}
+		taken := 0
+		for s.seat(ctx) {
+			taken++
+		}
+		s.seated.Store(0)
+		if taken != c.want {
+			t.Errorf("%+v: %d scans at once", c, taken)
+		}
+	}
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(1 << 30 / 10 * 7))
+	if n := s.machines(control{}); n != 1 {
+		t.Errorf("%d scans at once with 1 GB of memory", n)
 	}
 }

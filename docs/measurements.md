@@ -136,8 +136,37 @@ That is about 340 MB/s without rules, 245 MB/s with YARA and 80 MB/s with ClamAV
 would take about 2 to 3½ hours with YARA and 7 to 11 hours with ClamAV as well. This is extrapolated, not measured.
 It holds for a server on the same machine with fast disks. A gigabit network carries no more than about 120 MB/s, and
 hard disks, many small files or a small processor make it longer too. Files above 64 MB are not passed to the engines
-and go faster. Every older snapshot that is included adds the time for what changed in it. By default one machine is
-scanned after the other.
+and go faster. Every older snapshot that is included adds the time for what changed in it. These numbers are
+for one machine after the other.
+
+### All machines until the last one is done
+
+Four machines with 3 GB in all, made of public container images and generated pictures, as folders on a fast local disk.
+Every file is read and checked once. Snaphound and ClamAV shared the cores given; with two and four cores only two of
+the machines were scanned.
+
+| | Before | After |
+| --- | --- | --- |
+| 16 threads, YARA Forge and ClamAV | 147 s | 74 s |
+| 16 threads, YARA Forge | 31 s | 12 s |
+| 4 cores, YARA Forge and ClamAV | 53 s | 43 s |
+| 4 cores, YARA Forge | 10 s | 11 s |
+| 2 cores, YARA Forge and ClamAV | 83 s | 70 s |
+| 2 cores, YARA Forge | 15 s | 16 s |
+| Two machines with 500,000 small text files each, 16 threads, YARA Forge, 1 GB of memory | 505 s | 287 s |
+| The same without a memory limit | not measured | 208 s |
+
+*After* includes the ClamAV image on Debian of the new compose file. Verdicts, findings and counts were the same before
+and after. The processor sets the limit, so a server with two or four cores gains only with ClamAV; without it, the
+second or so more is the start of more programs. The rows with two and four cores were measured before the last two
+changes, larger batches for YARA and more cache for the database.
+
+Peak memory with 16 threads rose from 370 to 830 MB. With a limit of 1 GB, fewer programs run at once: it stayed below
+340 MB, and the first two rows took 82 and 23 s. ClamAV spends about the same time on a file of 1 KB as on one of
+100 KB, so with it the number of files counts more than their size.
+
+What was not measured is storage behind a network and hard disks. Where they are the limit, the engines wait and
+Snaphound gains less.
 
 ### Two million files
 

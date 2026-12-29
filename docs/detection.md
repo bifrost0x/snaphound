@@ -284,6 +284,11 @@ Snaphound goes on looking for new backups and reports missing ones, but **a bad 
 is read**. A pause is shown on every page, and after seven days without an end it stops the
 [signal to an outside monitor](notifications.md#if-snaphound-itself-stops).
 
+**Machines at the same time** is a number of its own on that page. *Automatic* means two on a server with at least four
+cores and 2 GB of memory for Snaphound, otherwise one. All scans share the signature engines, which use the processor
+fully with one machine already, so a higher number mostly helps when the storage or the network is slow. It also takes
+more memory.
+
 *Checks and settings → Automatic scans* on the page of a machine leaves that machine out until somebody asks.
 
 **Scan now** on the page *Scans*, on a machine or on a backup looks for new backups and scans what waits, whatever the

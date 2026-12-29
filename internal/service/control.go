@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"time"
@@ -102,6 +104,9 @@ type control struct {
 	Window      *Window    `json:"window,omitempty"`
 	PausedAt    *time.Time `json:"paused_at,omitempty"`
 	PausedUntil *time.Time `json:"paused_until,omitempty"`
+	// Parallel is how many machines are read at the same time, 0 for a number
+	// that fits this server.
+	Parallel int `json:"parallel,omitempty"`
 	// ChangedAt is when somebody changed any of it last.
 	ChangedAt time.Time `json:"changed_at,omitzero"`
 }
@@ -134,6 +139,56 @@ type Control struct {
 	// they are, and during a pause that somebody has to end.
 	Open bool       `json:"open"`
 	Next *time.Time `json:"next"`
+	// Parallel is how many machines somebody wants read at the same time, 0 for
+	// automatic, and Machines how many that means now.
+	Parallel int `json:"parallel"`
+	Machines int `json:"machines"`
+}
+
+// MaxParallel is the largest number of machines read at the same time.
+const MaxParallel = 16
+
+// machines returns how many machines are read at the same time. The signature
+// engines keep the processor busy with one already. A second one uses the time
+// in which the first waits for its storage or for its last files, but the lists
+// of two machines with millions of files need more than 1 GB of memory.
+func (s *Service) machines(c control) int {
+	switch {
+	case c.Parallel > 0:
+		return c.Parallel
+	case s.cfg.ScanWorkers > 1:
+		return s.cfg.ScanWorkers
+	case runtime.GOMAXPROCS(0) >= 4 && debug.SetMemoryLimit(-1) >= 2<<30/10*7:
+		return 2
+	}
+	return 1
+}
+
+// SetParallel changes how many machines are read at the same time; 0 leaves it
+// to Snaphound. Scans that run already are finished.
+func (s *Service) SetParallel(ctx context.Context, n int) error {
+	return s.changeControl(ctx, func(c *control) { c.Parallel = n })
+}
+
+// seat takes one of the places for scans, if one is free. The caller gives it
+// back by lowering seated.
+func (s *Service) seat(ctx context.Context) bool {
+	c, err := s.loadControl(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.Log.Error("read how much to scan at the same time", "error", err)
+		}
+		return false
+	}
+	for limit := s.machines(c); ; {
+		n := s.seated.Load()
+		if int(n) >= limit {
+			return false
+		}
+		if s.seated.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
 }
 
 func (s *Service) loadControl(ctx context.Context) (control, error) {
@@ -172,7 +227,7 @@ func (s *Service) Control(ctx context.Context) (Control, error) {
 		return Control{}, err
 	}
 	now := time.Now()
-	out := Control{Window: c.Window, Paused: c.paused(now)}
+	out := Control{Window: c.Window, Paused: c.paused(now), Parallel: c.Parallel, Machines: s.machines(c)}
 	if out.Paused {
 		out.PausedUntil = c.PausedUntil
 	}

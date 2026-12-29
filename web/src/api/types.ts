@@ -370,6 +370,10 @@ export interface Control {
   paused_until: string | null;
   open: boolean;
   next: string | null;
+  /** How many machines somebody wants read at the same time, 0 for automatic. */
+  parallel: number;
+  /** How many that means now. */
+  machines: number;
 }
 
 export interface CheckMatch {

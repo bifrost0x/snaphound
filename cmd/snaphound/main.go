@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -102,24 +103,37 @@ type config struct {
 	LogLevel     slog.Level
 }
 
-// limitMemory tells the garbage collector about the limit of the container.
-// Without that it lets the heap double, and a scan of millions of files ends
-// with the container being killed. An explicit GOMEMLIMIT wins.
-func limitMemory(files ...string) {
+// limitMemory tells the garbage collector about the limit of the container, or
+// without one about the memory of the machine. Without that it lets the heap
+// double, and a scan of millions of files ends with the container being killed.
+// How much is read at the same time goes by the same number. An explicit
+// GOMEMLIMIT wins.
+func limitMemory(meminfo string, files ...string) {
 	if os.Getenv("GOMEMLIMIT") != "" {
 		return
+	}
+	limit := int64(math.MaxInt64)
+	if raw, err := os.ReadFile(meminfo); err == nil {
+		var kib int64
+		if _, err := fmt.Sscanf(string(raw), "MemTotal: %d kB", &kib); err == nil && kib > 0 {
+			limit = kib << 10
+		}
 	}
 	for _, file := range files {
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			continue
 		}
-		// The content is "max" without a limit. The rest is for the database
-		// and the programs that read the repositories.
-		if limit, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil {
-			debug.SetMemoryLimit(limit / 10 * 7)
+		// The content is "max" without a limit.
+		if n, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64); err == nil {
+			limit = min(limit, n)
 		}
-		return
+		break
+	}
+	// The rest is for the database, the files that wait for the engines and the
+	// programs that run beside.
+	if limit < math.MaxInt64 {
+		debug.SetMemoryLimit(limit / 10 * 7)
 	}
 }
 
@@ -291,7 +305,7 @@ func showSetupCode() error {
 
 func serve() error {
 	// The second file is where hosts with the older cgroup layout keep the limit.
-	limitMemory("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+	limitMemory("/proc/meminfo", "/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
 	self, err := os.Executable()
 	if err != nil {
 		return err

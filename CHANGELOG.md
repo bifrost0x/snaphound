@@ -45,6 +45,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Scans take less time until all machines are done, about half with ClamAV and with YARA on a server with 16 threads; on
+  small ones ClamAV gains and YARA alone does not. `docs/measurements.md` has the numbers.
+  - YARA and ClamAV get as many files at once as the server can work on, shared by all scans. Small files are examined
+    while the next ones are read. *Check again* and checking older files work the same way.
+  - Two machines are scanned at the same time on a server with at least four cores and 2 GB of memory.
+    `SNAPHOUND_SCAN_WORKERS=1` now leaves the number to Snaphound; choose 1 under *Scans → Machines at the same time*
+    for one after the other. A higher value stays as it is.
+  - The compose file uses `clamav/clamav-debian`, which checks small files about twice as fast and also exists for ARM.
+    **Take over the new `compose.yaml` when you update** to get it; the old one keeps working.
+  - A scan uses more of the processor and more memory, in the test up to 830 instead of 370 MB. How much
+    goes by the memory limit of the container, or by the memory of the server if there is none.
 - *Home* names machines on the list of those that should have a backup and have none, and is not green while there are any.
   Before, only the page *Machines* and one alert did.
 - The alert about a bad backup says when the last clean one was taken and asks to keep it from being deleted. Its link leads

@@ -5,7 +5,7 @@ import type { Control, Scans as ScansData, ScanWindow } from '../api/types';
 import { CheckButton, CheckList, useCommand } from '../components/Checks';
 import { useFeedback } from '../components/Dialog';
 import { visible } from '../components/text';
-import { Async, Button, DateTime, Notice, PageHeader, Panel, RelativeTime, SnapshotBadge, TextField } from '../components/ui';
+import { Async, Button, DateTime, Notice, PageHeader, Panel, RelativeTime, SelectField, SnapshotBadge, TextField } from '../components/ui';
 import { formatNumber, plural } from '../lib/format';
 import { controlText, waitText, weekdays, windowText } from '../lib/scans';
 import { useIsAdmin } from '../lib/session';
@@ -145,6 +145,22 @@ function ControlPanel({ control: c, onChanged }: { control: Control; onChanged: 
           Outside the hours you set and during a pause Snaphound still looks for new backups and reports missing ones, but reads none. A bad
           backup is noticed later then. A pause also holds back what you asked for before it. What you start afterwards runs at any time.
         </p>
+        <div className="machines-at-once">
+          <SelectField
+            label="Machines at the same time"
+            help="More of them help when the storage or the network is slow. ClamAV and YARA use the processor as well as they can either way."
+            disabled={!isAdmin || !!busy}
+            value={c.parallel}
+            onChange={(e) => run('/scans/parallel', 'Saved', { machines: Number(e.target.value) })}
+          >
+            <option value={0}>Automatic{c.parallel === 0 ? `, now ${c.machines}` : ''}</option>
+            {Array.from({ length: 16 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i + 1}
+              </option>
+            ))}
+          </SelectField>
+        </div>
       </div>
     </Panel>
   );

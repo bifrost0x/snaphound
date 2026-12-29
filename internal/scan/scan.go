@@ -3,6 +3,7 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
+	"runtime"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/semaphore"
 
 	"github.com/bifrost0x/snaphound/internal/analyze"
 	"github.com/bifrost0x/snaphound/internal/engine"
@@ -30,12 +34,14 @@ type Options struct {
 	// SpoolDir receives the files waiting for the signature engines. It
 	// should be on volatile, non-executable storage.
 	SpoolDir string
+	// SpoolRoom is how many bytes may wait there, for all scans together.
+	SpoolRoom int64
 }
 
 const (
 	manifestBatch = 2000
 	analysisBatch = 500
-	spoolFiles    = 200
+	spoolFiles    = 500 // each batch makes yara load all rules again
 	spoolBytes    = 64 << 20
 	maxSensitive  = 500
 	maxNotes      = 50
@@ -49,6 +55,10 @@ type Scanner struct {
 	Engines *engine.Manager
 	Options Options
 	Log     *slog.Logger
+
+	roomOnce sync.Once
+	room     *semaphore.Weighted
+	roomSize int64
 }
 
 // Scan reads one snapshot through src and commits the result. On error
@@ -237,18 +247,16 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 	all := wanted == facts.Files
 
 	useEngines := set.Active() && kind == source.KindFiles
-	parent := ctx
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	chk := &checks{sc: sc, set: set, cancel: cancel, slots: make(chan struct{}, engineWorkers)}
-	defer chk.wg.Wait()
-	var sp *spool
-	if useEngines {
-		if sp, err = newSpool(sc.Options.SpoolDir); err != nil {
-			return nil, err
-		}
-		defer func() { sp.close() }()
-	}
+	var mu sync.Mutex
+	var refused, failed []string // digests the engines did not check
+	fd, ctx := sc.feed(ctx, func(ctx context.Context, sp *spool) error {
+		no, bad, err := sc.runEngines(ctx, set, sp, time.Time{})
+		mu.Lock()
+		defer mu.Unlock()
+		refused, failed = append(refused, no...), append(failed, bad...)
+		return err
+	})
+	defer fd.close()
 
 	results := make([]store.Analysed, 0, analysisBatch)
 	flush := func() error {
@@ -256,79 +264,32 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 		results = results[:0]
 		return err
 	}
-	scanSpool := func() error {
-		if sp == nil || len(sp.files) == 0 {
+
+	// record takes in what reading a file gave. The caller must own fd.
+	record := func(o examined) error {
+		if o.skipped {
+			results = append(results, store.Analysed{Path: o.Path, Flags: store.FlagSkipped})
 			return nil
 		}
-		next, err := newSpool(sc.Options.SpoolDir)
-		if err != nil {
-			return err
-		}
-		chk.start(ctx, sp)
-		sp = next
-		return nil
-	}
-
-	err = src.Contents(ctx, snap, want, all, func(e source.Entry, r io.Reader) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		an := analyze.New(sc.Options.Sensitive && kind == source.KindFiles)
-		an.Named(e.Path)
-		var w io.Writer = an
-		var whole *analyze.Checker
-		if kind == source.KindFiles {
-			if whole = analyze.NewChecker(e.Path); whole != nil {
-				defer whole.Close()
-				w = io.MultiWriter(an, whole)
-			}
-		}
-		var tmp *os.File
-		if sp != nil && e.Size <= sc.Options.EngineMaxSize {
-			if tmp, err = sp.create(); err != nil {
+		if o.body != nil {
+			tmp, err := fd.create(o.Size)
+			if err != nil {
 				return err
 			}
-			w = io.MultiWriter(w, tmp)
-		}
-		in := &readerErr{r: r}
-		n, err := io.Copy(w, io.LimitReader(in, sc.Options.MaxFileSize+1))
-		if tmp != nil {
+			o.tmp = tmp
+			_, err = tmp.Write(o.body)
 			if cerr := tmp.Close(); err == nil {
 				err = cerr
 			}
-		}
-		if err != nil {
-			if tmp != nil {
-				os.Remove(tmp.Name())
+			if err != nil {
+				fd.drop(tmp)
+				return fmt.Errorf("read %s: %w", o.Path, err)
 			}
-			// One damaged file must not cost the verdict on all others; it
-			// counts as unread. A broken archive stream ends the scan in
-			// the adapter.
-			if in.err != nil && ctx.Err() == nil {
-				return nil
-			}
-			return fmt.Errorf("read %s: %w", e.Path, err)
 		}
-		if n > sc.Options.MaxFileSize {
-			// Larger than the manifest claimed; treat as not analysed.
-			if tmp != nil {
-				os.Remove(tmp.Name())
-			}
-			results = append(results, store.Analysed{Path: e.Path, Flags: store.FlagSkipped})
-			return nil
-		}
-		if n != e.Size {
-			// The tool gave up halfway, or the file is not the one listed.
-			// Without a result it counts as unread.
-			if tmp != nil {
-				os.Remove(tmp.Name())
-			}
-			return nil
-		}
-		res := an.Finish(e.Path)
+		res := o.res
 		flags := store.FlagAnalysed
 		switch {
-		case tmp != nil:
+		case o.tmp != nil:
 			// The scan is not committed unless the engines get through;
 			// MarkUnchecked takes back what they did not check.
 			flags |= checkedBy(set)
@@ -336,11 +297,11 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 			flags |= store.FlagUnchecked
 		}
 		if kind == source.KindFiles && res.Type.Name == "data" && res.Size >= 4096 &&
-			res.HighFraction >= 0.9 && analyze.TypeMismatch(e.Path, res.Type) {
+			res.HighFraction >= 0.9 && analyze.TypeMismatch(o.Path, res.Type) {
 			flags |= store.FlagMismatch
 		}
 		results = append(results, store.Analysed{
-			Path: e.Path, ContentID: e.ContentID, SHA256: res.SHA256, Entropy: res.Entropy,
+			Path: o.Path, ContentID: o.ContentID, SHA256: res.SHA256, Entropy: res.Entropy,
 			HighFrac: res.HighFraction, Type: res.Type.Name, Flags: flags,
 		})
 		if len(res.Sensitive) > 0 && len(sensitive) < maxSensitive {
@@ -354,48 +315,166 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 			}
 			sensitive = append(sensitive, store.NewFinding{
 				Kind: store.KindSensitive, Severity: "info", Engine: "patterns", Rule: top,
-				Path: e.Path, SHA256: res.SHA256, Detail: detail,
+				Path: o.Path, SHA256: res.SHA256, Detail: detail,
 			})
 		}
-		if whole != nil && incomplete < maxIncomplete {
-			if bad := whole.Finish(); bad != nil {
-				incomplete++
-				sensitive = append(sensitive, incompleteFinding(e.Path, res.SHA256, bad))
-			}
+		if o.bad != nil && incomplete < maxIncomplete {
+			incomplete++
+			sensitive = append(sensitive, incompleteFinding(o.Path, res.SHA256, o.bad))
 		}
-		if tmp != nil {
-			sp.add(tmp.Name(), res.SHA256, n)
-			if len(sp.files) >= spoolFiles || sp.bytes >= spoolBytes {
-				if err := scanSpool(); err != nil {
-					return err
-				}
-			}
+		if o.tmp != nil && fd.add(o.tmp, res.SHA256, o.Size) {
+			fd.flush()
 		}
 		if len(results) >= analysisBatch {
 			return flush()
 		}
 		return nil
+	}
+
+	// Small files are examined by several goroutines while the next ones are
+	// read. Their results are recorded in the order of reading.
+	queue := make(chan chan examined, 2*examiners())
+	recorded := make(chan struct{})
+	go func() {
+		defer close(recorded)
+		for next := range queue {
+			// After a failure the rest is thrown away, so that the reading does
+			// not wait for a place in the queue.
+			if o := <-next; o.idle != nil {
+				close(o.idle)
+			} else if ctx.Err() == nil {
+				if err := record(o); err != nil {
+					fd.fail(err)
+				}
+			}
+		}
+	}()
+	err = src.Contents(ctx, snap, want, all, func(e source.Entry, r io.Reader) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if e.Size <= smallFile {
+			in := &readerErr{r: r}
+			body, err := io.ReadAll(io.LimitReader(in, e.Size+1))
+			if err != nil || int64(len(body)) != e.Size {
+				return ctx.Err() // counts as unread, see below
+			}
+			next := make(chan examined, 1)
+			queue <- next
+			go func() {
+				o, _, _ := sc.examine(e, kind, bytes.NewReader(body), io.Discard) // neither side can fail
+				if useEngines && e.Size <= sc.Options.EngineMaxSize {
+					o.body = body
+				}
+				next <- o
+			}()
+			return nil
+		}
+
+		// A large file is passed on while it is read. Until it is recorded, fd
+		// belongs to this goroutine.
+		next, idle := make(chan examined, 1), make(chan struct{})
+		next <- examined{idle: idle}
+		queue <- next
+		<-idle
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		w := io.Discard
+		var tmp *os.File
+		if useEngines && e.Size <= sc.Options.EngineMaxSize {
+			var err error
+			if tmp, err = fd.create(e.Size); err != nil {
+				return err
+			}
+			w = tmp
+		}
+		in := &readerErr{r: r}
+		o, n, err := sc.examine(e, kind, io.LimitReader(in, sc.Options.MaxFileSize+1), w)
+		o.tmp = tmp
+		if tmp != nil {
+			if cerr := tmp.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil || n != e.Size {
+				fd.drop(tmp)
+			}
+		}
+		switch {
+		case err != nil && in.err != nil && ctx.Err() == nil:
+			// One damaged file must not cost the verdict on all others; it
+			// counts as unread. A broken archive stream ends the scan in
+			// the adapter.
+			return nil
+		case err != nil:
+			return fmt.Errorf("read %s: %w", e.Path, err)
+		case n > sc.Options.MaxFileSize:
+			// Larger than the manifest claimed; treat as not analysed.
+			return record(examined{Entry: e, skipped: true})
+		case n != e.Size:
+			// The tool gave up halfway, or the file is not the one listed.
+			// Without a result it counts as unread.
+			return nil
+		}
+		return record(o)
 	})
+	close(queue)
+	<-recorded
 	if errors.Is(err, source.ErrNoContent) {
 		err = nil
 	}
-	if err != nil {
-		// Report the engine that failed, not the reading it interrupted.
-		if cause := context.Cause(ctx); cause != nil && parent.Err() == nil {
-			err = cause
-		}
-		return nil, err
-	}
-	if err := scanSpool(); err != nil {
-		return nil, err
-	}
-	if err := chk.wait(); err != nil {
+	if err := fd.finish(err); err != nil {
 		return nil, err
 	}
 	if err := flush(); err != nil {
 		return nil, err
 	}
-	return sensitive, sc.Store.MarkUnchecked(ctx, snapshotID, chk.refused, chk.failed)
+	return sensitive, sc.Store.MarkUnchecked(ctx, snapshotID, refused, failed)
+}
+
+// smallFile is the size up to which a file is read into memory and examined
+// beside the reading.
+const smallFile = 1 << 20
+
+// examiners is how many files are examined at the same time, give or take the
+// ones that wait to be recorded.
+func examiners() int { return min(runtime.GOMAXPROCS(0), 8) }
+
+// examined is what reading one file gave.
+type examined struct {
+	source.Entry
+	res     analyze.Result
+	bad     *analyze.Incomplete
+	body    []byte   // content that still has to get to the engines
+	tmp     *os.File // or the file it was written to
+	skipped bool     // larger than allowed
+	// idle is set instead of all others to learn when everything before is
+	// recorded.
+	idle chan struct{}
+}
+
+// examine reads the content of a file to its end, copies it to w and returns
+// how long it was.
+func (sc *Scanner) examine(e source.Entry, kind string, r io.Reader, w io.Writer) (o examined, n int64, err error) {
+	o.Entry = e
+	an := analyze.New(sc.Options.Sensitive && kind == source.KindFiles)
+	an.Named(e.Path)
+	w = io.MultiWriter(an, w)
+	var whole *analyze.Checker
+	if kind == source.KindFiles {
+		if whole = analyze.NewChecker(e.Path); whole != nil {
+			defer whole.Close()
+			w = io.MultiWriter(w, whole)
+		}
+	}
+	if n, err = io.Copy(w, r); err != nil || n != e.Size {
+		return o, n, err
+	}
+	o.res = an.Finish(e.Path)
+	if whole != nil {
+		o.bad = whole.Finish()
+	}
+	return o, n, nil
 }
 
 // incompleteFinding reports a dump, a database or an archive that is not
@@ -441,7 +520,7 @@ func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, s
 	pending := map[string]string{} // spool file name -> sha
 	for sha, name := range sp.files {
 		if known[sha] {
-			os.Remove(filepath.Join(sp.dir, name))
+			sp.drop(name)
 			continue
 		}
 		pending[name] = sha
@@ -449,7 +528,7 @@ func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, s
 	if len(pending) == 0 {
 		return nil, nil, nil
 	}
-	res, err := set.ScanDir(ctx, sp.dir)
+	res, err := set.ScanFreeing(ctx, sp.dir, sp.drop)
 	if err != nil {
 		return nil, nil, err
 	}

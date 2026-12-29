@@ -73,7 +73,7 @@ If files stay unreadable, snapshots get the verdict *Incomplete* instead of *Cle
 
 The compose file starts ClamAV next to Snaphound. It sleeps, without signatures and with next to no memory, until an
 administrator turns on *Protection → Virus scanner*. Then it downloads its signatures, which takes a few minutes, and
-needs about 2 GB of memory; scans wait until it answers. Switched off, it ends and sleeps again. The container asks
+needs about 2 GB of memory; scans wait until it answers. The image is `clamav/clamav-debian`, for amd64 and arm64. Switched off, it ends and sleeps again. The container asks
 Snaphound for the switch every 20 seconds at `/healthz`, inside the network of the stack.
 
 Once it answers, ClamAV checks the newest backup of each machine, also the files that were read before it was on. For
