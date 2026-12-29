@@ -6,7 +6,8 @@ export const tokenId = /^[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9_][A-Za-z0-9._-]*
 
 /**
  * Commands for the shell of a Proxmox Backup Server that give read access to
- * one datastore and to the list of tasks. Without a token ID they also create the user snaphound@pbs
+ * one datastore and to the list of tasks. Without a store they take the only one there is, or ask on the
+ * terminal which one it shall be. Without a token ID they also create the user snaphound@pbs
  * and its token "read"; with one they only set the rights for that token.
  *
  * They are pasted as they are, so everything a paste can break is avoided:
@@ -16,8 +17,21 @@ export const tokenId = /^[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9_][A-Za-z0-9._-]*
  * again is safe. Returns '' while a name is not valid.
  */
 export function tokenCommands(store: string, existing?: string): string {
-  if (!storeName.test(store) || (existing !== undefined && !tokenId.test(existing))) return '';
+  if ((store !== '' && !storeName.test(store)) || (existing !== undefined && !tokenId.test(existing))) return '';
   const [user, name] = (existing ?? 'snaphound@pbs!read').split('!') as [string, string];
+  const find = [
+    `set -- $(proxmox-backup-manager datastore list --output-format json | grep -o '"name":"[^"]*"' | cut -d '"' -f 4)`,
+    'case $# in',
+    '0) echo "There is no datastore on this server. Nothing was changed."; exit 1 ;;',
+    '1) store=$1 ;;',
+    '*)',
+    '  echo "Datastores: $*"',
+    `  printf 'Which one shall Snaphound read? '`,
+    // The commands come in over standard input, the answer from the terminal.
+    '  { read -r store < /dev/tty; } 2>/dev/null || { echo; echo "No answer. Nothing was changed."; exit 1; }',
+    '  ;;',
+    'esac',
+  ];
   const create = [
     `if proxmox-backup-manager user list --output-format json | grep -q '"userid":"${user}"'; then`,
     '  echo "The user $user exists already."',
@@ -45,7 +59,7 @@ export function tokenCommands(store: string, existing?: string): string {
   return [
     "bash <<'SNAPHOUND'",
     'set -eu',
-    `store='${store}'`,
+    ...(store === '' ? find : [`store='${store}'`]),
     `user='${user}'`,
     `token='${user}!${name}'`,
     'proxmox-backup-manager datastore show "$store" >/dev/null 2>&1 || {',

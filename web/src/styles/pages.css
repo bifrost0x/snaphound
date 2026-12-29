@@ -2190,6 +2190,10 @@ progress::-moz-progress-bar {
 
 /* Commands that are longer than what they are for */
 
+.commands .codebox {
+  background: var(--surface);
+}
+
 .commands .codebox code {
   max-height: 16rem;
   overflow-y: auto;

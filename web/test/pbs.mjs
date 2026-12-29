@@ -13,7 +13,14 @@ const fail = (text) => {
 };
 const expect = (ok, text) => ok || fail(text);
 // The shell ends with the status of the last command, which is not zero when the commands refuse to go on.
-const paste = (text) => spawnSync('docker', ['exec', '-i', container, 'bash', '-i'], { input: `${text}\n` }).stdout.toString();
+// "script" gives it a terminal, on which the commands ask for the datastore.
+const paste = (text, answer) =>
+  spawnSync('docker', ['exec', '-i', container, 'script', '-qc', 'bash -i', '/dev/null'], { input: `${text}\n${answer}\nexit\n`, timeout: 120_000 })
+    .stdout.toString()
+    .replaceAll('\r', '')
+    // The terminal repeats what is typed; the output comes after it.
+    .split('SNAPHOUND\n')
+    .pop();
 // The server lists the rights in no fixed order.
 const acl = () =>
   JSON.parse(execFileSync('docker', ['exec', container, 'proxmox-backup-manager', 'acl', 'list', '--output-format', 'json']).toString())
@@ -55,10 +62,8 @@ await page.getByLabel('Token secret').fill(bareSecret);
 await proceed();
 const hint = page.locator('.notice', { hasText: 'The token works, but may not read a datastore' });
 await hint.waitFor();
-expect((await hint.locator('.codebox').count()) === 0, 'commands are offered before the datastore has a name');
-await hint.getByLabel('Name of the datastore').fill('second');
 await fits('the hint with its commands');
-paste(await commands(hint));
+paste(await commands(hint), 'second');
 await proceed();
 const offered = () => page.getByLabel('Datastore', { exact: true }).locator('option').allInnerTexts();
 await page.getByLabel('Datastore', { exact: true }).waitFor();
@@ -66,23 +71,19 @@ expect((await offered()).join() === 'second', `the token with rights for "second
 
 // A new token from the commands of the page.
 await page.getByRole('button', { name: 'Use another token' }).click();
+await page.getByRole('button', { name: 'Copy commands' }).waitFor();
 const create = page.locator('details.more');
-const name = create.getByLabel('Name of the datastore');
-await name.fill('no');
-expect((await create.locator('.codebox').count()) === 0, 'commands are offered for a name that is not valid');
-await name.fill('nope');
 const before = acl();
-const refused = paste(await commands(create));
+const refused = paste(await commands(create), 'nope');
 expect(refused.includes('There is no datastore named nope'), `a wrong name is not reported: ${refused}`);
 expect(acl() === before, 'a wrong name changed the rights');
 
-await name.fill('second');
 await fits('the commands');
-const first = paste(await commands(create));
+const first = paste(await commands(create), 'second');
 const id = /^Token ID: +(\S+)$/m.exec(first)?.[1];
 const secret = /^Token secret: +(\S+)$/m.exec(first)?.[1];
 expect(id === 'snaphound@pbs!read' && secret, `the first run printed no token: ${first}`);
-const again = paste(await commands(create));
+const again = paste(await commands(create), 'second');
 expect(again.includes('existed already') && !again.includes('Token secret:'), `the second run: ${again}`);
 
 await page.getByLabel('Token ID').fill(id);

@@ -153,7 +153,7 @@ test('a backup without an alarm of its own names the one it comes from', () => {
 });
 
 test('commands for a backup server are offered only for names that cannot break them', () => {
-  for (const name of ['', 'ab', 'DATASTORE name', "x'; reboot", 'a$(id)', '-rf', 'a'.repeat(33), 'tank\nreboot']) {
+  for (const name of ['ab', 'DATASTORE name', "x'; reboot", 'a$(id)', '-rf', 'a'.repeat(33), 'tank\nreboot']) {
     assert.equal(tokenCommands(name), '', name);
   }
   for (const id of ['snaphound@pbs', "a@pbs!b'c", 'a@pbs!b c', 'a b@pbs!c', '$(id)@pbs!x']) {
@@ -165,6 +165,9 @@ test('commands for a backup server are offered only for names that cannot break 
   assert.ok(made.includes("store='tank_1.old-2'") && made.includes('generate-token'));
   // An interactive bash reads "!" outside single quotes as a reference to its history.
   assert.equal(made.replace(/'[^']*'/g, '').includes('!'), false);
+  const asked = tokenCommands('');
+  assert.ok(asked.includes('datastore list --output-format json') && asked.includes('/dev/tty') && !asked.includes("store=''"));
+  assert.equal(asked.replace(/'[^']*'/g, '').includes('!'), false);
   const granted = tokenCommands('main', 'backup@pam!nightly');
   assert.ok(granted.includes("token='backup@pam!nightly'") && !granted.includes('generate-token') && !granted.includes('user create'));
 });
