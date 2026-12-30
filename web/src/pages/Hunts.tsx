@@ -212,7 +212,7 @@ export function HuntForm() {
             disabled={engines && !engines.yara_available}
             help={
               engines && !engines.yara_available
-                ? 'YARA is not installed on this server, so this search is not possible.'
+                ? 'YARA-X is not installed on this server, so this search is not possible.'
                 : 'Reads the backed-up files. With large backups this can take hours.'
             }
             value={yara}

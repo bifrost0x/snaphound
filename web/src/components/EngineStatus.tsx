@@ -42,7 +42,7 @@ export function EngineList({ engines }: { engines: Engines }) {
       </ul>
       {!engines.yara_available && !engines.clamav_available && (
         <p className="help">
-          No signature engine is available. Encryption anomalies and hash lists still work; install YARA or connect ClamAV to match file
+          No signature engine is available. Encryption anomalies and hash lists still work; install YARA-X or connect ClamAV to match file
           contents as well.
         </p>
       )}

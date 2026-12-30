@@ -44,8 +44,8 @@ func TestUnpackFeed(t *testing.T) {
 }
 
 func TestFeedIsUsedAndABadUpdateIsNot(t *testing.T) {
-	if !execx.Available("yara") {
-		t.Skip("yara is not installed")
+	if !execx.Available("yr") {
+		t.Skip("YARA-X is not installed")
 	}
 	svc, _, _ := setup(t)
 	ctx := context.Background()

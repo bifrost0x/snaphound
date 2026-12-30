@@ -259,7 +259,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request, _ *principal) er
 			tools[t] = execx.Available(t)
 		}
 	}
-	tools["yara"] = execx.Available("yara")
+	tools["yara"] = execx.Available("yr")
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"version": s.opt.Version, "engines": s.Svc.Engines.Status(), "tools": tools,
 		"uptime_sec": int(time.Since(s.started).Seconds()),
@@ -1073,6 +1073,9 @@ func (s *Server) createSource(w http.ResponseWriter, r *http.Request, p *princip
 	ctx := r.Context()
 	id, err := s.Store.CreateSource(ctx, store.Source{Name: in.Name, Kind: in.Kind, Config: config,
 		IntervalSec: in.IntervalSec, Backfill: in.Backfill, Enabled: in.Enabled})
+	if errors.Is(err, store.ErrConflict) {
+		return &httpError{http.StatusConflict, fmt.Sprintf("%q is connected already. If this is another backup, give it a name of its own under More options", in.Name)}
+	}
 	if err != nil {
 		return err
 	}

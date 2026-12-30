@@ -78,6 +78,10 @@ func startSFTP(t *testing.T, hostKey ssh.Signer) *sftpServer {
 			}
 			return nil, errors.New("no")
 		},
+		// Refuses without a question, as OpenSSH does without PAM.
+		KeyboardInteractiveCallback: func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			return nil, errors.New("no")
+		},
 		PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 			if string(k.Marshal()) == string(allowed.Marshal()) {
 				return nil, nil

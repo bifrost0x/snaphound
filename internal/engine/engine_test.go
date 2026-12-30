@@ -247,14 +247,13 @@ func TestTheStateIsReadableDuringABuild(t *testing.T) {
 	<-built
 }
 
-// One slow file must not hide the files after it: yara exits with 0 and does
-// not mention what it left out.
+// One slow file must not hide the files after it.
 func TestYaraTimeoutIsNotClean(t *testing.T) {
-	if !execx.Available("yara") {
-		t.Skip("yara is not installed")
+	if !execx.Available("yr") {
+		t.Skip("YARA-X is not installed")
 	}
-	yaraDirLimit, yaraFileLimit = 2*time.Second, 2*time.Second
-	defer func() { yaraDirLimit, yaraFileLimit = 10*time.Minute, time.Minute }()
+	yaraFileLimit = 2 * time.Second
+	defer func() { yaraFileLimit = time.Minute }()
 	m := NewManager(t.TempDir(), "")
 	set, err := m.Build(context.Background(), []string{
 		`rule slow { condition: uint8(0) == 0x53 and for all i in (0..400000000) : ( uint8(i % 1000) != 300 ) }
@@ -378,8 +377,8 @@ rule SUSP_Mine
 	if !weak["SUSP_Odd"] || !weak["SUSP_Mine"] || weak["MAL_Bad"] || weak["helper"] || !weak["VENDOR_Hacktool_Socat_Strings"] || len(weak) != 3 {
 		t.Errorf("weak rules: %v", weak)
 	}
-	if !execx.Available("yara") {
-		t.Skip("yara is not installed")
+	if !execx.Available("yr") {
+		t.Skip("YARA-X is not installed")
 	}
 	m := NewManager(t.TempDir(), "")
 	set, err := m.Build(context.Background(), []string{"rule SUSP_Mine { condition: false }"}, feed)
@@ -393,20 +392,20 @@ rule SUSP_Mine
 
 func TestAMatchOfNothingButLooseStringsIsWeak(t *testing.T) {
 	loose := []string{"$a", "$f9"}
-	for out, want := range map[string]bool{
-		"Rule /f\n0x10:$a: 61 61\n0x40:$f9: Cached\n": true,
-		"Rule /f\n0x10:$a: 61 61\n0x40:$b: 62\n":      false,
-		"Rule /f\n0x10:$a1: 61\n":                     false,
-		"Rule /f\n":                                   false,
-		"":                                            false,
-		"Rule /f\n0x10\n":                             false,
+	for strs, want := range map[string]bool{
+		`{"identifier":"$a"},{"identifier":"$f9"}`: true,
+		`{"identifier":"$a"},{"identifier":"$b"}`:  false,
+		`{"identifier":"$a1"}`:                     false,
+		``:                                         false,
+		`{"identifier":`:                           false,
 	} {
-		if got := onlyLoose([]byte(out), loose); got != want {
-			t.Errorf("onlyLoose(%q) = %v, want %v", out, got, want)
+		out := `{"path":"/f","rules":[{"identifier":"Other","strings":[{"identifier":"$z"}]},{"identifier":"Rule","strings":[` + strs + `]}]}`
+		if got := onlyLoose([]byte(out), "Rule", loose); got != want {
+			t.Errorf("onlyLoose(%s) = %v, want %v", strs, got, want)
 		}
 	}
-	if !execx.Available("yara") {
-		t.Skip("yara is not installed")
+	if !execx.Available("yr") {
+		t.Skip("YARA-X is not installed")
 	}
 	looseStrings["Loose_Rule"] = []string{"$a"}
 	t.Cleanup(func() { delete(looseStrings, "Loose_Rule") })
@@ -542,8 +541,8 @@ func TestYaraFitsIntoTheMemory(t *testing.T) {
 		heap  int64
 		want  int
 	}{
-		{1, math.MaxInt64, 1}, {4, math.MaxInt64, 2}, {64, math.MaxInt64, 8},
-		{16, gib / 10 * 7, 3}, {16, gib / 40 * 7, 1}, {16, 4 * gib / 10 * 7, 8},
+		{1, math.MaxInt64, 1}, {4, math.MaxInt64, 1}, {8, math.MaxInt64, 2}, {64, math.MaxInt64, 4},
+		{16, gib / 10 * 7, 1}, {16, 2 * gib / 10 * 7, 2}, {16, gib / 40 * 7, 1}, {16, 4 * gib / 10 * 7, 4},
 	} {
 		if got := yaraRuns(c.cores, c.heap); got != c.want {
 			t.Errorf("%d cores, heap of %d: %d runs, want %d", c.cores, c.heap, got, c.want)

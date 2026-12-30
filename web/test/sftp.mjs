@@ -31,7 +31,7 @@ for (const width of [390, 1440]) {
   const proceed = () => page.getByRole('button', { name: 'Continue' }).click();
 
   await page.goto('/sources/new?kind=dir');
-  await page.getByRole('radio', { name: 'On another machine (SFTP)' }).check();
+  await page.getByRole('radio', { name: 'On another machine' }).check();
   const address = page.getByLabel('Address of the machine');
   await address.fill('nowhere.invalid');
   await proceed();
@@ -47,9 +47,9 @@ for (const width of [390, 1440]) {
   await page.getByRole('button', { name: 'It is the same' }).click();
 
   await page.getByLabel('User', { exact: true }).fill('repo');
-  await page.getByLabel('Password', { exact: true }).fill('wrong');
+  await page.locator('input[type=password]').fill('wrong');
   await proceed();
-  await page.getByText('The login did not work').waitFor();
+  await page.getByText('did not accept the login of repo').waitFor();
   await look('a wrong password');
   await page.getByRole('radio', { name: 'SSH key' }).check();
   await page.getByLabel('SSH private key').fill(key);
@@ -67,7 +67,8 @@ for (const width of [390, 1440]) {
   await page.getByRole('button', { name: 'Use', exact: true }).click();
   await look('the folder that was chosen');
   await page.getByRole('button', { name: 'Check and connect' }).click();
-  await page.getByText('Connected. The first scan starts now.').waitFor();
+  // The second time the same folder is there already.
+  await page.getByText(width === 390 ? 'Connected. The first scan starts now.' : 'is connected already').waitFor();
   await context.close();
 }
 await browser.close();

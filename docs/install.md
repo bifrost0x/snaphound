@@ -158,7 +158,7 @@ cd deploy
 ./install.sh --binary ../snaphound
 ```
 
-The script installs Borg, YARA and the SSH client from Debian, restic and Kopia from their releases with a
+The script installs Borg and the SSH client from Debian, restic, Kopia and YARA-X from their releases with a
 pinned checksum, and a sandboxed systemd service. Settings live in `/etc/snaphound/snaphound.env`. Run it again to
 update. `snaphound setup-code` shows the setup code again. `ProtectHome` hides `/home`; keep repositories elsewhere or add a drop-in with `BindReadOnlyPaths=`.
 

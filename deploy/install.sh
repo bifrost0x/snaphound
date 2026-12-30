@@ -12,10 +12,13 @@ set -euo pipefail
 repo=bifrost0x/snaphound
 restic_version=0.20.0
 kopia_version=0.23.1
+yara_x_version=1.25.0
 restic_amd64=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
 restic_arm64=1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef
 kopia_amd64=416d0f84a3dbb321a8b2d8f0997b1a0a6e915babe79ee76fa6e4d2bd1e1c5178
 kopia_arm64=a4ffbc019e0b0f932e2632054e73ec521dc1e80172a00095369c53ecf4e5a6cb
+yara_x_amd64=d41f47bf8f22fd68c70ca4d72c1d26276a81b247b23afb48acc19944ac2a3cd8
+yara_x_arm64=06d73202cfccaa842c883083988812fe1e484241f563f41a2c0bfcd2d33a51c4
 
 die() { echo "install: $*" >&2; exit 1; }
 
@@ -40,14 +43,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 arch=$(dpkg --print-architecture)
 case $arch in
-  amd64) rsum=$restic_amd64 ksum=$kopia_amd64 karch=x64 ;;
-  arm64) rsum=$restic_arm64 ksum=$kopia_arm64 karch=arm64 ;;
+  amd64) rsum=$restic_amd64 ksum=$kopia_amd64 karch=x64 ysum=$yara_x_amd64 yarch=x86_64 ;;
+  arm64) rsum=$restic_arm64 ksum=$kopia_arm64 karch=arm64 ysum=$yara_x_arm64 yarch=aarch64 ;;
   *) die "unsupported architecture $arch" ;;
 esac
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q --no-install-recommends ca-certificates curl bzip2 borgbackup yara openssh-client
+apt-get install -y -q --no-install-recommends ca-certificates curl bzip2 borgbackup openssh-client
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -64,6 +67,12 @@ if ! grep -q "^$kopia_version " <<< "$(/usr/local/bin/kopia --version 2>/dev/nul
   echo "$ksum  $tmp/kopia.tgz" | sha256sum -c --quiet -
   tar -xzf "$tmp/kopia.tgz" --strip-components=1 -C "$tmp" "kopia-$kopia_version-linux-$karch/kopia"
   install -m 0755 "$tmp/kopia" /usr/local/bin/kopia
+fi
+if ! grep -q " $yara_x_version\$" <<< "$(/usr/local/bin/yr --version 2>/dev/null)"; then
+  fetch "https://github.com/VirusTotal/yara-x/releases/download/v$yara_x_version/yara-x-v$yara_x_version-$yarch-unknown-linux-gnu.tar.gz" "$tmp/yara-x.tgz"
+  echo "$ysum  $tmp/yara-x.tgz" | sha256sum -c --quiet -
+  tar -xzf "$tmp/yara-x.tgz" -C "$tmp" yr
+  install -m 0755 "$tmp/yr" /usr/local/bin/yr
 fi
 
 if [ -z "$binary" ]; then

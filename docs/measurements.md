@@ -168,6 +168,25 @@ Peak memory with 16 threads rose from 370 to 830 MB. With a limit of 1 GB, fewer
 it loads new signatures. It spends about the same time on a file of 1 KB as on one of 100 KB, so with it the number of
 files counts more than their size.
 
+On 2026-12-30 the same data was scanned again, once with YARA 4 and once with YARA-X, which runs the rules since. The
+rules were YARA Forge Core of 2026-12-27 and everything else was the same:
+
+| | YARA 4 | YARA-X |
+| --- | --- | --- |
+| 16 threads, YARA Forge | 13 s | 9 s |
+| 4 cores, YARA Forge | 10 s | 6 s |
+| 2 cores, YARA Forge | 15 s | 10 s |
+| 16 threads, YARA Forge, 1 GB of memory | 23 s | 15 s |
+| Two machines with 500,000 small text files each, 16 threads, YARA Forge, 1 GB of memory | 273 s | 210 s |
+| 16 threads, YARA Forge and ClamAV | 80 s | 75 s |
+| 4 cores, YARA Forge and ClamAV | 46 s | 41 s |
+| 2 cores, YARA Forge and ClamAV | 74 s | 69 s |
+
+Verdicts, findings and counts were the same in every row. The two programs were also compared directly: on 206,000
+files of a Linux workstation, and on 5,091 files made from the strings and file headers of the rules, one for each rule.
+There 4,428 of the rules matched, and both programs reported the same 4,620 matches. With 16 threads the peak memory was
+between 550 and 620 MB instead of 830 MB.
+
 What was not measured is storage behind a network and hard disks. Where they are the limit, the engines wait and
 Snaphound gains less.
 

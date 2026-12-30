@@ -84,7 +84,7 @@ export function SFTPSetup({ kind, state, back, children }: { kind: SourceKind; s
             autoComplete="off"
             spellCheck={false}
             placeholder="nas.lan or 192.168.1.20"
-            help="Snaphound reads over SSH, which has to be switched on there."
+            help="Snaphound reads over SSH (SFTP), which has to be switched on there."
             value={host}
             onChange={(e) => setMachine('host', e.target.value)}
           />
@@ -153,6 +153,7 @@ export function SFTPSetup({ kind, state, back, children }: { kind: SourceKind; s
                     onChange={() => {
                       setValue(key ? 'password' : 'ssh_key', '');
                       setWithKey(key);
+                      setError('');
                     }}
                   />
                   <span>{key ? 'SSH key' : 'Password'}</span>

@@ -49,8 +49,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Scans take less time until all machines are done, about half with ClamAV and with YARA on a server with 16 threads; on
-  small ones ClamAV gains and YARA alone does not. `docs/measurements.md` has the numbers.
+- YARA rules run in YARA-X, the successor of YARA 4. In the measurements it found exactly the same and scans with
+  YARA alone took about a third less time. Both YARA rules and ClamAV stay optional, each with its own switch.
+  - Without the container **run `install.sh` of this release when you update**. It installs YARA-X; with only the program
+    replaced, scans wait as long as YARA rules are on.
+  - YARA-X is stricter than YARA 4 with a few rules. The public rules are not affected. An own rule it does not accept is
+    named on *Home*, and scans wait until you correct it or switch it off.
+- Scans take less time until all machines are done. On a server with 16 threads it was half the time with ClamAV and a
+  third with YARA alone; small servers gain less. `docs/measurements.md` has the numbers.
   - YARA and ClamAV get as many files at once as the server can work on, shared by all scans. Small files are examined
     while the next ones are read. *Check again* and checking older files work the same way.
   - Two machines are scanned at the same time on a server with at least four cores and 2 GB of memory.
@@ -59,7 +65,7 @@ All notable changes to this project are documented here. The format follows
   - In the compose file ClamAV checks small files almost twice as fast. Its container loads the package `mimalloc2` and
     the security updates of its system from cdn.alpinelinux.org when it is switched on, and starts without them if that
     fails. **Take over the new `compose.yaml` when you update** to get this; the old one keeps working.
-  - A scan uses more of the processor and more memory, in the test up to 830 instead of 370 MB. How much
+  - A scan uses more of the processor and more memory, in the test up to 710 instead of 370 MB. How much
     goes by the memory limit of the container, or by the memory of the server if there is none.
 - *Home* names machines on the list of those that should have a backup and have none, and is not green while there are any.
   Before, only the page *Machines* and one alert did.

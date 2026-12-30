@@ -147,7 +147,7 @@ An empty root is reported as an error, because a missing mount looks the same.
 
 ## Folders on another machine
 
-Snapshot directories and Proxmox VE dumps can be on a NAS or another server. Choose *On another machine (SFTP)*, compare
+Snapshot directories and Proxmox VE dumps can be on a NAS or another server. Choose *On another machine*, compare
 the fingerprint of the machine with the one it prints itself, sign in and pick the folder from the list. Nothing is
 installed there and nothing has to be mounted; the machine needs SSH with SFTP, as every Linux server and most NAS
 systems have.

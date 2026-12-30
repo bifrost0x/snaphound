@@ -15,8 +15,8 @@ import (
 
 // Several batches are checked while the reading goes on. None may get lost.
 func TestEveryBatchIsChecked(t *testing.T) {
-	if !execx.Available("yara") {
-		t.Skip("yara is not installed")
+	if !execx.Available("yr") {
+		t.Skip("YARA-X is not installed")
 	}
 	f := newFixture(t)
 	ctx := context.Background()

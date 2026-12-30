@@ -29,7 +29,7 @@ const (
 
 var folderPlaces = []Place{
 	{ID: "filesystem", Label: "On this server"},
-	{ID: "sftp", Label: "On another machine (SFTP)"},
+	{ID: "sftp", Label: "On another machine"},
 }
 
 // placeFields are the fields of a source that reads a folder here or elsewhere.
@@ -189,7 +189,9 @@ func (l *sftpLogin) dial(ctx context.Context) (*sftpConn, error) {
 		return nil, wrong
 	case errors.As(err, &none) && strings.Contains(err.Error(), "host key"):
 		return nil, fmt.Errorf("the machine no longer has a host key of the confirmed kind (%s): %w", l.hostKey.Type(), err)
-	case err != nil && strings.Contains(err.Error(), "unable to authenticate"):
+	case err != nil && (strings.Contains(err.Error(), "unable to authenticate") ||
+		// What a refusal of the password dialogue looks like.
+		strings.Contains(err.Error(), "unexpected message type 51 (expected 60)")):
 		return nil, fmt.Errorf("%s did not accept the login of %s; check the user, the password or the SSH key", l.host, l.user)
 	case err != nil:
 		return nil, fmt.Errorf("connect to %s: %w", l.host, err)

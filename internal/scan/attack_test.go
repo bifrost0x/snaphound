@@ -148,8 +148,8 @@ func TestSlowEncryptionAddsUp(t *testing.T) {
 }
 
 func TestWeakRulesDoNotInfect(t *testing.T) {
-	if !execx.Available("yara") {
-		t.Skip("yara is not installed")
+	if !execx.Available("yr") {
+		t.Skip("YARA-X is not installed")
 	}
 	for _, tc := range []struct {
 		mark, verdict, kind string
