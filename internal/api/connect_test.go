@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -95,6 +96,8 @@ func TestConnectingIsForAdministrators(t *testing.T) {
 		{"GET", "/api/v1/sources/discover", nil},
 		{"POST", "/api/v1/sources/pbs/certificate", server},
 		{"POST", "/api/v1/sources/pbs/datastores", server},
+		{"POST", "/api/v1/sources/sftp/hostkey", map[string]string{"host": "127.0.0.1"}},
+		{"POST", "/api/v1/sources/sftp/folders", map[string]string{"host": "127.0.0.1"}},
 	} {
 		if code := viewer.do(c.method, c.path, c.body, nil); code != 403 {
 			t.Errorf("viewer %s: %d", c.path, code)
@@ -141,5 +144,31 @@ func TestDatastoresNeedTheConfirmedCertificate(t *testing.T) {
 	var got struct{ Datastores []string }
 	if code := e.do("POST", "/api/v1/sources/pbs/datastores", in, &got); code != 200 || len(got.Datastores) != 1 || got.Datastores[0] != "main" {
 		t.Fatalf("datastores: %d %+v", code, got)
+	}
+}
+
+func TestALoginIsNotKeptForAnotherMachine(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	const password = "synthetic-password"
+	values := map[string]string{"storage": "sftp", "host": "nas.invalid", "username": "scan", "path": "/srv/backups", "password": password,
+		"host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"}
+	var created map[string]any
+	if code := e.do("POST", "/api/v1/sources", map[string]any{"name": "nas", "kind": "dir", "values": values}, &created); code != 201 {
+		t.Fatalf("create: %d %v", code, created)
+	}
+	if raw, _ := json.Marshal(created); strings.Contains(string(raw), password) {
+		t.Error("the password is handed out again")
+	}
+	url := fmt.Sprintf("/api/v1/sources/%v", created["id"])
+	delete(values, "password")
+	for _, change := range []struct {
+		key, value string
+		code       int
+	}{{"path", "/srv/other", 200}, {"host", "elsewhere.invalid", 400}} {
+		values[change.key] = change.value
+		if code := e.do("PUT", url, map[string]any{"name": "nas", "values": values}, nil); code != change.code {
+			t.Errorf("%s changed: %d, want %d", change.key, code, change.code)
+		}
 	}
 }

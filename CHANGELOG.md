@@ -42,6 +42,10 @@ All notable changes to this project are documented here. The format follows
 - YARA or ClamAV switched on after the first scan now also checks the files that were read before. They are read once
   more in the newest backup of each machine; until now only new and changed files were checked, so a file that never
   changes was never seen. After the update this happens once where an engine is on.
+- Folders with snapshots and Proxmox VE dumps can be on another machine, such as a NAS or the Proxmox host. Snaphound
+  reads them over SFTP: enter the address, compare the fingerprint, sign in with a password or an SSH key and choose the
+  folder from the list. Nothing in the compose file changes, and connected folders stay as they are.
+- The folder list finds the hidden snapshots of a ZFS dataset (`.zfs/snapshot`).
 
 ### Changed
 
@@ -136,6 +140,9 @@ All notable changes to this project are documented here. The format follows
 - Files with holes in archives of the old GNU tar format were left out of the scan of Proxmox VE dumps.
 - The health check of the container failed when `SNAPHOUND_LISTEN` names an address other than the local one.
 - The address of a Proxmox Backup Server can be typed with `https://`, not only pasted.
+- A Kopia repository on another machine showed the disk usage and the access rights of a folder of the same name on this
+  server, if there was one.
+- With no folder handed to the container, choosing a folder offered the empty `/backups`. It now says what to do.
 - While choosing the folder of a backup, one that cannot be read no longer leaves you without a way back.
 - ntfy and webhooks say what to check when the name of the server cannot be resolved, as the other channels do.
 - *Home* said *0 of 1 machines are clean* for a single machine whose findings have been seen.

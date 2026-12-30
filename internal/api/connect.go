@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/source"
@@ -36,8 +35,8 @@ func (s *Server) discoverSources(w http.ResponseWriter, r *http.Request, _ *prin
 	return nil
 }
 
-// connected tells which local folders and which datastores a source reads
-// already.
+// connected tells which folders and which datastores a source reads already.
+// Those on other machines are named by source.SFTPKey.
 func (s *Server) connected(ctx context.Context) (folders, stores map[string]bool, err error) {
 	existing, err := s.Store.Sources(ctx)
 	if err != nil {
@@ -45,10 +44,10 @@ func (s *Server) connected(ctx context.Context) (folders, stores map[string]bool
 	}
 	folders, stores = map[string]bool{}, map[string]bool{}
 	for _, src := range existing {
-		for _, key := range []string{"path", "repository"} {
-			if p := src.Config[key]; p != "" {
-				folders[realPath(strings.TrimPrefix(p, "local:"))] = true
-			}
+		if p := source.LocalDir(src.Config); p != "" {
+			folders[realPath(p)] = true
+		} else if key := source.SFTPKey(src.Config, src.Config["path"]); key != "" {
+			folders[key] = true
 		}
 		if src.Kind == "pbs" {
 			stores[src.Config["datastore"]] = true
@@ -72,21 +71,26 @@ func (s *Server) browseFolders(w http.ResponseWriter, r *http.Request, _ *princi
 	if err != nil {
 		return err
 	}
+	s.writeFolders(w, list, func(p string) bool { return used[p] })
+	return nil
+}
+
+func (s *Server) writeFolders(w http.ResponseWriter, list source.Folders, used func(string) bool) {
 	connected := []string{}
-	for _, f := range list.Folders {
-		if used[f.Path] {
-			connected = append(connected, f.Path)
+	add := func(p string, found *source.Found) {
+		if used(p) || found != nil && used(found.Path) {
+			connected = append(connected, p)
 		}
 	}
-	if used[list.Path] {
-		connected = append(connected, list.Path)
+	for _, f := range list.Folders {
+		add(f.Path, f.Found)
 	}
+	add(list.Path, list.Found)
 	s.writeJSON(w, http.StatusOK, struct {
 		source.Folders
 		// Connected lists the folders shown here that a source reads already.
 		Connected []string `json:"connected"`
 	}{list, connected})
-	return nil
 }
 
 // realPath spells a local directory the way the search does.
@@ -135,5 +139,55 @@ func (s *Server) pbsDatastores(w http.ResponseWriter, r *http.Request, p *princi
 		return bad("%s", err.Error())
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"datastores": stores})
+	return nil
+}
+
+func (s *Server) sftpHostKey(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Host string `json:"host"`
+		Port string `json:"port"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	s.audit(r, p, "source.hostkey", "server:"+in.Host, "sftp")
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	key, err := source.SFTPHostKey(ctx, in.Host, in.Port)
+	if err != nil {
+		return bad("%s", err.Error())
+	}
+	s.writeJSON(w, http.StatusOK, key)
+	return nil
+}
+
+// sftpFolders lists the folders on another machine, for choosing where a
+// backup is.
+func (s *Server) sftpFolders(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		Host     string `json:"host"`
+		Port     string `json:"port"`
+		HostKey  string `json:"host_key"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+		SSHKey   string `json:"ssh_key"`
+		Path     string `json:"path"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	s.audit(r, p, "source.folders", "server:"+in.Host, "sftp")
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	cfg := map[string]string{"storage": "sftp", "host": in.Host, "port": in.Port, "host_key": in.HostKey, "username": in.Username}
+	list, err := source.SFTPFolders(ctx, cfg, map[string]string{"password": in.Password, "ssh_key": in.SSHKey}, in.Path)
+	if err != nil {
+		return bad("%s", err.Error())
+	}
+	used, _, err := s.connected(r.Context())
+	if err != nil {
+		return err
+	}
+	s.writeFolders(w, list, func(p string) bool { return used[source.SFTPKey(cfg, p)] })
 	return nil
 }

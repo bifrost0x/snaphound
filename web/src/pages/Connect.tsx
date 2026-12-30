@@ -86,7 +86,7 @@ function Picker({ kinds, onConnected }: { kinds: SourceKind[]; onConnected?: () 
         ) : found.length === 0 ? (
           <p className="prose muted">
             Nothing in <PathText>{roots}</PathText>. If your backups are on this server, make their folder available there. With Docker that
-            is the variable <code>SNAPHOUND_BACKUPS</code>.
+            is the variable <code>SNAPHOUND_BACKUPS</code>. For backups on another machine choose the program below.
           </p>
         ) : (
           <ul className="found-list">
@@ -124,8 +124,8 @@ function Picker({ kinds, onConnected }: { kinds: SourceKind[]; onConnected?: () 
 
 export const intro: Record<string, string> = {
   pbs: 'Three questions: the address, a token that can only read, and the datastore.',
-  dir: 'One question: the folder. Snaphound shows you the folders it can read.',
-  vzdump: 'One question: the folder with the dumps. Snaphound shows you the folders it can read.',
+  dir: 'Where the folder is, on this server or on another machine. Snaphound shows you what it finds there.',
+  vzdump: 'Where the dumps are, on this server or on another machine. Snaphound shows you what it finds there.',
   restic: 'Where the repository is, then the password you use with restic.',
   borg: 'Where the repository is, then the passphrase you use with Borg.',
   kopia: 'Where the repository is, then the password you use with Kopia.',

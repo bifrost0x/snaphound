@@ -3,9 +3,7 @@ package source
 import (
 	"context"
 	"net/url"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -19,13 +17,15 @@ func Usage(ctx context.Context, a Source, cfg map[string]string) (used, total in
 	if s, ok := a.(sized); ok {
 		return s.usage(ctx)
 	}
-	for _, key := range []string{"path", "repository"} {
-		if p := strings.TrimPrefix(cfg[key], "local:"); filepath.IsAbs(p) {
-			used, total = DiskUsage(p)
-			return used, total, nil
-		}
+	if p := LocalDir(cfg); p != "" {
+		used, total = DiskUsage(p)
 	}
-	return 0, 0, nil
+	return used, total, nil
+}
+
+func (s *dirSource) usage(ctx context.Context) (used, total int64, err error) { return s.at.usage(ctx) }
+func (s *vzdumpSource) usage(ctx context.Context) (used, total int64, err error) {
+	return s.at.usage(ctx)
 }
 
 func (s *pbsSource) usage(ctx context.Context) (used, total int64, err error) {

@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Found is a backup that Discover recognised below the allowed roots.
@@ -72,20 +75,21 @@ func (d *discovery) walk(dir string, depth int) error {
 	if d.dirs++; d.dirs > discoverDirs || len(d.found) >= discoverResults || d.ctx.Err() != nil {
 		return errDiscoverDone
 	}
-	names, ok := listDir(dir)
+	here := localLister{}
+	names, ok := here.listDir(dir)
 	if !ok {
 		return nil
 	}
 	d.cut = d.cut || names.cut
-	if f, ok := recognise(dir, names); ok {
+	if f, ok := recognise(here, dir, names); ok {
 		d.found = append(d.found, f)
 		return nil
 	}
 	// ZFS hides this directory from listings.
 	zfs := filepath.Join(dir, ".zfs", "snapshot")
-	if inner, ok := listDir(zfs); ok {
+	if inner, ok := here.listDir(zfs); ok {
 		d.cut = d.cut || inner.cut
-		if f, ok := recognise(zfs, inner); ok {
+		if f, ok := recognise(here, zfs, inner); ok {
 			d.found = append(d.found, f)
 			return nil
 		}
@@ -116,17 +120,31 @@ func (l listing) hasDirs(names ...string) bool {
 	return true
 }
 
-func listDir(dir string) (listing, bool) {
-	l := listing{files: map[string]bool{}}
+// lister reads directories on this server or on another machine.
+type lister interface {
+	listDir(dir string) (listing, bool)
+	open(p string) (io.ReadCloser, error)
+}
+
+type localLister struct{}
+
+func (localLister) open(p string) (io.ReadCloser, error) { return os.Open(p) }
+
+func (localLister) listDir(dir string) (listing, bool) {
 	f, err := os.Open(dir)
 	if err != nil {
-		return l, false
+		return listing{}, false
 	}
 	defer f.Close()
 	entries, err := f.ReadDir(discoverEntries + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return l, false
+		return listing{}, false
 	}
+	return newListing(entries), true
+}
+
+func newListing(entries []fs.DirEntry) listing {
+	l := listing{files: map[string]bool{}}
 	if len(entries) > discoverEntries {
 		entries, l.cut = entries[:discoverEntries], true
 	}
@@ -138,10 +156,10 @@ func listDir(dir string) (listing, bool) {
 			l.files[e.Name()] = true
 		}
 	}
-	return l, true
+	return l
 }
 
-func recognise(dir string, l listing) (Found, bool) {
+func recognise(at lister, dir string, l listing) (Found, bool) {
 	repo := func(kind string, values map[string]string) (Found, bool) {
 		return Found{Kind: kind, Path: dir, Name: foundName(dir), Values: values}, true
 	}
@@ -150,7 +168,7 @@ func recognise(dir string, l listing) (Found, bool) {
 		return repo("kopia", map[string]string{"storage": "filesystem", "path": dir})
 	case l.files["config"] && l.hasDirs("data", "index", "keys", "snapshots"):
 		return repo("restic", map[string]string{"repository": dir})
-	case l.files["config"] && l.hasDirs("data") && borgConfig(filepath.Join(dir, "config")):
+	case l.files["config"] && l.hasDirs("data") && borgConfig(at, filepath.Join(dir, "config")):
 		return repo("borg", map[string]string{"repository": dir})
 	case l.hasDirs(".chunks"):
 		// The datastore of a Proxmox Backup Server is read over its API.
@@ -179,7 +197,7 @@ func recognise(dir string, l listing) (Found, bool) {
 		} else if rotatedName.MatchString(n) {
 			rotated++
 		} else if snapperName.MatchString(n) {
-			if inner, ok := listDir(filepath.Join(dir, n)); ok && inner.files["info.xml"] && inner.hasDirs("snapshot") {
+			if inner, ok := at.listDir(filepath.Join(dir, n)); ok && inner.files["info.xml"] && inner.hasDirs("snapshot") {
 				snapper++
 			}
 		}
@@ -208,8 +226,8 @@ func foundName(dir string) string {
 	}
 }
 
-func borgConfig(p string) bool {
-	f, err := os.Open(p)
+func borgConfig(at lister, p string) bool {
+	f, err := at.open(p)
 	if err != nil {
 		return false
 	}
@@ -249,7 +267,7 @@ func Browse(roots []string, dir string) (Folders, error) {
 		if len(roots) != 1 {
 			for _, root := range roots {
 				if p, err := localPath(env, root); err == nil {
-					out.Folders = append(out.Folders, folderAt(p, p))
+					out.Folders = append(out.Folders, folderAt(localLister{}, p, p))
 				}
 			}
 			return out, nil
@@ -260,35 +278,71 @@ func Browse(roots []string, dir string) (Folders, error) {
 	if err != nil {
 		return out, err
 	}
-	l, ok := listDir(p)
+	l, ok := localLister{}.listDir(p)
 	if !ok {
 		return out, fmt.Errorf("the folder \"%s\" cannot be read", dir)
 	}
-	out.Path, out.Cut = p, l.cut
+	out = browse(localLister{}, p, l, 1)
 	if _, err := localPath(env, filepath.Dir(p)); err == nil && filepath.Dir(p) != p {
 		out.Parent = filepath.Dir(p)
 	} else if len(roots) > 1 {
 		out.Parent = "roots"
 	}
-	if f, ok := recognise(p, l); ok {
-		out.Found = &f
+	return out, nil
+}
+
+// browse says what the directory p with the entries l holds, and what the
+// ones in it do. workers of them are read at the same time.
+func browse(at lister, p string, l listing, workers int) Folders {
+	out := Folders{Path: p, Cut: l.cut, Found: holds(at, p, l)}
+	// ZFS hides the folder with the snapshots of a dataset.
+	hidden := filepath.Join(".zfs", "snapshot")
+	if !contains(l.dirs, ".zfs") {
+		if _, ok := at.listDir(filepath.Join(p, hidden)); ok {
+			l.dirs = append(l.dirs, hidden)
+		}
 	}
 	sort.Strings(l.dirs)
 	if len(l.dirs) > browseFolders {
 		l.dirs, out.Cut = l.dirs[:browseFolders], true
 	}
-	for _, name := range l.dirs {
-		out.Folders = append(out.Folders, folderAt(name, filepath.Join(p, name)))
+	out.Folders = make([]Folder, len(l.dirs))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, workers)
+	for i, name := range l.dirs {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			out.Folders[i] = folderAt(at, name, filepath.Join(p, name))
+		})
 	}
-	return out, nil
+	wg.Wait()
+	return out
 }
 
-func folderAt(name, p string) Folder {
+func folderAt(at lister, name, p string) Folder {
 	f := Folder{Name: name, Path: p}
-	if l, ok := listDir(p); ok {
-		if found, ok := recognise(p, l); ok {
-			f.Found = &found
-		}
+	if l, ok := at.listDir(p); ok {
+		f.Found = holds(at, p, l)
 	}
 	return f
+}
+
+// holds recognises the backups in a directory or in the snapshots ZFS keeps
+// of it.
+func holds(at lister, p string, l listing) *Found {
+	if f, ok := recognise(at, p, l); ok {
+		return &f
+	}
+	zfs := filepath.Join(p, ".zfs", "snapshot")
+	if inner, ok := at.listDir(zfs); ok {
+		if f, ok := recognise(at, zfs, inner); ok {
+			return &f
+		}
+	}
+	return nil
+}
+
+func without(list []string, names ...string) []string {
+	return slices.DeleteFunc(list, func(s string) bool { return contains(names, s) })
 }

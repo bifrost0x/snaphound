@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"sort"
 	"time"
@@ -21,11 +20,13 @@ func init() {
 		Name: "Proxmox VE dump directory",
 		Description: "The dump directory of a Proxmox VE storage, for backups made without a Proxmox Backup Server. " +
 			"Containers are read file by file; virtual machines are listed.",
-		Fields: []Field{
-			{Key: "path", Label: "Folder with the dumps", Type: "text", Required: true,
+		PlaceField: "storage",
+		Places:     folderPlaces,
+		Fields: placeFields(
+			Field{Key: "path", Label: "Folder with the dumps", Type: "text", Required: true,
 				Placeholder: "/repos/pve/dump",
 				Help:        "The folder with the vzdump-lxc-… and vzdump-qemu-… files."},
-		},
+		),
 	}, openVzdump)
 }
 
@@ -41,15 +42,15 @@ var vzdumpGuest = regexp.MustCompile(`(?m)^.*INFO: (?:CT|VM) Name: (.+)$`)
 const zstdWindow = 128 << 20
 
 type vzdumpSource struct {
-	root string
+	at place
 }
 
-func openVzdump(env Env, cfg, _ map[string]string) (Source, error) {
-	p, err := localPath(env, cfg["path"])
+func openVzdump(env Env, cfg, sec map[string]string) (Source, error) {
+	at, err := openPlace(env, cfg, sec)
 	if err != nil {
 		return nil, err
 	}
-	return &vzdumpSource{root: p}, nil
+	return &vzdumpSource{at: at}, nil
 }
 
 var errNoDumps = errors.New("the directory holds no vzdump archives")
@@ -60,15 +61,15 @@ func (s *vzdumpSource) Probe(ctx context.Context) error {
 }
 
 func (s *vzdumpSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
-	entries, err := os.ReadDir(s.root)
-	if err != nil {
-		return nil, fmt.Errorf("read dump directory: %w", err)
-	}
-	root, err := os.OpenRoot(s.root)
+	root, err := s.at.open(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read dump directory: %w", err)
 	}
 	defer root.Close()
+	entries, err := root.ReadDir(".")
+	if err != nil {
+		return nil, fmt.Errorf("read dump directory: %w", err)
+	}
 	var snaps []Snapshot
 	for _, e := range entries {
 		m := vzdumpName.FindStringSubmatch(e.Name())
@@ -107,13 +108,17 @@ func (s *vzdumpSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
 	if len(snaps) == 0 {
 		return nil, errNoDumps
 	}
+	// Without the connection the last ones got no name.
+	if _, err := root.Stat("."); err != nil {
+		return nil, fmt.Errorf("read dump directory: %w", err)
+	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Time.Before(snaps[j].Time) })
 	return snaps, nil
 }
 
 // vzdumpLogName reads the name of the machine from the log vzdump writes
 // beside an archive. Without a log there is none.
-func vzdumpLogName(root *os.Root, base string) string {
+func vzdumpLogName(root folder, base string) string {
 	f, err := root.Open(base + ".log")
 	if err != nil {
 		return ""
@@ -143,7 +148,7 @@ func (s *vzdumpSource) open(ctx context.Context, snap Snapshot) (io.ReadCloser, 
 	if pack == "lzo" {
 		return nil, &UnsupportedError{Reason: "the archive is packed with lzo, which is not read; choose zstd or gzip in the backup job"}
 	}
-	root, err := os.OpenRoot(s.root)
+	root, err := s.at.open(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -234,15 +239,20 @@ func (s *vzdumpSource) Contents(ctx context.Context, snap Snapshot, want []Entry
 }
 
 func (s *vzdumpSource) RestoreHint(snap Snapshot, p string) string {
-	file := shellQuote(s.root + "/" + snap.ID)
 	m := vzdumpName.FindStringSubmatch(snap.ID)
-	switch {
-	case m == nil:
+	if m == nil {
 		return ""
-	case m[2] == "qemu":
-		return "qmrestore " + file + " " + m[3]
-	case p == "":
-		return "pct restore " + m[3] + " " + file
 	}
-	return "tar -xf " + file + " -C /path/to/restore " + shellQuote("."+p)
+	file, fetch := shellQuote(s.at.dir+"/"+snap.ID), ""
+	if s.at.login != nil {
+		// The copy lands in the working directory, wherever the restore is run.
+		file, fetch = snap.ID, s.at.fetchHint(s.at.dir+"/"+snap.ID, ".")+" && "
+	}
+	switch {
+	case m[2] == "qemu":
+		return fetch + "qmrestore " + file + " " + m[3]
+	case p == "":
+		return fetch + "pct restore " + m[3] + " " + file
+	}
+	return fetch + "tar -xf " + file + " -C /path/to/restore " + shellQuote("."+p)
 }
