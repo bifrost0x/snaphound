@@ -52,8 +52,9 @@ All notable changes to this project are documented here. The format follows
   - Two machines are scanned at the same time on a server with at least four cores and 2 GB of memory.
     `SNAPHOUND_SCAN_WORKERS=1` now leaves the number to Snaphound; choose 1 under *Scans → Machines at the same time*
     for one after the other. A higher value stays as it is.
-  - The compose file uses `clamav/clamav-debian`, which checks small files about twice as fast and also exists for ARM.
-    **Take over the new `compose.yaml` when you update** to get it; the old one keeps working.
+  - In the compose file ClamAV checks small files almost twice as fast. Its container loads the package `mimalloc2` and
+    the security updates of its system from cdn.alpinelinux.org when it is switched on, and starts without them if that
+    fails. **Take over the new `compose.yaml` when you update** to get this; the old one keeps working.
   - A scan uses more of the processor and more memory, in the test up to 830 instead of 370 MB. How much
     goes by the memory limit of the container, or by the memory of the server if there is none.
 - *Home* names machines on the list of those that should have a backup and have none, and is not green while there are any.

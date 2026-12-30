@@ -39,25 +39,28 @@ services:
       - /tmp:size=64m,noexec,nosuid,nodev
 
   clamav:
-    # The variant on Debian checks small files twice as fast as the one on
-    # Alpine, which is clamav/clamav.
-    image: clamav/clamav-debian:1.5
+    image: clamav/clamav:1.5
     restart: unless-stopped
-    init: true
     # It loads no signatures and uses next to no memory until the virus
     # scanner is switched on under Protection. Switched off, it ends and
     # sleeps again.
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: ["/sbin/tini", "--", "/bin/sh", "-c"]
     command:
       - |
-        switch() { printf 'GET /healthz HTTP/1.0\r\nHost: snaphound\r\n\r\n' | nc -w 5 snaphound 8484 2>/dev/null | grep -o '"clamav":"[a-z]*"'; }
+        switch() { wget -qO- -T 5 http://snaphound:8484/healthz 2>/dev/null | grep -o '"clamav":"[a-z]*"'; }
         until [ "$$(switch)" = '"clamav":"on"' ]; do sleep 20; done
         # One thread for each core, and never fewer than the 10 of the default.
         threads=$$(nproc)
         [ "$$threads" -gt 10 ] || threads=10
         sed -i '/^MaxThreads/d' /etc/clamav/clamd.conf
         echo "MaxThreads $$threads" >> /etc/clamav/clamd.conf
-        /bin/sh /init &
+        # Security updates for the image, and mimalloc: with the memory
+        # management of Alpine small files take almost twice as long. ClamAV
+        # starts without them if the packages cannot be loaded.
+        timeout 90 sh -c 'apk upgrade -q --no-cache && apk add -q --no-cache mimalloc2'
+        fast=/usr/lib/libmimalloc.so.2
+        [ -e "$$fast" ] || { fast=; echo "ClamAV runs without mimalloc and is slower."; }
+        LD_PRELOAD=$$fast /bin/sh /init &
         until [ "$$(switch)" = '"clamav":"off"' ] || ! kill -0 $$! 2>/dev/null; do sleep 20; done
     healthcheck:
       disable: true

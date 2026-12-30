@@ -147,23 +147,26 @@ the machines were scanned.
 
 | | Before | After |
 | --- | --- | --- |
-| 16 threads, YARA Forge and ClamAV | 147 s | 74 s |
+| 16 threads, YARA Forge and ClamAV | 149 s | 79 s |
 | 16 threads, YARA Forge | 31 s | 12 s |
-| 4 cores, YARA Forge and ClamAV | 53 s | 43 s |
+| 4 cores, YARA Forge and ClamAV | 54 s | 47 s |
 | 4 cores, YARA Forge | 10 s | 11 s |
-| 2 cores, YARA Forge and ClamAV | 83 s | 70 s |
+| 2 cores, YARA Forge and ClamAV | 86 s | 76 s |
 | 2 cores, YARA Forge | 15 s | 16 s |
 | Two machines with 500,000 small text files each, 16 threads, YARA Forge, 1 GB of memory | 505 s | 287 s |
 | The same without a memory limit | not measured | 208 s |
 
-*After* includes the ClamAV image on Debian of the new compose file. Verdicts, findings and counts were the same before
-and after. The processor sets the limit, so a server with two or four cores gains only with ClamAV; without it, the
-second or so more is the start of more programs. The rows with two and four cores were measured before the last two
-changes, larger batches for YARA and more cache for the database.
+*After* includes the new compose file, in which ClamAV uses mimalloc instead of the memory management of Alpine. That
+alone raised it from about 480 to 880 small files a second. Verdicts, findings and counts were the same before and
+after, also for a folder with 51 EICAR files, some of them in archives, and two damaged archives. The processor sets the
+limit, so a server with two or four cores gains only with ClamAV; without it, the second or so more is the start of more
+programs. The rows with two and four cores and YARA alone were measured before the last two changes, larger batches for
+YARA and more cache for the database.
 
 Peak memory with 16 threads rose from 370 to 830 MB. With a limit of 1 GB, fewer programs run at once: it stayed below
-340 MB, and the first two rows took 82 and 23 s. ClamAV spends about the same time on a file of 1 KB as on one of
-100 KB, so with it the number of files counts more than their size.
+340 MB, and YARA alone took 23 s. ClamAV took up to 1.8 GB with 16 threads, where it was 1.1 GB, and up to 2.3 GB while
+it loads new signatures. It spends about the same time on a file of 1 KB as on one of 100 KB, so with it the number of
+files counts more than their size.
 
 What was not measured is storage behind a network and hard disks. Where they are the limit, the engines wait and
 Snaphound gains less.
