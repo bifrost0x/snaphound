@@ -15,7 +15,7 @@ interface.
 | `SNAPHOUND_SECURE_COOKIES` | on with HTTPS | mark the session cookie `Secure` |
 | `SNAPHOUND_TRUSTED_PROXIES` | | comma-separated networks whose `X-Forwarded-For` is believed |
 | `SNAPHOUND_TLS_CERT`, `SNAPHOUND_TLS_KEY` | | serve HTTPS directly |
-| `SNAPHOUND_SCAN_WORKERS` | `1` | machines scanned at the same time, up to 16 |
+| `SNAPHOUND_SCAN_WORKERS` | `1` | machines scanned at the same time, from 2 to 16. `1` leaves the number to Snaphound: two on a server with at least four cores and 2 GB of memory, otherwise one. A number chosen under *Scans* wins, there 1 is really one |
 | `SNAPHOUND_PBS_READERS` | `4` | chunks fetched at the same time from a Proxmox Backup Server for one scan, up to 8; `1` is gentler on the server |
 | `SNAPHOUND_SCAN_TIMEOUT` | `12h` | limit for one snapshot |
 | `SNAPHOUND_MAX_FILE_SIZE` | `4G` | larger files are not read |
@@ -38,6 +38,7 @@ without one.
 | --- | --- | --- |
 | `GET /api/v1/scans` | any | the schedule, what is scanned, what waits and why, and the last checks; see [detection.md](detection.md#scans-and-checks-on-request) |
 | `PUT /api/v1/scans/window` with `{"window": {"days": [1, 2, 3], "from": "22:00", "to": "06:00", "zone": "Europe/Berlin"}}` | admin | the hours of the automatic scans, 0 is Sunday; `{"window": null}` for any time |
+| `POST /api/v1/scans/parallel` with `{"machines": 3}` | admin | how many machines are scanned at the same time, up to 16; 0 leaves it to Snaphound |
 | `POST /api/v1/scans/pause` with `{"hours": 4}`, `POST /api/v1/scans/resume` | admin | pauses the automatic scans, 0 until they are resumed |
 | `POST /api/v1/scans/now`, `/workloads/{id}/scan`, `/snapshots/{id}/scan` | admin | scans what waits now: all, one machine or one backup |
 | `POST /api/v1/snapshots/{id}/stop` | admin | stops the scan of a backup |

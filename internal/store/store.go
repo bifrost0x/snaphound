@@ -74,7 +74,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return s, nil
 	}
 
-	w, err := sql.Open("sqlite", dsn("_txlock=immediate"))
+	// The indexes of millions of files are written all over. With the 2 MB that
+	// are the default, SQLite reads and writes the same pages again and again.
+	w, err := sql.Open("sqlite", dsn("_txlock=immediate&_pragma=cache_size(-32000)"))
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

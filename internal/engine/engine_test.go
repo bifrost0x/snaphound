@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +21,7 @@ import (
 	"github.com/bifrost0x/snaphound/internal/execx"
 )
 
-// fakeClamd speaks the two commands Snaphound uses and flags content that
+// fakeClamd speaks two of the commands Snaphound uses and flags content that
 // contains "bad".
 func fakeClamd(t *testing.T, version *atomic.Value) string {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -38,6 +41,8 @@ func fakeClamd(t *testing.T, version *atomic.Value) string {
 				cmd, _ := r.ReadString(0)
 				if cmd == "zVERSION\x00" {
 					_, _ = io.WriteString(c, version.Load().(string)+"\x00")
+				}
+				if cmd != "zINSTREAM\x00" {
 					return
 				}
 				var data []byte
@@ -451,5 +456,97 @@ func TestAnyFailedLookupIsAMissingScanner(t *testing.T) {
 	}
 	if clamUnknownHost(errors.New("connection refused")) {
 		t.Error("a scanner that refuses the connection is there")
+	}
+}
+
+// All scans together must leave clamd a thread for other questions.
+func TestScansShareTheThreadsOfClamd(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var open, most atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				switch cmd, _ := r.ReadString(0); cmd {
+				case "zVERSION\x00":
+					_, _ = io.WriteString(c, "ClamAV 1/1\x00")
+				case "zSTATS\x00":
+					_, _ = io.WriteString(c, "POOLS: 1\n\nSTATE: VALID PRIMARY\nTHREADS: live 1  idle 0 max 4 idle-timeout 30\nQUEUE: 0 items\n\x00")
+				default:
+					n := open.Add(1)
+					for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+					}
+					time.Sleep(20 * time.Millisecond)
+					open.Add(-1)
+					_, _ = io.WriteString(c, "stream: OK\x00")
+				}
+			}()
+		}
+	}()
+	m := NewManager(t.TempDir(), ln.Addr().String())
+	var sets []*Set
+	for range 2 { // a rebuild must not double the number
+		set, err := m.Build(context.Background(), nil)
+		if err != nil || !set.Runs("clamav") {
+			t.Fatalf("build: %v", err)
+		}
+		sets = append(sets, set)
+	}
+	var wg sync.WaitGroup
+	for _, set := range sets {
+		dir := t.TempDir()
+		for i := range 12 {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprint("f", i)), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wg.Go(func() {
+			var freed atomic.Int32
+			_, err := set.ScanFreeing(context.Background(), dir, func(string) { freed.Add(1) })
+			if err != nil || freed.Load() != 12 {
+				t.Errorf("%d files given back, %v", freed.Load(), err)
+			}
+		})
+	}
+	wg.Wait()
+	want := int32(min(3, runtime.GOMAXPROCS(0)+1))
+	if n := most.Load(); n != want {
+		t.Errorf("%d files at the same time, want %d", n, want)
+	}
+}
+
+func TestWhichClamdSharesTheProcessor(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"clamav:3310": true, "/run/clamd.sock": true, "127.0.0.1:3310": true, "[::1]:3310": true, "localhost:3310": true,
+		"192.168.1.5:3310": false, "scanner.example:3310": false, "nonsense": false,
+	} {
+		if got := sameMachine(addr); got != want {
+			t.Errorf("%s: %t", addr, got)
+		}
+	}
+}
+
+func TestYaraFitsIntoTheMemory(t *testing.T) {
+	const gib = 1 << 30
+	for _, c := range []struct {
+		cores int
+		heap  int64
+		want  int
+	}{
+		{1, math.MaxInt64, 1}, {4, math.MaxInt64, 2}, {64, math.MaxInt64, 8},
+		{16, gib / 10 * 7, 3}, {16, gib / 40 * 7, 1}, {16, 4 * gib / 10 * 7, 8},
+	} {
+		if got := yaraRuns(c.cores, c.heap); got != c.want {
+			t.Errorf("%d cores, heap of %d: %d runs, want %d", c.cores, c.heap, got, c.want)
+		}
 	}
 }

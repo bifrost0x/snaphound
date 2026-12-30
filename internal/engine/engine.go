@@ -18,6 +18,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +47,9 @@ type Set struct {
 	clamAddr  string
 	dir       string
 	weak      map[string]bool
+
+	// Shared by all scans. A nil channel sets no limit.
+	yaraSlots, clamSlots chan struct{}
 }
 
 // Weak tells whether a rule of a feed only claims that something is unusual, or
@@ -157,12 +162,29 @@ type Manager struct {
 	clamAddr string
 	cur      *Set
 	st       Status
+
+	yaraSlots, clamSlots chan struct{}
+}
+
+// maxYaraRuns bounds the yara programs at work, each of which holds its own
+// copy of the rules in memory.
+const maxYaraRuns = 8
+
+// yaraMemory is what one of them needs with the largest feed.
+const yaraMemory = 48 << 20
+
+// yaraRuns is how many yara programs with two threads each run at a time. heap
+// is the limit of the garbage collector, seven tenths of the memory there is.
+// The programs get half of the rest.
+func yaraRuns(cores int, heap int64) int {
+	return max(1, int(min(int64(cores/2), maxYaraRuns, heap/7*3/2/yaraMemory)))
 }
 
 // NewManager creates a Manager. clamAddr is "host:port", a unix socket path,
 // or empty to disable ClamAV.
 func NewManager(runDir, clamAddr string) *Manager {
-	return &Manager{runDir: runDir, clamAddr: clamAddr, st: Status{Problem: "The signature engines have not been loaded yet."}}
+	return &Manager{runDir: runDir, clamAddr: clamAddr, st: Status{Problem: "The signature engines have not been loaded yet."},
+		yaraSlots: make(chan struct{}, yaraRuns(runtime.GOMAXPROCS(0), debug.SetMemoryLimit(-1)))}
 }
 
 // SetClam changes where clamd is reached; empty turns ClamAV off. It takes
@@ -226,7 +248,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 			st.YaraVersion = strings.TrimSpace(string(out))
 		}
 	}
-	set = &Set{dir: m.runDir, weak: map[string]bool{}}
+	set = &Set{dir: m.runDir, weak: map[string]bool{}, yaraSlots: m.yaraSlots}
 	if st.YaraRules > 0 && !st.YaraAvailable {
 		st.Problem = "YARA rules are enabled, but YARA is not installed."
 	}
@@ -298,6 +320,10 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 		if err == nil {
 			st.ClamAvailable, st.ClamVersion = true, v
 			set.clamAddr = clamAddr
+			if n := clamStreams(ctx, clamAddr); n != cap(m.clamSlots) {
+				m.clamSlots = make(chan struct{}, n)
+			}
+			set.clamSlots = m.clamSlots
 			h.Write([]byte("clam:" + v))
 		} else {
 			st.Problem = clamProblem(clamAddr, err)
@@ -530,6 +556,13 @@ var (
 
 // ScanDir runs all engines over the regular files directly inside dir.
 func (s *Set) ScanDir(ctx context.Context, dir string) (Result, error) {
+	return s.ScanFreeing(ctx, dir, func(string) {})
+}
+
+// ScanFreeing is ScanDir for a caller that wants the space back early: free is
+// called with the name of each file that ClamAV has seen, the last engine to
+// need it, from several goroutines at once.
+func (s *Set) ScanFreeing(ctx context.Context, dir string, free func(name string)) (Result, error) {
 	out := Result{Matches: map[string][]Match{}, Failed: map[string]bool{}, Refused: map[string]bool{}}
 	if !s.Active() {
 		return out, nil
@@ -550,65 +583,104 @@ func (s *Set) ScanDir(ctx context.Context, dir string) (Result, error) {
 		}
 	}
 	if s.clamAddr != "" {
-		if err := s.clam(ctx, dir, names, out); err != nil {
+		if err := s.clam(ctx, dir, names, out, free); err != nil {
 			return out, err
 		}
 	}
 	return out, nil
 }
 
-// clamParallel is the number of files of one batch that clamd checks at the same
-// time. A scan has two batches under way, which stays below the ten threads clamd
-// has by default; what more scans send at once waits in its queue.
-const clamParallel = 4
+// clamd reserves one thread for each file that it is sent. One stays free for
+// other questions, such as the one for its version, which decides whether it
+// is there at all.
+const (
+	clamSpare   = 1
+	clamDefault = 10 // threads of clamd without a setting
+)
+
+var clamThreads = regexp.MustCompile(`THREADS: live \d+ +idle \d+ max (\d+)`)
+
+// clamStreams returns how many files clamd is sent at the same time, by all
+// scans together: as many as it has threads, but on this machine hardly more
+// than there are cores. Beyond that every single file takes longer, on two
+// cores by a quarter.
+func clamStreams(ctx context.Context, addr string) int {
+	threads := clamDefault
+	if stats, err := clamAsk(ctx, addr, "STATS", 3*time.Second); err == nil {
+		if m := clamThreads.FindStringSubmatch(stats); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil {
+				threads = n
+			}
+		}
+	}
+	streams := min(max(1, threads-clamSpare), 64)
+	if sameMachine(addr) {
+		streams = min(streams, runtime.GOMAXPROCS(0)+1)
+	}
+	return streams
+}
+
+// sameMachine tells whether clamd shares the processor with Snaphound, as the
+// container of the compose file does.
+func sameMachine(addr string) bool {
+	if strings.HasPrefix(addr, "/") {
+		return true
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	return host == "clamav" || host == "localhost" || net.ParseIP(host).IsLoopback()
+}
+
+// take waits for a free slot and returns the function that gives it back.
+func take(ctx context.Context, slots chan struct{}) (func(), error) {
+	if slots == nil {
+		return func() {}, ctx.Err()
+	}
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 // clam passes the files to clamd. The first failure of clamd itself ends the
 // scan.
-func (s *Set) clam(ctx context.Context, dir string, names []string, out Result) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+func (s *Set) clam(ctx context.Context, dir string, names []string, out Result, free func(string)) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	var (
-		wg    sync.WaitGroup
-		mu    sync.Mutex // guards out and first
-		first error
+		wg sync.WaitGroup
+		mu sync.Mutex // guards out
 	)
-	next := make(chan string)
-	for range min(clamParallel, len(names)) {
+	for _, name := range names {
+		give, err := take(ctx, s.clamSlots)
+		if err != nil {
+			break
+		}
 		wg.Go(func() {
-			for name := range next {
-				sig, err := clamScanFile(ctx, s.clamAddr, filepath.Join(dir, name))
-				mu.Lock()
-				switch {
-				case errors.Is(err, errClamSize):
-					out.Refused[name] = true
-				case errors.Is(err, errClamFile):
-					out.Failed[name] = true
-				case err != nil:
-					if first == nil {
-						first = fmt.Errorf("clamav scan: %w", err)
-					}
-					cancel()
-				case sig != "":
-					out.Matches[name] = append(out.Matches[name], Match{Engine: "clamav", Rule: sig})
-				}
-				mu.Unlock()
+			defer give()
+			sig, err := clamScanFile(ctx, s.clamAddr, filepath.Join(dir, name))
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case errors.Is(err, errClamSize):
+				out.Refused[name] = true
+			case errors.Is(err, errClamFile):
+				out.Failed[name] = true
+			case err != nil:
+				cancel(fmt.Errorf("clamav scan: %w", err)) // the first one stays
+				return
+			case sig != "":
+				out.Matches[name] = append(out.Matches[name], Match{Engine: "clamav", Rule: sig})
 			}
+			free(name)
 		})
 	}
-feed:
-	for _, name := range names {
-		select {
-		case next <- name:
-		case <-ctx.Done():
-			break feed
-		}
-	}
-	close(next)
 	wg.Wait()
-	if first != nil {
-		return first
-	}
-	return ctx.Err()
+	return context.Cause(ctx)
 }
 
 // yara scans the whole directory in one run. When that run was not complete
@@ -664,6 +736,11 @@ func (s *Set) matchIsLoose(ctx context.Context, rule string, loose []string, fil
 // remaining files without a word. Anything on stderr and any run that
 // reached the limit is therefore incomplete.
 func (s *Set) yaraRun(ctx context.Context, target string, limit time.Duration) (map[string][]Match, bool, error) {
+	give, err := take(ctx, s.yaraSlots)
+	if err != nil {
+		return nil, false, err
+	}
+	defer give()
 	runCtx, cancel := context.WithTimeout(ctx, limit+time.Minute)
 	defer cancel()
 	start := time.Now()
@@ -740,6 +817,11 @@ func clamProblem(addr string, err error) string {
 }
 
 func clamVersion(ctx context.Context, addr string) (string, error) {
+	return clamAsk(ctx, addr, "VERSION", 15*time.Second)
+}
+
+// clamAsk sends clamd a question and returns the answer.
+func clamAsk(ctx context.Context, addr, question string, limit time.Duration) (string, error) {
 	// Runs during startup, where a host that does not resolve must not
 	// hold up the web interface.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -749,8 +831,8 @@ func clamVersion(ctx context.Context, addr string) (string, error) {
 		return "", err
 	}
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(15 * time.Second))
-	if _, err := c.Write([]byte("zVERSION\x00")); err != nil {
+	_ = c.SetDeadline(time.Now().Add(limit))
+	if _, err := c.Write([]byte("z" + question + "\x00")); err != nil {
 		return "", err
 	}
 	line, err := bufio.NewReader(io.LimitReader(c, 4096)).ReadString(0)
@@ -862,5 +944,5 @@ func (m *Manager) Adhoc(ctx context.Context, rule string) (*Set, func(), error) 
 		return nil, nil, err
 	}
 	sum := sha256.Sum256([]byte(rule))
-	return &Set{ID: "hunt-" + hex.EncodeToString(sum[:8]), yaraRules: []string{file}, dir: m.runDir}, cleanup, nil
+	return &Set{ID: "hunt-" + hex.EncodeToString(sum[:8]), yaraRules: []string{file}, dir: m.runDir, yaraSlots: m.yaraSlots}, cleanup, nil
 }

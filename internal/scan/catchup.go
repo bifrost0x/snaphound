@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
+	"sync"
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/engine"
@@ -65,15 +65,8 @@ func (sc *Scanner) CatchUp(ctx context.Context, src source.Source, wl store.Work
 		return len(want), 0, err
 	}
 
-	sp, err := newSpool(sc.Options.SpoolDir)
-	if err != nil {
-		return len(want), 0, err
-	}
-	defer func() { sp.close() }()
-	flush := func() error {
-		if len(sp.files) == 0 {
-			return nil
-		}
+	var mu sync.Mutex // guards found
+	fd, ctx := sc.feed(ctx, func(ctx context.Context, sp *spool) error {
 		// The rules may have been replaced since the run began. A run under
 		// other engines than the ones it is for starts over.
 		now, err := sc.Engines.Ready()
@@ -84,19 +77,17 @@ func (sc *Scanner) CatchUp(ctx context.Context, src source.Source, wl store.Work
 			return engine.ErrNotReady
 		}
 		n, _, err := sc.checkSpool(ctx, now, sp, engines, time.Time{})
+		mu.Lock()
+		defer mu.Unlock()
 		found += n
-		if err != nil {
-			return err
-		}
-		sp.close()
-		sp, err = newSpool(sc.Options.SpoolDir)
 		return err
-	}
+	})
+	defer fd.close()
 	err = src.Contents(ctx, snap, want, false, func(e source.Entry, r io.Reader) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		f, err := sp.create()
+		f, err := fd.create(e.Size)
 		if err != nil {
 			return err
 		}
@@ -109,22 +100,22 @@ func (sc *Scanner) CatchUp(ctx context.Context, src source.Source, wl store.Work
 		sha := hex.EncodeToString(sum.Sum(nil))
 		// What cannot be read, or is not what the scan saw, stays unchecked.
 		if err != nil || sha != need[e.Path].sha {
-			os.Remove(f.Name())
+			fd.drop(f)
 			if err != nil && (in.err == nil || ctx.Err() != nil) {
 				return err
 			}
 			return nil
 		}
-		sp.add(f.Name(), sha, n)
-		if len(sp.files) >= spoolFiles || sp.bytes >= spoolBytes {
-			return flush()
+		if fd.add(f, sha, n) {
+			fd.flush()
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, source.ErrNoContent) {
-		return len(want), found, err
+	if errors.Is(err, source.ErrNoContent) {
+		err = nil
 	}
-	return len(want), found, flush()
+	err = fd.finish(err) // changes found
+	return len(want), found, err
 }
 
 // checkSpool runs the engines over files that are indexed already and stores

@@ -4,8 +4,9 @@ package source
 
 import "golang.org/x/sys/unix"
 
-// diskUsage reads the file system a directory is on.
-func diskUsage(dir string) (used, total int64) {
+// DiskUsage reads how full the file system is that a directory is on. Both are 0
+// if that cannot be told.
+func DiskUsage(dir string) (used, total int64) {
 	var st unix.Statfs_t
 	if err := unix.Statfs(dir, &st); err != nil || st.Blocks == 0 {
 		return 0, 0

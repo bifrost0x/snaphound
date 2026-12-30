@@ -100,8 +100,11 @@ func (c *clamd) listen(t *testing.T) string {
 			go func() {
 				defer conn.Close()
 				r := bufio.NewReader(conn)
-				if cmd, _ := r.ReadString(0); cmd == "zVERSION\x00" {
+				cmd, _ := r.ReadString(0)
+				if cmd == "zVERSION\x00" {
 					_, _ = io.WriteString(conn, c.version.Load().(string)+"\x00")
+				}
+				if cmd != "zINSTREAM\x00" {
 					return
 				}
 				var data strings.Builder

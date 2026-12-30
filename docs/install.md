@@ -73,8 +73,14 @@ If files stay unreadable, snapshots get the verdict *Incomplete* instead of *Cle
 
 The compose file starts ClamAV next to Snaphound. It sleeps, without signatures and with next to no memory, until an
 administrator turns on *Protection → Virus scanner*. Then it downloads its signatures, which takes a few minutes, and
-needs about 2 GB of memory; scans wait until it answers. Switched off, it ends and sleeps again. The container asks
-Snaphound for the switch every 20 seconds at `/healthz`, inside the network of the stack.
+needs about 2 GB of memory, for a moment slightly more when it loads new signatures; scans wait until it answers.
+Switched off, it ends and sleeps again. The container asks Snaphound for the switch every 20 seconds at `/healthz`,
+inside the network of the stack.
+
+Each time it is switched on, the container also loads the security updates of its system and the package `mimalloc2`
+from cdn.alpinelinux.org. With that package ClamAV checks small files almost twice as fast. Without a connection it
+starts after 90 seconds at the latest, only slower; its log then says *runs without mimalloc*. The image exists for amd64
+only.
 
 Once it answers, ClamAV checks the newest backup of each machine, also the files that were read before it was on. For
 that these files are read from the backup once more, which with large backups can take as long as the first scan. The

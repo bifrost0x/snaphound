@@ -72,6 +72,25 @@ func (s *Server) setWindow(w http.ResponseWriter, r *http.Request, p *principal)
 	return s.writeControl(w, r)
 }
 
+// setParallel changes how many machines are read at the same time.
+func (s *Server) setParallel(w http.ResponseWriter, r *http.Request, p *principal) error {
+	var in struct {
+		// Machines is their number, 0 leaves it to Snaphound.
+		Machines int `json:"machines"`
+	}
+	if err := decode(w, r, bodyLimit, &in); err != nil {
+		return err
+	}
+	if in.Machines < 0 || in.Machines > service.MaxParallel {
+		return bad("choose between 1 and %d machines, or 0 for automatic", service.MaxParallel)
+	}
+	if err := s.Svc.SetParallel(r.Context(), in.Machines); err != nil {
+		return err
+	}
+	s.audit(r, p, "scans.parallel", "", strconv.Itoa(in.Machines))
+	return s.writeControl(w, r)
+}
+
 func (s *Server) writeControl(w http.ResponseWriter, r *http.Request) error {
 	c, err := s.Svc.Control(r.Context())
 	if err != nil {

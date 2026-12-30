@@ -30,6 +30,15 @@ func TestScansAreSteeredByAdministrators(t *testing.T) {
 	if code := e.do("POST", "/api/v1/scans/pause", map[string]int{"hours": -1}, nil); code != 400 {
 		t.Errorf("a pause into the past: %d", code)
 	}
+	var parallel struct{ Parallel, Machines int }
+	if code := e.do("POST", "/api/v1/scans/parallel", map[string]int{"machines": 3}, &parallel); code != 200 || parallel.Parallel != 3 || parallel.Machines != 3 {
+		t.Errorf("machines at once: %d %+v", code, parallel)
+	}
+	for _, n := range []int{-1, 17} {
+		if code := e.do("POST", "/api/v1/scans/parallel", map[string]int{"machines": n}, nil); code != 400 {
+			t.Errorf("%d machines at once: %d", n, code)
+		}
+	}
 	in := map[string]any{"name": "nas", "kind": "dir", "enabled": true, "interval_sec": 3600, "backfill": 2,
 		"values": map[string]string{"path": filepath.Join(e.root, "nas")}}
 	if code := e.do("POST", "/api/v1/sources", in, nil); code != 201 {

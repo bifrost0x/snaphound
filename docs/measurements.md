@@ -1,7 +1,7 @@
 # Measurements
 
-Taken in December 2026 with the scripts in [hack/measure](../hack/measure) (`run.sh` starts a run). The [plan](../hack/measure/PLAN.md) with the
-data, the attacks and the pass criteria was written before the first run. The first run found weaknesses, they were
+Taken in December 2026 with the scripts in [hack/measure](../hack/measure) (`run.sh` starts a run). The
+[data, the attacks and the pass criteria](../hack/measure/README.md#data-and-criteria) were set before the first run. The first run found weaknesses, they were
 fixed, and every set was measured again. Both results are given.
 
 Rules: YARA Forge Core 0.9.1 of 2026-12-20, 5,088 rules. ClamAV 1.5.5, database 28221. Default settings, 1 GiB memory
@@ -136,8 +136,40 @@ That is about 340 MB/s without rules, 245 MB/s with YARA and 80 MB/s with ClamAV
 would take about 2 to 3½ hours with YARA and 7 to 11 hours with ClamAV as well. This is extrapolated, not measured.
 It holds for a server on the same machine with fast disks. A gigabit network carries no more than about 120 MB/s, and
 hard disks, many small files or a small processor make it longer too. Files above 64 MB are not passed to the engines
-and go faster. Every older snapshot that is included adds the time for what changed in it. By default one machine is
-scanned after the other.
+and go faster. Every older snapshot that is included adds the time for what changed in it. These numbers are
+for one machine after the other.
+
+### All machines until the last one is done
+
+Four machines with 3 GB in all, made of public container images and generated pictures, as folders on a fast local disk.
+Every file is read and checked once. Snaphound and ClamAV shared the cores given; with two and four cores only two of
+the machines were scanned.
+
+| | Before | After |
+| --- | --- | --- |
+| 16 threads, YARA Forge and ClamAV | 149 s | 79 s |
+| 16 threads, YARA Forge | 31 s | 12 s |
+| 4 cores, YARA Forge and ClamAV | 54 s | 47 s |
+| 4 cores, YARA Forge | 10 s | 11 s |
+| 2 cores, YARA Forge and ClamAV | 86 s | 76 s |
+| 2 cores, YARA Forge | 15 s | 16 s |
+| Two machines with 500,000 small text files each, 16 threads, YARA Forge, 1 GB of memory | 505 s | 287 s |
+| The same without a memory limit | not measured | 208 s |
+
+*After* includes the new compose file, in which ClamAV uses mimalloc instead of the memory management of Alpine. That
+alone raised it from about 480 to 880 small files a second. Verdicts, findings and counts were the same before and
+after, also for a folder with 51 EICAR files, some of them in archives, and two damaged archives. The processor sets the
+limit, so a server with two or four cores gains only with ClamAV; without it, the second or so more is the start of more
+programs. The rows with two and four cores and YARA alone were measured before the last two changes, larger batches for
+YARA and more cache for the database.
+
+Peak memory with 16 threads rose from 370 to 830 MB. With a limit of 1 GB, fewer programs run at once: it stayed below
+340 MB, and YARA alone took 23 s. ClamAV took up to 1.8 GB with 16 threads, where it was 1.1 GB, and up to 2.3 GB while
+it loads new signatures. It spends about the same time on a file of 1 KB as on one of 100 KB, so with it the number of
+files counts more than their size.
+
+What was not measured is storage behind a network and hard disks. Where they are the limit, the engines wait and
+Snaphound gains less.
 
 ### Two million files
 

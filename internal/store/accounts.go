@@ -248,7 +248,19 @@ func (s *Store) SessionUser(ctx context.Context, tokenHash []byte) (Session, Use
 }
 
 func (s *Store) TouchSession(ctx context.Context, tokenHash []byte) error {
-	_, err := s.w.ExecContext(ctx, `UPDATE sessions SET last_seen = ? WHERE token_hash = ?`, now(), tokenHash)
+	return s.note(ctx, `UPDATE sessions SET last_seen = ? WHERE token_hash = ?`, now(), tokenHash)
+}
+
+// note writes down that a session or a token was used. Taking in a scan of
+// millions of files keeps the database for minutes; a request must not wait for
+// that, and the next one tries again.
+func (s *Store) note(ctx context.Context, query string, args ...any) error {
+	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	_, err := s.w.ExecContext(short, query, args...)
+	if short.Err() != nil {
+		return ctx.Err()
+	}
 	return err
 }
 
@@ -320,7 +332,7 @@ func (s *Store) APITokenByHash(ctx context.Context, hash []byte) (APIToken, erro
 	}
 	t.CreatedAt, t.LastUsedAt = unix(created), nullUnix(used)
 	if n := now(); !used.Valid || n-used.Int64 > 60 {
-		_, _ = s.w.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, n, t.ID)
+		_ = s.note(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, n, t.ID)
 	}
 	return t, nil
 }

@@ -248,7 +248,7 @@ test('the schedule is said in words', () => {
   const now = new Date(2026, 0, 5, 12).getTime();
   const later = new Date(2026, 0, 5, 22).toISOString();
   const window = { days: [1, 2, 3, 4, 5], from: '22:00', to: '06:00', zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
-  const c = (over: Partial<Control>): Control => ({ window: null, paused: false, paused_until: null, open: true, next: null, ...over });
+  const c = (over: Partial<Control>): Control => ({ window: null, paused: false, paused_until: null, open: true, next: null, parallel: 0, machines: 1, ...over });
   assert.equal(windowText(window), 'Monday to Friday, 22:00 to 06:00');
   assert.equal(windowText({ ...window, days: [0, 6], to: '22:00' }), 'Sat, Sun, all day');
   assert.equal(windowText({ ...window, zone: 'Elsewhere' }), 'Monday to Friday, 22:00 to 06:00 (Elsewhere)');

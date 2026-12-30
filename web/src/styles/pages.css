@@ -2482,6 +2482,10 @@ progress::-moz-progress-bar {
   width: auto;
 }
 
+.machines-at-once .input {
+  max-width: 22rem;
+}
+
 .queue-more {
   padding: 10px 16px 14px;
 }

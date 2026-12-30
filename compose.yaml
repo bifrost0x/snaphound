@@ -49,7 +49,18 @@ services:
       - |
         switch() { wget -qO- -T 5 http://snaphound:8484/healthz 2>/dev/null | grep -o '"clamav":"[a-z]*"'; }
         until [ "$$(switch)" = '"clamav":"on"' ]; do sleep 20; done
-        /bin/sh /init &
+        # One thread for each core, and never fewer than the 10 of the default.
+        threads=$$(nproc)
+        [ "$$threads" -gt 10 ] || threads=10
+        sed -i '/^MaxThreads/d' /etc/clamav/clamd.conf
+        echo "MaxThreads $$threads" >> /etc/clamav/clamd.conf
+        # Security updates for the image, and mimalloc: with the memory
+        # management of Alpine small files take almost twice as long. ClamAV
+        # starts without them if the packages cannot be loaded.
+        timeout 90 sh -c 'apk upgrade -q --no-cache && apk add -q --no-cache mimalloc2'
+        fast=/usr/lib/libmimalloc.so.2
+        [ -e "$$fast" ] || { fast=; echo "ClamAV runs without mimalloc and is slower."; }
+        LD_PRELOAD=$$fast /bin/sh /init &
         until [ "$$(switch)" = '"clamav":"off"' ] || ! kill -0 $$! 2>/dev/null; do sleep 20; done
     healthcheck:
       disable: true

@@ -21,7 +21,7 @@ func Usage(ctx context.Context, a Source, cfg map[string]string) (used, total in
 	}
 	for _, key := range []string{"path", "repository"} {
 		if p := strings.TrimPrefix(cfg[key], "local:"); filepath.IsAbs(p) {
-			used, total = diskUsage(p)
+			used, total = DiskUsage(p)
 			return used, total, nil
 		}
 	}

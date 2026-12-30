@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -30,7 +31,9 @@ type Config struct {
 	RunDir       string
 	AllowedRoots []string
 	// DiskReader starts the process that parses the disks of virtual machines.
-	DiskReader  execx.Cmd
+	DiskReader execx.Cmd
+	// ScanWorkers is how many machines are scanned at the same time unless
+	// somebody chose a number; 1 or less for one that fits the server.
 	ScanWorkers int
 	// Readers is how many pieces of one backup are fetched at the same time.
 	Readers     int
@@ -89,7 +92,9 @@ type Service struct {
 	beatMu sync.Mutex
 	// lastPass is when all due sources were last read.
 	lastPass atomic.Int64
-	feedURL  string
+	// seated counts the scans at work.
+	seated  atomic.Int32
+	feedURL string
 	// linkTo is the address that messages point to.
 	linkTo atomic.Pointer[string]
 	zone   atomic.Pointer[time.Location]
@@ -124,11 +129,20 @@ func (s *Service) enginesReady(ctx context.Context) bool {
 	return s.Engines.Status().Problem == ""
 }
 
+// spoolRoom is how many bytes may wait for the signature engines. The run
+// directory is usually memory: of what the garbage collector leaves, three
+// tenths of all, they get a third. The rest of the directory is for hunts and
+// for what the tools need.
+func spoolRoom(dir string) int64 {
+	room := int64(1 << 30)
+	if used, total := source.DiskUsage(dir); total > 0 {
+		room = min(room, (total-used)/4*3)
+	}
+	return max(1, min(room, debug.SetMemoryLimit(-1)/7))
+}
+
 // New prepares a Service. Nothing runs until Start.
 func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Service, error) {
-	if cfg.ScanWorkers < 1 {
-		cfg.ScanWorkers = 1
-	}
 	// Whatever a previous process left on volatile storage is stale.
 	if err := os.MkdirAll(cfg.RunDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create run directory: %w", err)
@@ -141,6 +155,7 @@ func New(st *store.Store, box *secret.Box, cfg Config, log *slog.Logger) (*Servi
 		return nil, fmt.Errorf("clear run directory: %w", err)
 	}
 	cfg.Scan.SpoolDir = filepath.Join(cfg.RunDir, "spool")
+	cfg.Scan.SpoolRoom = spoolRoom(cfg.RunDir)
 	engines := engine.NewManager(cfg.RunDir, "")
 	s := &Service{
 		Store: st, Box: box, Engines: engines, Log: log, cfg: cfg,
@@ -226,7 +241,7 @@ func (s *Service) Start(ctx context.Context) error {
 		s.Log.Error("signature rules could not be loaded; scans wait until this is fixed", "error", err)
 	}
 	s.lastPass.Store(time.Now().Unix())
-	s.wg.Add(10 + s.cfg.ScanWorkers)
+	s.wg.Add(10 + MaxParallel)
 	go s.heartbeatLoop(ctx)
 	go s.feedLoop(ctx)
 	go s.drillLoop(ctx)
@@ -237,7 +252,7 @@ func (s *Service) Start(ctx context.Context) error {
 	go s.recheckLoop(ctx)
 	go s.catchUpLoop(ctx)
 	go s.checkLoop(ctx)
-	for i := 0; i < s.cfg.ScanWorkers; i++ {
+	for range MaxParallel {
 		go s.scanLoop(ctx)
 	}
 	return nil
@@ -592,20 +607,7 @@ func (s *Service) scanLoop(ctx context.Context) {
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
 	for {
-		for ctx.Err() == nil && s.enginesReady(ctx) {
-			sn, ok, err := s.Store.ClaimNextScan(ctx, s.auto(ctx))
-			if err != nil {
-				if ctx.Err() == nil {
-					s.Log.Error("claim scan", "error", err)
-				}
-				break
-			}
-			if !ok {
-				break
-			}
-			// There may be more work for the other workers.
-			s.kick()
-			s.runScan(ctx, sn)
+		for ctx.Err() == nil && s.enginesReady(ctx) && s.scanNext(ctx) {
 		}
 		select {
 		case <-ctx.Done():
@@ -614,6 +616,26 @@ func (s *Service) scanLoop(ctx context.Context) {
 		case <-s.wake:
 		}
 	}
+}
+
+// scanNext scans the next backup. It returns false if there is none or as many
+// scans run as may.
+func (s *Service) scanNext(ctx context.Context) bool {
+	if !s.seat(ctx) {
+		return false
+	}
+	defer s.seated.Add(-1)
+	sn, ok, err := s.Store.ClaimNextScan(ctx, s.auto(ctx))
+	if err != nil && ctx.Err() == nil {
+		s.Log.Error("claim scan", "error", err)
+	}
+	if err != nil || !ok {
+		return false
+	}
+	// There may be more work for the other workers.
+	s.kick()
+	s.runScan(ctx, sn)
+	return true
 }
 
 func (s *Service) runScan(ctx context.Context, sn store.Snapshot) {

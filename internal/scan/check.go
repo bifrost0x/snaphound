@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bifrost0x/snaphound/internal/engine"
@@ -135,22 +136,8 @@ func (sc *Scanner) chosen(req CheckRequest) (*engine.Set, error) {
 // reader reads files one by one and hands them to the engines in batches.
 type reader struct {
 	sc      *Scanner
-	sp      *spool
-	flush   func(*spool) error
+	fd      *feeder
 	engines bool
-}
-
-func (rd *reader) full(force bool) error {
-	if rd.sp == nil || len(rd.sp.files) == 0 || !force && len(rd.sp.files) < spoolFiles && rd.sp.bytes < spoolBytes {
-		return nil
-	}
-	if err := rd.flush(rd.sp); err != nil {
-		return err
-	}
-	rd.sp.close()
-	var err error
-	rd.sp, err = newSpool(rd.sc.Options.SpoolDir)
-	return err
 }
 
 // read returns the digest of one file, or "" if it cannot be read. keep tells
@@ -164,12 +151,7 @@ func (rd *reader) read(ctx context.Context, e source.Entry, r io.Reader, keep fu
 	var f *os.File
 	if rd.engines && e.Size <= rd.sc.Options.EngineMaxSize {
 		var err error
-		if rd.sp == nil {
-			if rd.sp, err = newSpool(rd.sc.Options.SpoolDir); err != nil {
-				return "", err
-			}
-		}
-		if f, err = rd.sp.create(); err != nil {
+		if f, err = rd.fd.create(e.Size); err != nil {
 			return "", err
 		}
 		w = io.MultiWriter(sum, f)
@@ -184,10 +166,10 @@ func (rd *reader) read(ctx context.Context, e source.Entry, r io.Reader, keep fu
 	sha := hex.EncodeToString(sum.Sum(nil))
 	good := err == nil && n == e.Size
 	if f != nil {
-		if good && keep(sha) {
-			rd.sp.add(f.Name(), sha, n)
-		} else {
-			os.Remove(f.Name())
+		if !good || !keep(sha) {
+			rd.fd.drop(f)
+		} else if rd.fd.add(f, sha, n) {
+			rd.fd.flush()
 		}
 	}
 	if err != nil && (in.err == nil || ctx.Err() != nil) {
@@ -196,7 +178,7 @@ func (rd *reader) read(ctx context.Context, e source.Entry, r io.Reader, keep fu
 	if !good {
 		return "", nil
 	}
-	return sha, rd.full(false)
+	return sha, nil
 }
 
 func (sc *Scanner) checkIndexed(ctx context.Context, src source.Source, snap source.Snapshot, wl store.Workload, sn store.Snapshot,
@@ -259,17 +241,21 @@ func (sc *Scanner) checkIndexed(ctx context.Context, src source.Source, snap sou
 	}
 
 	engines := checkedBy(set)
-	rd := &reader{sc: sc, engines: set != nil, flush: func(sp *spool) error {
+	var mu sync.Mutex // guards what the batches add up
+	fd, ctx := sc.feed(ctx, func(ctx context.Context, sp *spool) error {
 		now, err := sc.chosen(req)
 		if err != nil {
 			return err
 		}
 		n, missed, err := sc.checkSpool(ctx, now, sp, engines, req.Since)
+		mu.Lock()
+		defer mu.Unlock()
 		res.Found += n
 		res.Missed += missed
 		return err
-	}}
-	defer func() { rd.sp.close() }()
+	})
+	defer fd.close()
+	rd := &reader{sc: sc, fd: fd, engines: set != nil}
 	err = src.Contents(ctx, snap, want, len(want) == listed, func(e source.Entry, r io.Reader) error {
 		expected := need[e.Path].sha
 		sha, err := rd.read(ctx, e, r, func(sha string) bool { return sha == expected })
@@ -288,10 +274,10 @@ func (sc *Scanner) checkIndexed(ctx context.Context, src source.Source, snap sou
 		req.Progress(res.Done+res.Changed, total)
 		return nil
 	})
-	if err != nil && !errors.Is(err, source.ErrNoContent) {
-		return err
+	if errors.Is(err, source.ErrNoContent) {
+		err = nil
 	}
-	if err := rd.full(true); err != nil {
+	if err := fd.finish(err); err != nil {
 		return err
 	}
 	// Whatever is left was not in the backup any more or gave no content.
@@ -342,8 +328,10 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 	total := res.Files - res.TooLarge
 	req.Progress(0, total)
 
-	paths := map[string]string{} // digests of the files in the spool
+	var mu sync.Mutex // guards res.Found, res.Serious, res.Matches and res.Missed
 	match := func(m CheckMatch) {
+		mu.Lock()
+		defer mu.Unlock()
 		m.Expected = m.Expected || wl.HoldsMalware
 		res.Found++
 		if !m.Weak && !m.Expected {
@@ -368,7 +356,7 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 		clear(hashed)
 		return nil
 	}
-	rd := &reader{sc: sc, engines: set != nil, flush: func(sp *spool) error {
+	fd, ctx := sc.feed(ctx, func(ctx context.Context, sp *spool) error {
 		now, err := sc.chosen(req)
 		if err != nil {
 			return err
@@ -378,7 +366,9 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 		if err != nil {
 			return err
 		}
+		mu.Lock()
 		res.Missed += len(refused) + len(failed)
+		mu.Unlock()
 		found, err := sc.Store.VerdictMatches(ctx, now.ID, shas)
 		if err != nil {
 			return err
@@ -394,18 +384,18 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 			}
 			for _, m := range ms {
 				kind, _ := rate(m, now)
-				match(CheckMatch{Path: paths[sha], Engine: m.Engine, Rule: m.Rule, Weak: kind != store.KindMalware, Expected: known[sha]})
+				match(CheckMatch{Path: sp.paths[sha], Engine: m.Engine, Rule: m.Rule, Weak: kind != store.KindMalware, Expected: known[sha]})
 			}
 		}
-		clear(paths)
 		return nil
-	}}
-	defer func() { rd.sp.close() }()
+	})
+	defer fd.close()
+	rd := &reader{sc: sc, fd: fd, engines: set != nil}
 	large := 0 // read for the hash lists only
 	err = src.Contents(ctx, snap, want, len(want) == res.Files, func(e source.Entry, r io.Reader) error {
 		sha, err := rd.read(ctx, e, r, func(sha string) bool {
-			if paths[sha] == "" {
-				paths[sha] = e.Path
+			if fd.sp.paths[sha] == "" {
+				fd.sp.paths[sha] = e.Path
 			}
 			return true
 		})
@@ -423,10 +413,7 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 		hashed[sha] = e.Path
 		return lookUp(false)
 	})
-	if err != nil {
-		return err
-	}
-	if err := rd.full(true); err != nil {
+	if err := fd.finish(err); err != nil {
 		return err
 	}
 	res.Unreadable = total - res.Done - large

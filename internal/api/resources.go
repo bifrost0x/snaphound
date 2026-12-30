@@ -66,6 +66,7 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET "+v+"/scans", s.guard(anyRole, s.getScans))
 	m.HandleFunc("PUT "+v+"/scans/window", s.guard(admin, s.setWindow))
+	m.HandleFunc("POST "+v+"/scans/parallel", s.guard(admin, s.setParallel))
 	m.HandleFunc("POST "+v+"/scans/pause", s.guard(admin, s.pauseScans))
 	m.HandleFunc("POST "+v+"/scans/resume", s.guard(admin, s.resumeScans))
 	m.HandleFunc("POST "+v+"/scans/now", s.guard(admin, s.scanAll))
