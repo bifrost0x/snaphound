@@ -122,7 +122,7 @@ func (sc *Scanner) CatchUp(ctx context.Context, src source.Source, wl store.Work
 // what they find with every version of them. It returns the number of new
 // findings and how many of the files an engine did not get through.
 func (sc *Scanner) checkSpool(ctx context.Context, set *engine.Set, sp *spool, engines int, since time.Time) (found, missed int, err error) {
-	refused, failed, err := sc.runEngines(ctx, set, sp, since)
+	refused, failed, err := sc.runEngines(ctx, set, sp, since, nil)
 	if err != nil {
 		return 0, 0, err
 	}

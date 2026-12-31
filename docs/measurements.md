@@ -187,6 +187,34 @@ files of a Linux workstation, and on 5,091 files made from the strings and file 
 There 4,428 of the rules matched, and both programs reported the same 4,620 matches. With 16 threads the peak memory was
 between 550 and 620 MB instead of 830 MB.
 
+On 2026-12-31 the work in the database was reduced: verdicts of YARA are stored in larger lots, and several queries read
+the list of files once instead of once for each file or each older backup. Before and after, both with YARA-X:
+
+| YARA Forge, folders on a fast local disk | Before | After |
+| --- | --- | --- |
+| One machine with 500,000 small text files, two days, 16 threads | 80 s | 49 s |
+| The same with 4 cores | 99 s | 73 s |
+| The same with 2 cores | 130 s | 110 s |
+| Two such machines, 16 threads, 1 GB of memory | 191 s | 155 s |
+| One machine with 20,000 files and 120 daily backups, 200 files changed a day | 90 s | 48 s |
+
+The first row was measured without a container. Verdicts, findings and counts were the same in the other rows. The four
+machines with 3 GB took 9 s both times.
+
+Repositories on the same disk, 16 threads:
+
+| | Before | After |
+| --- | --- | --- |
+| Kopia, first scan of 40,000 small text files, YARA Forge | 271 s | 7 s |
+| Kopia, 200 single files | 32 s | 10 s |
+| restic, 200 single files | 106 s | 64 s |
+
+About half of the first row was the database: its work grew with the square of the number of files in sources that give
+each content an ID, which are Kopia and the disks of virtual machines. The rest was the cache of Kopia, which waited for the
+disk after every file. A whole backup is now read without it. Single files are fetched when a large backup changed
+little; four at a time with Kopia, two with restic, because each of its programs holds the index in memory. The same
+40,000 files in restic and Borg took 4 and 5 s to scan for the first time.
+
 What was not measured is storage behind a network and hard disks. Where they are the limit, the engines wait and
 Snaphound gains less.
 

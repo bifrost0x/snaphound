@@ -236,27 +236,11 @@ func (s *resticSource) Contents(ctx context.Context, snap Snapshot, want []Entry
 	if len(want) == 0 {
 		return nil
 	}
-	if !preferStream(len(want), snap, all, 800*time.Millisecond) {
-		failed := fileFailures{probe: s.Probe}
-		for _, e := range want {
-			err := s.cmd("dump", "--", snap.ID, e.Ref).Stream(ctx, func(r io.Reader) error {
-				return fn(e, r)
-			})
-			if err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				var xe *execx.Error
-				if errors.As(err, &xe) && xe.ExitCode == 1 {
-					if err := failed.add(ctx); err != nil {
-						return err
-					}
-					continue
-				}
-				return resticErr(err)
-			}
-		}
-		return failed.done(ctx)
+	if !preferStream(len(want), snap, all, 500*time.Millisecond) {
+		// Each of them holds the index of the repository in memory.
+		return resticErr(fetchEach(ctx, 2, want,
+			func(e Entry) execx.Cmd { return s.cmd("dump", "--", snap.ID, e.Ref) },
+			func(err *execx.Error) bool { return err.ExitCode == 1 }, s.Probe, fn))
 	}
 	set := wantSet(want)
 	err := s.cmd("dump", "--archive", "tar", "--", snap.ID, "/").Stream(ctx, func(r io.Reader) error {

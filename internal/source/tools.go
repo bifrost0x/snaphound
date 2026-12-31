@@ -2,6 +2,7 @@ package source
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -11,8 +12,11 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/bifrost0x/snaphound/internal/execx"
 )
@@ -90,6 +94,55 @@ func (f *fileFailures) done(ctx context.Context) error {
 		return nil
 	}
 	return f.probe(ctx)
+}
+
+// fetchEach runs a command of its own for every file, several at a time, and
+// calls fn with what they print, one file after the other. lost tells whether an
+// error concerns the file alone.
+func fetchEach(ctx context.Context, atOnce int, want []Entry, cmd func(Entry) execx.Cmd, lost func(*execx.Error) bool,
+	probe func(context.Context) error, fn ContentFunc) error {
+
+	const small = 1 << 20 // kept in memory until it is its turn
+	failed := fileFailures{probe: probe}
+	var mu sync.Mutex // guards failed and calls of fn
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(atOnce)
+	for _, e := range want {
+		if gctx.Err() != nil {
+			break
+		}
+		g.Go(func() error {
+			var body []byte
+			err := cmd(e).Stream(gctx, func(r io.Reader) (err error) {
+				if e.Size <= small {
+					body, err = io.ReadAll(io.LimitReader(r, e.Size+1))
+					return err
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				return fn(e, r)
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			if gctx.Err() != nil {
+				return gctx.Err()
+			}
+			if xe := (*execx.Error)(nil); errors.As(err, &xe) && lost(xe) {
+				return failed.add(gctx)
+			}
+			if err != nil || e.Size > small {
+				return err
+			}
+			return fn(e, bytes.NewReader(body))
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return failed.done(ctx)
 }
 
 // sshFiles materialises an SSH private key and known-hosts list in the

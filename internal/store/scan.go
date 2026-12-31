@@ -100,15 +100,19 @@ func (s *Store) ClassifyStage(ctx context.Context, snapshotID, workloadID int64,
 			q    string
 			args []any
 		}{
-			{`UPDATE stage_manifest SET change = 'M' WHERE snapshot_id = ? AND EXISTS (
-			    SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.path
-			      AND CASE WHEN v.content_id <> '' AND stage_manifest.content_id <> ''
-			               THEN v.content_id <> stage_manifest.content_id
-			               ELSE v.size <> stage_manifest.size OR v.mtime <> stage_manifest.mtime END)`,
-				[]any{snapshotID, workloadID}},
-			{`UPDATE stage_manifest SET change = 'A' WHERE snapshot_id = ? AND NOT EXISTS (
-			    SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.path)`,
-				[]any{snapshotID, workloadID}},
+			{`UPDATE stage_manifest SET change = d.change, recheck = d.change = '' AND d.recheck
+			  FROM (SELECT s.path,
+			          CASE WHEN v.path IS NULL THEN 'A'
+			               WHEN CASE WHEN v.content_id <> '' AND s.content_id <> ''
+			                         THEN v.content_id <> s.content_id
+			                         ELSE v.size <> s.size OR v.mtime <> s.mtime END THEN 'M'
+			               ELSE '' END AS change,
+			          v.path IS NOT NULL AND s.token <> '' AND s.size <= ?
+			            AND v.token <> '' AND v.token <> s.token AND v.flags & 1 <> 0 AS recheck
+			        FROM stage_manifest s LEFT JOIN file_versions v ON ` + liveMatch + ` AND v.path = s.path
+			        WHERE s.snapshot_id = ?) d
+			  WHERE stage_manifest.snapshot_id = ? AND stage_manifest.path = d.path AND (d.change <> '' OR d.recheck)`,
+				[]any{lim.MaxSize, workloadID, snapshotID, snapshotID}},
 			{`UPDATE stage_manifest SET change = 'R' WHERE snapshot_id = ? AND change = 'A' AND base <> ''
 			    AND EXISTS (SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.base
 			      AND NOT EXISTS (SELECT 1 FROM stage_manifest s2
@@ -129,11 +133,6 @@ func (s *Store) ClassifyStage(ctx context.Context, snapshotID, workloadID int64,
 				[]any{lim.Ruleset, lim.EngineMaxSize, lim.Engines, workloadID, snapshotID, lim.Ruleset, lim.EngineMaxSize, lim.Ruleset}},
 			{`UPDATE stage_manifest SET flags = 4 WHERE snapshot_id = ? AND change <> '' AND flags = 0 AND size > ?`,
 				[]any{snapshotID, lim.MaxSize}},
-			{`UPDATE stage_manifest SET recheck = 1
-			  WHERE snapshot_id = ? AND change = '' AND token <> '' AND size <= ? AND EXISTS (
-			    SELECT 1 FROM file_versions v WHERE ` + liveMatch + ` AND v.path = stage_manifest.path
-			      AND v.token <> '' AND v.token <> stage_manifest.token AND v.flags & 1 <> 0)`,
-				[]any{snapshotID, lim.MaxSize, workloadID}},
 		}
 		for _, st := range steps {
 			if _, err := tx.ExecContext(ctx, st.q, st.args...); err != nil {
@@ -148,6 +147,10 @@ func (s *Store) ClassifyStage(ctx context.Context, snapshotID, workloadID int64,
 // they were scanned, as opposed to files left out for their size.
 const unreadVersion = `v.flags & 5 = 0`
 
+// unreadPaths lists them. It is evaluated once, where a subquery for each staged
+// file would go through all of them again and again.
+const unreadPaths = `(SELECT v.path FROM file_versions v INDEXED BY file_versions_unread WHERE ` + liveMatch + ` AND ` + unreadVersion + `)`
+
 // StageWanted calls fn for the files whose content still has to be read:
 // changed ones, those to recheck, and with retryUnread also unchanged ones that
 // an earlier scan could not read. The first scan of a machine wants all of
@@ -155,8 +158,8 @@ const unreadVersion = `v.flags & 5 = 0`
 func (s *Store) StageWanted(ctx context.Context, snapshotID, workloadID int64, retryUnread bool, fn func(StagedFile)) error {
 	rows, err := s.r.QueryContext(ctx,
 		`SELECT path, size, mtime, content_id, ref FROM stage_manifest
-		 WHERE snapshot_id = ? AND flags = 0 AND (change <> '' OR recheck = 1 OR (? AND EXISTS (
-		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path AND `+unreadVersion+`)))`,
+		 WHERE snapshot_id = ? AND flags = 0 AND (change <> '' OR recheck = 1 OR (? AND path IN `+unreadPaths+`))
+		 ORDER BY path`,
 		snapshotID, retryUnread, workloadID)
 	if err != nil {
 		return err
@@ -182,17 +185,16 @@ func (s *Store) StageCount(ctx context.Context, snapshotID int64) (total, change
 
 // Analysed is the result of reading one file's content.
 type Analysed struct {
-	Path      string
-	ContentID string
-	SHA256    string
-	Entropy   float64
-	HighFrac  float64
-	Type      string
-	Flags     int
+	Path     string
+	SHA256   string
+	Entropy  float64
+	HighFrac float64
+	Type     string
+	Flags    int
 }
 
-// StageAnalysis stores analysis results. A result with a content ID applies
-// to every staged file that shares it.
+// StageAnalysis stores analysis results. StageSameContent passes them on to the
+// other files with the same content ID.
 func (s *Store) StageAnalysis(ctx context.Context, snapshotID int64, batch []Analysed) error {
 	if len(batch) == 0 {
 		return nil
@@ -205,28 +207,29 @@ func (s *Store) StageAnalysis(ctx context.Context, snapshotID int64, batch []Ana
 			return err
 		}
 		defer byPath.Close()
-		byContent, err := tx.PrepareContext(ctx,
-			`UPDATE stage_manifest SET sha256 = ?, entropy = ?, high_frac = ?, ftype = ?, flags = ?
-			 WHERE snapshot_id = ? AND content_id = ? AND flags = 0`)
-		if err != nil {
-			return err
-		}
-		defer byContent.Close()
 		for _, a := range batch {
 			if _, err := byPath.ExecContext(ctx, a.SHA256, a.Entropy, a.HighFrac, a.Type, a.Flags,
 				snapshotID, a.Path); err != nil {
 				return err
 			}
-			if a.ContentID != "" {
-				// The extension mismatch flag is specific to one path.
-				if _, err := byContent.ExecContext(ctx, a.SHA256, a.Entropy, a.HighFrac, a.Type,
-					a.Flags&^FlagMismatch, snapshotID, a.ContentID); err != nil {
-					return err
-				}
-			}
 		}
 		return nil
 	})
+}
+
+// StageSameContent gives the staged files that were not read the result of one
+// with the same content ID. It reads the manifest once for all of them.
+func (s *Store) StageSameContent(ctx context.Context, snapshotID int64) error {
+	// The extension mismatch flag is specific to one path.
+	_, err := s.w.ExecContext(ctx,
+		`UPDATE stage_manifest SET sha256 = v.sha256, entropy = v.entropy, high_frac = v.high_frac,
+		        ftype = v.ftype, flags = v.flags & ~8
+		 FROM (SELECT content_id, sha256, entropy, high_frac, ftype, flags FROM stage_manifest
+		       WHERE snapshot_id = ? AND content_id <> '' AND flags & 1 <> 0 GROUP BY content_id) v
+		 WHERE stage_manifest.snapshot_id = ? AND stage_manifest.content_id <> ''
+		   AND stage_manifest.flags = 0 AND v.content_id = stage_manifest.content_id`,
+		snapshotID, snapshotID)
+	return err
 }
 
 // ResolveRechecks turns rechecked files into modified ones when their content
@@ -259,15 +262,19 @@ func (s *Store) MarkUnchecked(ctx context.Context, snapshotID int64, refused, fa
 		return nil
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		for _, sha := range refused {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE stage_manifest SET flags = (flags | 16) & ~512 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
+		for _, step := range []struct {
+			set  string
+			shas []string
+		}{{`(flags | 16) & ~512`, refused}, {`flags & ~769`, failed}} {
+			if len(step.shas) == 0 {
+				continue
+			}
+			list, err := json.Marshal(step.shas)
+			if err != nil {
 				return err
 			}
-		}
-		for _, sha := range failed {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE stage_manifest SET flags = flags & ~769 WHERE snapshot_id = ? AND sha256 = ?`, snapshotID, sha); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE stage_manifest SET flags = `+step.set+`
+				 WHERE snapshot_id = ? AND sha256 IN (SELECT value FROM json_each(?))`, snapshotID, string(list)); err != nil {
 				return err
 			}
 		}
@@ -545,26 +552,21 @@ func (s *Store) ScanFacts(ctx context.Context, snapshotID, workloadID int64) (Sc
 		return f, err
 	}
 	err = s.r.QueryRowContext(ctx,
-		`SELECT count(*),
-		        coalesce(sum(NOT EXISTS (SELECT 1 FROM stage_manifest s
-		                                 WHERE s.snapshot_id = ? AND s.path = v.path)), 0)
-		 FROM file_versions v WHERE `+liveMatch, snapshotID, workloadID).Scan(&f.PrevFiles, &f.Removed)
+		`SELECT count(*) FROM file_versions v INDEXED BY file_versions_live WHERE `+liveMatch, workloadID).Scan(&f.PrevFiles)
 	if err != nil {
 		return f, err
 	}
 	err = s.r.QueryRowContext(ctx,
 		`SELECT count(*) FROM stage_manifest s WHERE s.snapshot_id = ? AND s.flags & 5 = 0
-		   AND (s.change <> '' OR EXISTS (
-		     SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = s.path AND `+unreadVersion+`))`,
+		   AND (s.change <> '' OR s.path IN `+unreadPaths+`)`,
 		snapshotID, workloadID).Scan(&f.Unread)
 	if err != nil {
 		return f, err
 	}
-	// A renamed file leaves its old path behind; that is not a deletion.
-	f.Removed -= f.Renamed
-	if f.Removed < 0 {
-		f.Removed = 0
-	}
+	// All staged files but the added and the renamed ones were there before, so
+	// the rest of the files before is gone. A renamed file leaves its old path
+	// behind; that is not a deletion.
+	f.Removed = max(0, f.PrevFiles-(f.Files-f.Added-f.Renamed)-f.Renamed)
 	return f, nil
 }
 
@@ -686,9 +688,10 @@ func (s *Store) ApplyScan(ctx context.Context, snapshotID, workloadID int64, out
 		// Otherwise they stay with the incident they came from.
 		raised := slices.ContainsFunc(out.Findings, func(f NewFinding) bool { return f.Rule == RuleEncryption || f.Rule == RuleCanary })
 
-		// Close versions that are gone or superseded.
+		// Close versions that are gone or superseded. The index holds the newest
+		// versions only; SQLite would go through those of all backups.
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE file_versions SET last_seq = ?
+			`UPDATE file_versions INDEXED BY file_versions_live SET last_seq = ?
 			 WHERE workload_id = ? AND last_seq IS NULL AND NOT EXISTS (
 			   SELECT 1 FROM stage_manifest s
 			   WHERE s.snapshot_id = ? AND s.path = file_versions.path AND s.change = '')`,
@@ -803,8 +806,7 @@ func insertFindings(ctx context.Context, tx *sql.Tx, workloadID, snapshotID, seq
 // to the files whose content that scan could not read.
 func (s *Store) KeepUnread(ctx context.Context, snapshotID, workloadID int64) error {
 	_, err := s.w.ExecContext(ctx,
-		`DELETE FROM stage_manifest WHERE snapshot_id = ? AND (change <> '' OR NOT EXISTS (
-		   SELECT 1 FROM file_versions v WHERE `+liveMatch+` AND v.path = stage_manifest.path AND `+unreadVersion+`))`,
+		`DELETE FROM stage_manifest WHERE snapshot_id = ? AND (change <> '' OR path NOT IN `+unreadPaths+`)`,
 		snapshotID, workloadID)
 	return err
 }
@@ -914,12 +916,19 @@ func (s *Store) SkipScan(ctx context.Context, snapshotID int64, reason string) e
 //     Disk images are exempt: their blocks are read only on demand.
 //   - clean: none of the above.
 func recomputeVerdicts(ctx context.Context, tx *sql.Tx, workloadID int64) error {
+	// Both lists hold spans of backups. They are put together once, not for each
+	// backup of the machine.
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE snapshots SET verdict = CASE
+		`WITH infected AS MATERIALIZED (
+		   SELECT DISTINCT v.first_seq, v.last_seq FROM findings f JOIN file_versions v ON v.id = f.file_version_id
+		   WHERE f.workload_id = ?1 AND f.status <> 'false_positive' AND f.kind IN ('malware', 'ioc')),
+		 unread AS MATERIALIZED (
+		   SELECT DISTINCT v.first_seq, v.last_seq FROM file_versions v INDEXED BY file_versions_unread
+		   WHERE v.workload_id = ?1 AND `+unreadVersion+`)
+		 UPDATE snapshots SET verdict = CASE
 		   WHEN EXISTS (
-		     SELECT 1 FROM findings f JOIN file_versions v ON v.id = f.file_version_id
-		     WHERE f.workload_id = snapshots.workload_id AND f.status <> 'false_positive' AND f.kind IN ('malware', 'ioc')
-		       AND v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq))
+		     SELECT 1 FROM infected v
+		     WHERE v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq))
 		     THEN 'infected'
 		   WHEN EXISTS (
 		     SELECT 1 FROM findings f
@@ -927,12 +936,11 @@ func recomputeVerdicts(ctx context.Context, tx *sql.Tx, workloadID int64) error 
 		     THEN 'suspicious'
 		   WHEN snapshots.verify = 'failed' THEN 'unknown'
 		   WHEN (SELECT kind FROM workloads w WHERE w.id = snapshots.workload_id) = 'files' AND EXISTS (
-		     SELECT 1 FROM file_versions v
-		     WHERE v.workload_id = snapshots.workload_id AND `+unreadVersion+`
-		       AND v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq))
+		     SELECT 1 FROM unread v
+		     WHERE v.first_seq <= snapshots.seq AND (v.last_seq IS NULL OR v.last_seq >= snapshots.seq))
 		     THEN 'unknown'
 		   ELSE 'clean' END
-		 WHERE workload_id = ? AND seq IS NOT NULL`, workloadID); err != nil {
+		 WHERE workload_id = ?1 AND seq IS NOT NULL`, workloadID); err != nil {
 		return fmt.Errorf("recompute verdicts: %w", err)
 	}
 

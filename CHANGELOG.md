@@ -67,6 +67,10 @@ All notable changes to this project are documented here. The format follows
     fails. **Take over the new `compose.yaml` when you update** to get this; the old one keeps working.
   - A scan uses more of the processor and more memory, in the test up to 710 instead of 370 MB. How much
     goes by the memory limit of the container, or by the memory of the server if there is none.
+  - Backups with very many small files and machines with many older backups gain once more, because the work in the
+    database hardly grows with either any more.
+  - The first scan of a Kopia repository with many small files takes seconds where it took minutes. Changed files in
+    large Kopia and restic repositories are fetched several at a time.
 - *Home* names machines on the list of those that should have a backup and have none, and is not green while there are any.
   Before, only the page *Machines* and one alert did.
 - The alert about a bad backup says when the last clean one was taken and asks to keep it from being deleted. Its link leads
