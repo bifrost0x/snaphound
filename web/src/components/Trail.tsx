@@ -4,7 +4,7 @@ import { formatDayShort, formatNumber, formatTime } from '../lib/format';
 import { isBad, looksOf, type Look, type Step } from '../lib/hound';
 import { verdictLabel } from '../lib/labels';
 
-export const caption: Record<Look, string> = {
+const caption: Record<Look, string> = {
   best: 'last clean',
   clean: 'clean',
   suspicious: 'suspicious',
@@ -12,6 +12,9 @@ export const caption: Record<Look, string> = {
   unread: 'incomplete',
   waiting: 'waiting',
 };
+
+/** What to call a backup on the trail. */
+export const captionOf = (r: Step) => (r.state === 'scanning' ? 'scanning' : caption[r.look]);
 
 /** Half the width of the ring around the chosen print; keeps the prints under it. */
 const INSET = 20;
@@ -48,7 +51,8 @@ function landmarks(steps: Step[]): Mark[] {
     else if (isBad(before) && look === 'clean') add(i, 'clean again', 'best');
   }
   add(0, 'oldest', 'plain');
-  add(steps.length - 1, caption[steps[steps.length - 1]?.look ?? 'waiting'], 'plain');
+  const newest = steps[steps.length - 1];
+  if (newest) add(steps.length - 1, captionOf(newest), 'plain');
   return marks;
 }
 

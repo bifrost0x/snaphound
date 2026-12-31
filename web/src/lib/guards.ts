@@ -28,7 +28,7 @@ export function guards(o: Overview, rules: RuleItem[]): { name: string; state: G
     guard('Restore', practiced(o) ? 'on' : guide.practice ? 'warn' : 'off', guide.practice?.ok ? 'Long ago' : 'Failed'),
     guard('Snaphound itself', !heartbeat.on ? 'off' : heartbeat.trouble || heartbeat.error ? 'warn' : 'on', 'No signal'),
     guard('Ransomware', blindSpots(o).length > 0 ? 'warn' : 'on', 'Missed a test'),
-    guard('Known malware', !engines.yara_available || engines.yara_rules === 0 ? 'off' : stale ? 'warn' : 'on', 'Not updated'),
+    guard('Malware rules', !engines.yara_available || engines.yara_rules === 0 ? 'off' : stale ? 'warn' : 'on', 'Not updated'),
     guard('Virus scanner', engines.clamav_available ? 'on' : engines.clamav_address ? 'warn' : 'off', 'No answer'),
   ];
 }

@@ -56,14 +56,14 @@ test('findings marked as seen end the alarm, a report from outside does not', ()
 });
 
 test('the files and the disks of a virtual machine are one machine with the worse result', () => {
-  const disks = machine({ kind: 'image', name: 'vm/100', recent: ['clean', 'clean', 'suspicious'], verdict: 'suspicious', open_findings: 1 });
-  const files = machine({ kind: 'files', name: 'vm/100 (files)', recent: ['clean', 'clean'], twin_id: disks.id });
+  const disks = machine({ kind: 'image', name: 'vm/100', recent: ['clean', 'clean', 'suspicious'], verdict: 'suspicious', open_findings: 1, pending: 2, scanning: 1 });
+  const files = machine({ kind: 'files', name: 'vm/100 (files)', pending: 1, scanning: 1, recent: ['clean', 'clean'], twin_id: disks.id });
   disks.twin_id = files.id;
   const [one, ...more] = machinesOf([disks, files, machine()]);
   assert.equal(more.length, 1);
   assert.deepEqual(
-    [one!.id, one!.name, one!.verdict, one!.open_findings, one!.recent],
-    [files.id, 'vm/100', 'suspicious', 1, ['clean', 'suspicious']],
+    [one!.id, one!.name, one!.verdict, one!.open_findings, one!.pending, one!.scanning, one!.recent],
+    [files.id, 'vm/100', 'suspicious', 1, 3, 2, ['clean', 'suspicious']],
   );
   assert.equal(headline(overview([disks, files], {})), 'Your machine needs attention');
 });

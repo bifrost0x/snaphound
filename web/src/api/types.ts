@@ -79,7 +79,10 @@ export interface Workload {
   source_name: string;
   source_kind: string;
   snapshots: number;
+  /** Waiting or being scanned. */
   pending: number;
+  /** The ones of pending that are read now. */
+  scanning: number;
   failed: number;
   verdict: Verdict;
   /** The newest snapshot, if it has no verdict because its scan failed or was skipped. */

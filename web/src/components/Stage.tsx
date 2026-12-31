@@ -8,7 +8,7 @@ import { Dialog } from './Dialog';
 import { Hound, moodOf } from './Hound';
 import { Scene, type Tone } from './Scene';
 import { RestoreCommand } from './RestoreCommand';
-import { caption, placeOf, Trail } from './Trail';
+import { captionOf, placeOf, Trail } from './Trail';
 import { visibleText } from './text';
 import { Button, ButtonLink, RelativeTime } from './ui';
 
@@ -187,7 +187,7 @@ export function Stage({
             steps={steps}
             at={at}
             chosen={found >= 0}
-            valueText={`${when(step)}, ${caption[step.look]}`}
+            valueText={`${when(step)}, ${captionOf(step)}`}
             onSelect={select}
           />
           <p className="goback-sum">
@@ -228,7 +228,8 @@ export function Stage({
               <Link to={`/snapshots/${w.unscanned.id}`}>The newest backup</Link> could not be scanned.
             </li>
           )}
-          {w.pending > 0 && <li className="muted">{plural(w.pending, 'backup')} waiting for a scan</li>}
+          {w.scanning > 0 && <li className="muted">{plural(w.scanning, 'backup')} being scanned</li>}
+          {w.pending > w.scanning && <li className="muted">{plural(w.pending - w.scanning, 'backup')} waiting for a scan</li>}
         </ul>
       )}
       {restoring && (

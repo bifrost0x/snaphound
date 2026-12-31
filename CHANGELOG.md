@@ -73,6 +73,11 @@ All notable changes to this project are documented here. The format follows
     large Kopia and restic repositories are fetched several at a time.
 - *Home* names machines on the list of those that should have a backup and have none, and is not green while there are any.
   Before, only the page *Machines* and one alert did.
+- What was *Known malware* on *Protection* and *Home* and in the lists is now called *Malware rules*, and the lists name the
+  program: *Malware rules (YARA)* and *Virus scanner (ClamAV)*. A check mark next to *Known malware* read as if some had been
+  found.
+- A backup that is being scanned no longer counts as waiting on the page of its machine. *Scan what waits now* is offered
+  only while a backup waits. `GET /api/v1/workloads` has the new field `scanning`; `pending` still counts both.
 - The alert about a bad backup says when the last clean one was taken and asks to keep it from being deleted. Its link leads
   to the page of the machine instead of the page of the backup, and its times are local ones instead of UTC.
 

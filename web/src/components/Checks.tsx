@@ -83,7 +83,7 @@ function CheckDialog({ scope, path, indexed, onClose, onStarted }: { scope: Scop
           </p>
           <div className="stack">
             <Checkbox
-              label="Known malware (YARA)"
+              label="Malware rules (YARA)"
               help={on.yara ? 'Compares the files with the rules that are switched on.' : off('YARA')}
               checked={yara}
               disabled={!on.yara}
@@ -291,10 +291,10 @@ export function CheckList({
 }
 
 /** The buttons that read a machine now, and what holds its backups up otherwise. */
-export function MachineActions({ id, auto, scanned, pending, control, onChanged }: { id: number; auto: boolean; scanned: boolean; pending: number; control?: Control; onChanged: () => Promise<unknown> | void }) {
+export function MachineActions({ id, auto, scanned, waiting, control, onChanged }: { id: number; auto: boolean; scanned: boolean; waiting: number; control?: Control; onChanged: () => Promise<unknown> | void }) {
   const isAdmin = useIsAdmin();
   const { busy, run } = useCommand(onChanged);
-  const why = !auto ? 'New backups of this machine wait until you scan them.' : control && !control.open && !control.paused && pending > 0 ? `${controlText(control)}.` : '';
+  const why = !auto ? 'New backups of this machine wait until you scan them.' : control && !control.open && !control.paused && waiting > 0 ? `${controlText(control)}.` : '';
   return (
     <div className="stack">
       {isAdmin && (
@@ -307,7 +307,7 @@ export function MachineActions({ id, auto, scanned, pending, control, onChanged 
               )
             }
           >
-            {pending > 0 ? 'Scan what waits now' : 'Look for a new backup'}
+            {waiting > 0 ? 'Scan what waits now' : 'Look for a new backup'}
           </Button>
           {scanned && <CheckButton scope="workload" id={id} onStarted={onChanged} />}
         </div>

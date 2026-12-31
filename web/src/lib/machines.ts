@@ -30,6 +30,7 @@ function join(files: Workload, disks: Workload): Machine {
     open_findings: files.open_findings + disks.open_findings,
     snapshots: files.snapshots + disks.snapshots,
     pending: files.pending + disks.pending,
+    scanning: files.scanning + disks.scanning,
     overdue: files.overdue || disks.overdue,
     unscanned: files.unscanned ?? disks.unscanned,
     recent: both
