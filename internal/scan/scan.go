@@ -240,6 +240,7 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 	if err != nil || wanted == 0 {
 		return nil, err
 	}
+	contentIDs := len(seen) > 0
 	seen = nil
 	// The findings about single files: sensitive data, and files cut short.
 	var sensitive []store.NewFinding
@@ -249,8 +250,14 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 	useEngines := set.Active() && kind == source.KindFiles
 	var mu sync.Mutex
 	var refused, failed []string // digests the engines did not check
+	// Checking a file with ClamAV takes far longer than storing the result, and
+	// another scan may be about to check the same file.
+	var pool *verdicts
+	if !set.Runs("clamav") {
+		pool = &verdicts{store: sc.Store, ruleset: set.ID}
+	}
 	fd, ctx := sc.feed(ctx, func(ctx context.Context, sp *spool) error {
-		no, bad, err := sc.runEngines(ctx, set, sp, time.Time{})
+		no, bad, err := sc.runEngines(ctx, set, sp, time.Time{}, pool)
 		mu.Lock()
 		defer mu.Unlock()
 		refused, failed = append(refused, no...), append(failed, bad...)
@@ -301,7 +308,7 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 			flags |= store.FlagMismatch
 		}
 		results = append(results, store.Analysed{
-			Path: o.Path, ContentID: o.ContentID, SHA256: res.SHA256, Entropy: res.Entropy,
+			Path: o.Path, SHA256: res.SHA256, Entropy: res.Entropy,
 			HighFrac: res.HighFraction, Type: res.Type.Name, Flags: flags,
 		})
 		if len(res.Sensitive) > 0 && len(sensitive) < maxSensitive {
@@ -426,8 +433,16 @@ func (sc *Scanner) contents(ctx context.Context, src source.Source, snap source.
 	if err := fd.finish(err); err != nil {
 		return nil, err
 	}
+	if err := pool.flush(ctx); err != nil {
+		return nil, err
+	}
 	if err := flush(); err != nil {
 		return nil, err
+	}
+	if contentIDs {
+		if err := sc.Store.StageSameContent(ctx, snapshotID); err != nil {
+			return nil, err
+		}
 	}
 	return sensitive, sc.Store.MarkUnchecked(ctx, snapshotID, refused, failed)
 }
@@ -507,8 +522,9 @@ func (r *readerErr) Read(p []byte) (int, error) {
 // runEngines scans the spooled files whose content has no cached verdict
 // yet, records the verdicts and empties the spool. It returns the digests of
 // files that ClamAV refused for their size and of files an engine failed on.
-// Verdicts from before since do not count.
-func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, since time.Time) (refused, failed []string, err error) {
+// Verdicts from before since do not count. With a pool the verdicts go there and
+// the caller has to flush it.
+func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, since time.Time, pool *verdicts) (refused, failed []string, err error) {
 	shas := make([]string, 0, len(sp.files))
 	for sha := range sp.files {
 		shas = append(shas, sha)
@@ -519,7 +535,7 @@ func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, s
 	}
 	pending := map[string]string{} // spool file name -> sha
 	for sha, name := range sp.files {
-		if known[sha] {
+		if known[sha] || pool.has(sha) {
 			sp.drop(name)
 			continue
 		}
@@ -532,7 +548,7 @@ func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, s
 	if err != nil {
 		return nil, nil, err
 	}
-	verdicts := make(map[string]string, len(pending))
+	matches := make(map[string]string, len(pending))
 	partial := map[string]bool{}
 	for name, sha := range pending {
 		m := res.Matches[name]
@@ -555,9 +571,67 @@ func (sc *Scanner) runEngines(ctx context.Context, set *engine.Set, sp *spool, s
 		if err != nil {
 			return nil, nil, err
 		}
-		verdicts[sha] = string(enc)
+		matches[sha] = string(enc)
 	}
-	return refused, failed, sc.Store.PutVerdicts(ctx, set.ID, verdicts, partial)
+	if pool != nil {
+		return refused, failed, pool.add(ctx, matches, partial)
+	}
+	return refused, failed, sc.Store.PutVerdicts(ctx, set.ID, matches, partial)
+}
+
+const (
+	maxVerdicts   = 50_000
+	maxVerdictAge = 30 * time.Second
+)
+
+// verdicts collects what the engines say during a scan. Digests are random, so
+// every small batch would change pages all over the index of the database. What
+// is not stored yet when a scan is interrupted is checked again.
+type verdicts struct {
+	store   *store.Store
+	ruleset string
+
+	mu      sync.Mutex
+	matches map[string]string
+	partial map[string]bool
+	begun   time.Time // when the oldest entry came
+}
+
+func (v *verdicts) has(sha string) bool {
+	if v == nil {
+		return false
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	_, ok := v.matches[sha]
+	return ok && !v.partial[sha]
+}
+
+func (v *verdicts) add(ctx context.Context, matches map[string]string, partial map[string]bool) error {
+	v.mu.Lock()
+	if len(v.matches) == 0 {
+		v.matches, v.partial, v.begun = map[string]string{}, map[string]bool{}, time.Now()
+	}
+	for sha, m := range matches {
+		v.matches[sha], v.partial[sha] = m, partial[sha]
+	}
+	full := len(v.matches) >= maxVerdicts || time.Since(v.begun) >= maxVerdictAge
+	v.mu.Unlock()
+	if full {
+		return v.flush(ctx)
+	}
+	return nil
+}
+
+func (v *verdicts) flush(ctx context.Context) error {
+	if v == nil {
+		return nil
+	}
+	v.mu.Lock()
+	matches, partial := v.matches, v.partial
+	v.matches, v.partial = nil, nil
+	v.mu.Unlock()
+	return v.store.PutVerdicts(ctx, v.ruleset, matches, partial)
 }
 
 func hitFindings(hits []store.ContentHit, set *engine.Set) []store.NewFinding {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -56,7 +57,8 @@ type kopiaSource struct {
 	env     Env
 	connect []string
 	vars    map[string]string
-	config  string
+	config  string // connection with a cache
+	whole   string // connection without one, for reading a whole backup
 
 	connMu    sync.Mutex
 	connected bool
@@ -74,6 +76,7 @@ func openKopia(env Env, cfg, sec map[string]string) (Source, error) {
 	s := &kopiaSource{
 		env:    env,
 		config: filepath.Join(env.RunDir, "kopia", "repository.config"),
+		whole:  filepath.Join(env.RunDir, "kopia", "whole.config"),
 		vars: map[string]string{
 			"KOPIA_PASSWORD":               sec["password"],
 			"KOPIA_CHECK_FOR_UPDATES":      "false",
@@ -175,16 +178,21 @@ func openKopia(env Env, cfg, sec map[string]string) (Source, error) {
 	return s, nil
 }
 
-func (s *kopiaSource) cmd(args ...string) execx.Cmd {
-	full := append([]string{"--config-file=" + s.config, "--disable-file-logging",
+func (s *kopiaSource) cmd(args ...string) execx.Cmd { return s.with(s.config, args...) }
+
+func (s *kopiaSource) with(config string, args ...string) execx.Cmd {
+	full := append([]string{"--config-file=" + config, "--disable-file-logging",
 		"--no-persist-credentials", "--timezone=utc"}, args...)
 	return execx.Cmd{Name: "kopia", Args: full, Env: s.vars, WorkDir: s.env.WorkDir}
 }
 
 // ensure connects once per source instance; a failure is tried again the
-// next time. The connection is read-only and
-// uses an identity of its own, so this client can never become the
-// repository's maintenance owner.
+// next time.
+//
+// Kopia writes everything it reads to its cache and waits for the disk after
+// each piece, which takes far longer than reading a small file. The cache saves
+// loading the index again for every folder that is listed, so only reading a
+// whole backup goes without. That is a second connection.
 func (s *kopiaSource) ensure(ctx context.Context) error {
 	s.connMu.Lock()
 	defer s.connMu.Unlock()
@@ -194,19 +202,29 @@ func (s *kopiaSource) ensure(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(s.config), 0o700); err != nil {
 		return fmt.Errorf("prepare kopia directory: %w", err)
 	}
-	args := append([]string{"repository", "connect"}, s.connect...)
-	args = append(args, "--readonly", "--no-check-for-updates",
-		"--cache-directory="+filepath.Join(s.env.WorkDir, "kopia-cache"),
-		"--override-hostname=snaphound", "--override-username=snaphound")
-	if _, err := s.cmd(args...).Output(ctx, 1<<20); err != nil {
-		var xe *execx.Error
-		if errors.As(err, &xe) && strings.Contains(xe.Stderr, "invalid repository password") {
-			err = errors.New("wrong repository password")
-		}
+	if err := s.connectAs(ctx, s.config, "--cache-directory="+filepath.Join(s.env.WorkDir, "kopia-cache")); err != nil {
+		return err
+	}
+	if err := s.connectAs(ctx, s.whole, "--content-cache-size-mb=0"); err != nil {
 		return err
 	}
 	s.connected = true
 	return nil
+}
+
+// connectAs writes the config file of a connection. It is read-only and uses an
+// identity of its own, so this client can never become the repository's
+// maintenance owner.
+func (s *kopiaSource) connectAs(ctx context.Context, config, cache string) error {
+	args := append([]string{"repository", "connect"}, s.connect...)
+	args = append(args, "--readonly", "--no-check-for-updates", cache,
+		"--override-hostname=snaphound", "--override-username=snaphound")
+	_, err := s.with(config, args...).Output(ctx, 1<<20)
+	var xe *execx.Error
+	if errors.As(err, &xe) && strings.Contains(xe.Stderr, "invalid repository password") {
+		err = errors.New("wrong repository password")
+	}
+	return err
 }
 
 func (s *kopiaSource) Probe(ctx context.Context) error {
@@ -338,35 +356,17 @@ func (s *kopiaSource) Contents(ctx context.Context, snap Snapshot, want []Entry,
 	if len(want) == 0 {
 		return nil
 	}
-	if preferStream(len(want), snap, all, 100*time.Millisecond) {
+	if preferStream(len(want), snap, all, 50*time.Millisecond) {
 		if !kopiaObj.MatchString(snap.ID) {
 			return fmt.Errorf("invalid snapshot id %q", snap.ID)
 		}
 		set := wantSet(want)
-		return s.cmd("restore", snap.ID, "/dev/stdout", "--mode=tar", "--no-progress").
+		return s.with(s.whole, "restore", snap.ID, "/dev/stdout", "--mode=tar", "--no-progress").
 			Stream(ctx, func(r io.Reader) error { return readTar(r, tarPath, set, fn) })
 	}
-	failed := fileFailures{probe: s.Probe}
-	for _, e := range want {
-		if !kopiaObj.MatchString(e.Ref) {
-			continue
-		}
-		err := s.cmd("show", e.Ref).Stream(ctx, func(r io.Reader) error { return fn(e, r) })
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			var xe *execx.Error
-			if errors.As(err, &xe) {
-				if err := failed.add(ctx); err != nil {
-					return err
-				}
-				continue
-			}
-			return err
-		}
-	}
-	return failed.done(ctx)
+	want = slices.DeleteFunc(slices.Clone(want), func(e Entry) bool { return !kopiaObj.MatchString(e.Ref) })
+	return fetchEach(ctx, 4, want, func(e Entry) execx.Cmd { return s.cmd("show", e.Ref) },
+		func(*execx.Error) bool { return true }, s.Probe, fn)
 }
 
 func (s *kopiaSource) RestoreHint(snap Snapshot, p string) string {

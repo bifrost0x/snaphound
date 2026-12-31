@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,8 +77,9 @@ func (s *Store) PutVerdicts(ctx context.Context, ruleset string, matches map[str
 		}
 		defer stmt.Close()
 		n := now()
-		for sha, m := range matches {
-			if _, err := stmt.ExecContext(ctx, sha, ruleset, m, !partial[sha], n); err != nil {
+		// In the order of the index, so that each of its pages is changed once.
+		for _, sha := range slices.Sorted(maps.Keys(matches)) {
+			if _, err := stmt.ExecContext(ctx, sha, ruleset, matches[sha], !partial[sha], n); err != nil {
 				return err
 			}
 		}

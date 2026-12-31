@@ -362,7 +362,7 @@ func (sc *Scanner) checkLoose(ctx context.Context, src source.Source, snap sourc
 			return err
 		}
 		shas := slices.Collect(maps.Keys(sp.files))
-		refused, failed, err := sc.runEngines(ctx, now, sp, req.Since)
+		refused, failed, err := sc.runEngines(ctx, now, sp, req.Since, nil)
 		if err != nil {
 			return err
 		}

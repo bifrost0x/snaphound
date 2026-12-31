@@ -448,6 +448,57 @@ func TestPartialEngineResultIsNotFinal(t *testing.T) {
 	}
 }
 
+func TestVerdictsOfAScanAreStoredTogether(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	stored := func() map[string]bool {
+		t.Helper()
+		known, err := f.st.VerdictsKnown(ctx, "r", time.Time{}, []string{"a", "b", "c", "d"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return known
+	}
+	v := &verdicts{store: f.st, ruleset: "r"}
+	for _, step := range []struct {
+		matches map[string]string
+		partial map[string]bool
+	}{
+		{map[string]string{"a": "[]", "b": "[]", "c": "[]"}, map[string]bool{"b": true, "c": true}},
+		{map[string]string{"c": "[]"}, map[string]bool{}}, // the second attempt went through
+	} {
+		if err := v.add(ctx, step.matches, step.partial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !v.has("a") || v.has("b") || !v.has("c") || v.has("d") {
+		t.Error("the pool does not tell complete results from others")
+	}
+	if len(stored()) != 0 {
+		t.Error("stored before the pool was flushed")
+	}
+	if err := v.flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if k := stored(); !k["a"] || k["b"] || !k["c"] {
+		t.Errorf("stored: %v", k)
+	}
+	if err := v.flush(ctx); err != nil {
+		t.Errorf("flush of an empty pool: %v", err)
+	}
+	// Results that wait for long are stored with the next ones.
+	if err := v.add(ctx, map[string]string{"b": "[]"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	v.begun = v.begun.Add(-maxVerdictAge)
+	if err := v.add(ctx, map[string]string{"d": "[]"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if k := stored(); !k["b"] || !k["d"] {
+		t.Errorf("stored after a while: %v", k)
+	}
+}
+
 func TestScanOfADeletedSourceCannotTouchANewOne(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

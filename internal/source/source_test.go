@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,10 +21,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/bifrost0x/snaphound/internal/execx"
 )
 
 func TestLocalPathStaysInsideTheAllowedRoots(t *testing.T) {
@@ -325,6 +329,64 @@ func TestAnOutageIsNotAnUnreadableFile(t *testing.T) {
 	}
 }
 
+func TestFilesAreFetchedSeveralAtATime(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	ctx := context.Background()
+	const big = 1<<20 + 1
+	var want []Entry
+	for i := range 40 {
+		want = append(want, Entry{Path: fmt.Sprint(i), Size: int64(len(fmt.Sprint(i)))})
+	}
+	want = append(want, Entry{Path: "big", Size: big}, Entry{Path: "broken", Size: 3}, Entry{Path: "short", Size: 9})
+	cmd := func(e Entry) execx.Cmd {
+		script := `printf %s "$1"`
+		switch e.Path {
+		case "big":
+			script = fmt.Sprintf("head -c %d /dev/zero", big)
+		case "broken":
+			script = "printf abc; exit 1"
+		}
+		return execx.Cmd{Name: "sh", Args: []string{"-c", script, "sh", e.Path}}
+	}
+	lost := func(err *execx.Error) bool { return err.ExitCode == 1 }
+	up := func(context.Context) error { return nil }
+	var busy atomic.Bool
+	got := map[string]string{}
+	read := func(e Entry, r io.Reader) error {
+		if !busy.CompareAndSwap(false, true) {
+			t.Error("two files at the same time")
+		}
+		defer busy.Store(false)
+		b, err := io.ReadAll(r)
+		got[e.Path] = string(b)
+		return err
+	}
+	if err := fetchEach(ctx, 4, want, cmd, lost, up, read); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["broken"]; ok || len(got) != len(want)-1 || len(got["big"]) != big || got["short"] != "short" || got["17"] != "17" {
+		t.Errorf("got %d of %d files", len(got), len(want))
+	}
+
+	stop := errors.New("stop")
+	if err := fetchEach(ctx, 4, want, cmd, lost, up, func(Entry, io.Reader) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("an error of the reader became %v", err)
+	}
+	if err := fetchEach(ctx, 4, want, cmd, lost, func(context.Context) error { return stop }, read); !errors.Is(err, stop) {
+		t.Errorf("an outage became %v", err)
+	}
+	if err := fetchEach(ctx, 4, want, cmd, func(*execx.Error) bool { return false }, up, read); err == nil {
+		t.Error("a failure of the repository was ignored")
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := fetchEach(ended, 4, want, cmd, lost, up, read); !errors.Is(err, context.Canceled) {
+		t.Errorf("a canceled scan became %v", err)
+	}
+}
+
 func TestPBSHostWithoutTheExpectedArchiveIsNotAnEmptySnapshot(t *testing.T) {
 	file := "disk.img.fidx"
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -395,6 +457,55 @@ func TestKopiaConnectsAgainAfterAFailure(t *testing.T) {
 	}
 	if err := s.Probe(context.Background()); err != nil {
 		t.Errorf("still failing after the repository came back: %v", err)
+	}
+}
+
+func TestKopiaReadsAWholeBackupWithoutItsCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script as a stand-in for kopia")
+	}
+	dir, run := t.TempDir(), t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+echo "$*" >> '` + calls + `'
+case "$*" in
+*"snapshot list"*) echo '[{"id":"aaaaaaaa","rootEntry":{"obj":"kbbbbbbbb"}}]' ;;
+*" show "*) echo '{"entries":[{"name":"f","type":"f","size":1,"obj":"cccccccc"}]}' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "kopia"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	s, err := Open("kopia", Env{WorkDir: t.TempDir(), RunDir: run, AllowedRoots: []string{dir}},
+		map[string]string{"storage": "filesystem", "path": dir}, map[string]string{"password": "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var want []Entry
+	if err := s.Manifest(ctx, Snapshot{ID: "aaaaaaaa"}, func(e Entry) error { want = append(want, e); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// The stand-in delivers no content, which is an error of its own.
+	_ = s.Contents(ctx, Snapshot{ID: "aaaaaaaa"}, want, true, func(Entry, io.Reader) error { return nil })
+	log, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := func(call string) string {
+		t.Helper()
+		for line := range strings.Lines(string(log)) {
+			if strings.Contains(line, call) {
+				return strings.Fields(line)[0]
+			}
+		}
+		t.Fatalf("no call with %q in\n%s", call, log)
+		return ""
+	}
+	cached, plain := config("--cache-directory="), config("--content-cache-size-mb=0")
+	if cached == plain || config(" show ") != cached || config(" restore ") != plain {
+		t.Errorf("wrong connections:\n%s", log)
 	}
 }
 
