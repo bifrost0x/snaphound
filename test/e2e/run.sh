@@ -138,6 +138,10 @@ if [ -n "${REMOTE:-}" ] && [ "$status" -eq 0 ]; then
   start
   SNAPHOUND_E2E_URL="http://127.0.0.1:$port" SNAPHOUND_E2E_REMOTE="$remote" SNAPHOUND_E2E_REMOTE_DIR="$(hostpath "$out")" \
     go test -tags e2e -count=1 -timeout 30m -run TestRemoteRepositories ./test/e2e/ "$@" || status=$?
+  if [ -n "${BROWSER:-}" ] && [ "$status" -eq 0 ]; then
+    SNAPHOUND_E2E_URL="http://127.0.0.1:$port" SNAPHOUND_E2E_REMOTE="$remote" SNAPHOUND_E2E_REMOTE_DIR="$(hostpath "$out")" \
+      node web/test/sftp.mjs || status=$?
+  fi
   rm -rf "$out"
 fi
 

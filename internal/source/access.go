@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Whether credentials could delete backups.
@@ -25,10 +24,8 @@ func CanDelete(ctx context.Context, a Source, cfg map[string]string) (string, er
 	if c, ok := a.(deleteChecker); ok {
 		return c.canDelete(ctx)
 	}
-	for _, key := range []string{"path", "repository"} {
-		if p := strings.TrimPrefix(cfg[key], "local:"); filepath.IsAbs(p) {
-			return localDelete(p), nil
-		}
+	if p := LocalDir(cfg); p != "" {
+		return localDelete(p), nil
 	}
 	return DeleteUnknown, nil
 }

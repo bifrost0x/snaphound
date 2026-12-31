@@ -208,7 +208,7 @@ export function Rules() {
                   <div className="panel-intro">
                     <p className="muted">{text.explain}</p>
                     {kind === 'yara' && system.data && !system.data.engines.yara_available && (
-                      <Notice>YARA is not installed on the server. Rules are stored but have no effect until it is.</Notice>
+                      <Notice>YARA-X is not installed on the server. Rules are stored but have no effect until it is.</Notice>
                     )}
                     {own.length === 0 && <p>{text.empty}</p>}
                   </div>

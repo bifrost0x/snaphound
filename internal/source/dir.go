@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -21,46 +20,66 @@ func init() {
 		Name: "Snapshot directories",
 		Description: "A directory that holds one subdirectory per snapshot: rsnapshot and rsync --link-dest " +
 			"trees, ZFS .zfs/snapshot, Btrfs or Snapper snapshot folders, or any mounted backup.",
-		Fields: []Field{
-			{Key: "path", Label: "Folder with the backups", Type: "text", Required: true,
+		PlaceField: "storage",
+		Places:     folderPlaces,
+		Fields: placeFields(
+			Field{Key: "path", Label: "Folder with the backups", Type: "text", Required: true,
 				Placeholder: "/repos/tank/.zfs/snapshot",
 				Help:        "The folder that has one subfolder per backup."},
-			{Key: "subdir", Label: "Subfolder inside each backup", Type: "text", More: true,
+			Field{Key: "subdir", Label: "Subfolder inside each backup", Type: "text", More: true,
 				Placeholder: "snapshot",
 				Help:        "Snapper keeps the data in <number>/snapshot, for example."},
-			{Key: "name", Label: "Machine name", Type: "text", More: true,
+			Field{Key: "name", Label: "Machine name", Type: "text", More: true,
 				Help: "Without one it is the name of the folder."},
-		},
+		),
 	}, openDir)
 }
 
 type dirSource struct {
-	root   string
+	at     place
 	subdir string
 	name   string
 }
 
-func openDir(env Env, cfg, _ map[string]string) (Source, error) {
-	p, err := localPath(env, cfg["path"])
+func openDir(env Env, cfg, sec map[string]string) (Source, error) {
+	at, err := openPlace(env, cfg, sec)
 	if err != nil {
 		return nil, err
 	}
 	sub := strings.Trim(path.Clean("/"+cfg["subdir"]), "/")
 	name := cfg["name"]
 	if name == "" {
-		name = filepath.Base(p)
+		name = filepath.Base(at.dir)
+		if at.login != nil {
+			name = foundName(at.dir)
+		}
 	}
-	return &dirSource{root: p, subdir: sub, name: name}, nil
+	return &dirSource{at: at, subdir: sub, name: name}, nil
 }
 
 // An empty root is most likely a missing mount.
 var errNoSnapshotDirs = errors.New("the snapshot root contains no subdirectories")
 
-func (s *dirSource) Probe(context.Context) error {
-	entries, err := os.ReadDir(s.root)
+// list opens the folder with the snapshots and reads it.
+func (s *dirSource) list(ctx context.Context) (folder, []fs.DirEntry, error) {
+	base, err := s.at.open(ctx)
 	if err != nil {
-		return fmt.Errorf("read snapshot root: %w", err)
+		return nil, nil, fmt.Errorf("read snapshot root: %w", err)
 	}
+	entries, err := base.ReadDir(".")
+	if err != nil {
+		base.Close()
+		return nil, nil, fmt.Errorf("read snapshot root: %w", err)
+	}
+	return base, entries, nil
+}
+
+func (s *dirSource) Probe(ctx context.Context) error {
+	base, entries, err := s.list(ctx)
+	if err != nil {
+		return err
+	}
+	defer base.Close()
 	for _, e := range entries {
 		if e.IsDir() {
 			return nil
@@ -103,14 +122,10 @@ func timeFromName(name string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func (s *dirSource) Snapshots(context.Context) ([]Snapshot, error) {
-	entries, err := os.ReadDir(s.root)
+func (s *dirSource) Snapshots(ctx context.Context) ([]Snapshot, error) {
+	base, entries, err := s.list(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read snapshot root: %w", err)
-	}
-	base, err := os.OpenRoot(s.root)
-	if err != nil {
-		return nil, fmt.Errorf("read snapshot root: %w", err)
+		return nil, err
 	}
 	defer base.Close()
 	var snaps []Snapshot
@@ -136,7 +151,11 @@ func (s *dirSource) Snapshots(context.Context) ([]Snapshot, error) {
 		if !dated {
 			id = mtimeID(info) + unopened
 		}
-		if dir, err := base.OpenRoot(e.Name()); err == nil {
+		dir, err := base.Sub(e.Name())
+		if s.at.login != nil && sftpOutage(err) {
+			return nil, err
+		}
+		if err == nil {
 			if in, err := dir.Stat("."); err == nil {
 				info = in
 				id = s.dirID(dir, e.Name(), info)
@@ -159,6 +178,10 @@ func (s *dirSource) Snapshots(context.Context) ([]Snapshot, error) {
 	if len(snaps) == 0 {
 		return nil, errNoSnapshotDirs
 	}
+	// Without the connection the last ones got the wrong identity.
+	if _, err := base.Stat("."); err != nil {
+		return nil, fmt.Errorf("read snapshot root: %w", err)
+	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Time.Before(snaps[j].Time) })
 	return snaps, nil
 }
@@ -171,7 +194,7 @@ var snapperName = regexp.MustCompile(`^[0-9]+$`)
 // its snapshot and is part of the identity; the time still tells when the
 // directory was written again. Snapper never uses a number twice, but
 // rewrites the info.xml beside the snapshot, so there the number alone counts.
-func (s *dirSource) dirID(dir *os.Root, name string, info fs.FileInfo) string {
+func (s *dirSource) dirID(dir folder, name string, info fs.FileInfo) string {
 	if s.subdir != "" && snapperName.MatchString(name) {
 		if _, err := dir.Stat("info.xml"); err == nil {
 			return name
@@ -190,15 +213,40 @@ const unopened = "/"
 
 func mtimeID(info fs.FileInfo) string { return "~" + strconv.FormatInt(info.ModTime().UnixNano(), 10) }
 
-// open returns an os.Root confined to the snapshot directory. All access
-// goes through it, so a symlink inside a snapshot cannot lead a read out of
-// the snapshot, and a rotation meanwhile does not change what is read.
-func (s *dirSource) open(snap Snapshot) (*os.Root, error) {
-	base, err := os.OpenRoot(s.root)
+// open returns a folder confined to the snapshot directory. All access goes
+// through it, so a symlink inside a snapshot cannot lead a read out of the
+// snapshot. On this server a rotation meanwhile does not change what is read.
+// Over SFTP every file is opened by its path, so still has to confirm at the
+// end that the directory is the same.
+func (s *dirSource) open(ctx context.Context, snap Snapshot) (root folder, still func() error, err error) {
+	base, err := s.at.open(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer base.Close()
+	root, err = s.openIn(base, snap)
+	if err != nil {
+		return nil, nil, err
+	}
+	return root, func() error {
+		remote, ok := root.(*sftpFolder)
+		if !ok {
+			return nil
+		}
+		again, err := s.openIn(base, snap)
+		if err != nil {
+			return err
+		}
+		defer again.Close()
+		if now, ok := again.(*sftpFolder); !ok || now.dir != remote.dir {
+			return errors.New("the snapshot directory was renamed while it was read")
+		}
+		return nil
+	}, nil
+}
+
+func (s *dirSource) openIn(base folder, snap Snapshot) (folder, error) {
+	var err error
 	name := snap.ID
 	if strings.HasPrefix(name, "~") {
 		if _, dated, ok := strings.Cut(name, "/"); ok && dated != "" {
@@ -210,7 +258,7 @@ func (s *dirSource) open(snap Snapshot) (*os.Root, error) {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`+"\x00") {
 		return nil, fmt.Errorf("invalid snapshot name %q", name)
 	}
-	root, err := base.OpenRoot(name)
+	root, err := base.Sub(name)
 	if err != nil {
 		return nil, err
 	}
@@ -222,12 +270,12 @@ func (s *dirSource) open(snap Snapshot) (*os.Root, error) {
 		return root, nil
 	}
 	defer root.Close()
-	return root.OpenRoot(s.subdir)
+	return root.Sub(s.subdir)
 }
 
 // find returns the name a rotated snapshot has now.
-func (s *dirSource) find(base *os.Root, id string) (string, error) {
-	entries, err := os.ReadDir(s.root)
+func (s *dirSource) find(base folder, id string) (string, error) {
+	entries, err := base.ReadDir(".")
 	if err != nil {
 		return "", fmt.Errorf("read snapshot root: %w", err)
 	}
@@ -235,7 +283,10 @@ func (s *dirSource) find(base *os.Root, id string) (string, error) {
 		if !e.IsDir() {
 			continue
 		}
-		dir, err := base.OpenRoot(e.Name())
+		dir, err := base.Sub(e.Name())
+		if s.at.login != nil && sftpOutage(err) {
+			return "", err
+		}
 		if err != nil {
 			// The caller fails to open it as well and reports the reason.
 			if info, ierr := e.Info(); ierr == nil && mtimeID(info)+unopened == id {
@@ -254,12 +305,19 @@ func (s *dirSource) find(base *os.Root, id string) (string, error) {
 }
 
 func (s *dirSource) Manifest(ctx context.Context, snap Snapshot, fn func(Entry) error) error {
-	root, err := s.open(snap)
+	root, still, err := s.open(ctx, snap)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+	local, ok := root.(localFolder)
+	if !ok {
+		if err := root.(*sftpFolder).walk(ctx, snap, fn); err != nil {
+			return err
+		}
+		return still()
+	}
+	return fs.WalkDir(local.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if cerr := ctx.Err(); cerr != nil {
 			return cerr
 		}
@@ -293,11 +351,17 @@ func (s *dirSource) Manifest(ctx context.Context, snap Snapshot, fn func(Entry) 
 }
 
 func (s *dirSource) Contents(ctx context.Context, snap Snapshot, want []Entry, _ bool, fn ContentFunc) error {
-	root, err := s.open(snap)
+	root, still, err := s.open(ctx, snap)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	if remote, ok := root.(*sftpFolder); ok {
+		if err := remote.contents(ctx, want, fn); err != nil {
+			return err
+		}
+		return still()
+	}
 	for _, e := range want {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -321,9 +385,15 @@ func (s *dirSource) Contents(ctx context.Context, snap Snapshot, want []Entry, _
 }
 
 func (s *dirSource) RestoreHint(snap Snapshot, p string) string {
-	src := s.root + "/" + snap.Label
+	src := s.at.dir + "/" + snap.Label
 	if s.subdir != "" {
 		src += "/" + s.subdir
+	}
+	if s.at.login != nil {
+		if p == "" {
+			p = "/"
+		}
+		return s.at.fetchHint(src+p, "/path/to/restore/")
 	}
 	if p == "" {
 		return "rsync -a " + shellQuote(src+"/") + " /path/to/restore/"

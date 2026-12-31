@@ -223,3 +223,38 @@ func Available(name string) bool {
 	_, err := exec.LookPath(name)
 	return err == nil
 }
+
+// Session is a program that stays and is talked to.
+type Session struct {
+	Stdin          io.WriteCloser
+	Stdout, Stderr io.Reader
+	cmd            *exec.Cmd
+}
+
+// Start runs the command until Kill. Without its parent the program reads the
+// end of its input.
+func (c Cmd) Start() (*Session, error) {
+	cmd := c.build(context.Background())
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	diag, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start %s: %w", c.Name, err)
+	}
+	return &Session{Stdin: in, Stdout: out, Stderr: diag, cmd: cmd}, nil
+}
+
+// Kill ends the program. Reads that wait for it return.
+func (s *Session) Kill() { _ = s.cmd.Process.Kill() }
+
+// Wait collects the program once Stdout and Stderr were read to their end.
+func (s *Session) Wait() { _ = s.cmd.Wait() }

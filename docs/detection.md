@@ -221,7 +221,10 @@ source that could be read since. Switch it off on the page of the machine for th
 
 ## Signatures
 
-Changed files are passed to YARA and ClamAV. Verdicts are cached by content and rule set, so identical files are
+Changed files are passed to YARA and ClamAV. Both are optional: the rules and the virus scanner each have a switch, and
+without them the analysis of changes and the hash lists still work. YARA rules run in YARA-X, the successor of YARA 4. It
+reads rules written for YARA 4, but is stricter in a few places. An own rule it does not accept is refused when you save
+it. If one that is stored already is refused, *Home* names it and scans wait until you correct it or switch it off. Verdicts are cached by content and rule set, so identical files are
 scanned once per rule set. No rules are included; public collections have licenses of their own. Changing the rules affects
 snapshots scanned from then on. To check older ones use *Check again*, described below, or *Search → Expert search*
 for a single rule.

@@ -7,6 +7,10 @@ install -d /out /s3 /home/repo/.ssh
 
 ssh-keygen -q -t ed25519 -N '' -f /out/id
 install -m 0600 -o repo -g repo /out/id.pub /home/repo/.ssh/authorized_keys
+# As docs/sources.md recommends for folders.
+ssh-keygen -q -t ed25519 -N '' -f /out/id_files
+echo "restrict,command=\"internal-sftp -R\" $(cat /out/id_files.pub)" >> /home/repo/.ssh/authorized_keys
+cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub > /out/host_key
 chown repo:repo /home/repo/.ssh && chmod 0700 /home/repo/.ssh
 for key in /etc/ssh/ssh_host_*_key.pub; do echo "$host $(cut -d' ' -f1,2 "$key")"; done > /out/known_hosts
 /usr/sbin/sshd

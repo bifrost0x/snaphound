@@ -87,7 +87,7 @@ export function MalwareGuard({
   if (!o.engines.yara_available) {
     return (
       <Guard state={state} title="Known malware">
-        Needs the program YARA, which is missing on this server. The container image includes it.
+        Needs the program YARA-X, which is missing on this server. The container image includes it.
       </Guard>
     );
   }

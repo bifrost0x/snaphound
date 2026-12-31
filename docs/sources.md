@@ -85,8 +85,9 @@ Sources from before this option compare blocks only. Change *Virtual machines* i
 ## Proxmox VE without a backup server
 
 Backups that Proxmox VE writes itself, with *Datacenter → Backup* or `vzdump`, are files in the `dump` directory of a
-storage. Make that directory available to Snaphound, read-only, and connect it as *Proxmox VE dump directory*; the
-search finds it by the names of the files. Every container and every virtual machine becomes a machine, `ct/101` or
+storage. Snaphound reads it on this server, where the search finds it by the names of the files, or over SFTP straight
+from the Proxmox host, where the default storage keeps it in `/var/lib/vz/dump`. See
+[Folders on another machine](#folders-on-another-machine). Every container and every virtual machine becomes a machine, `ct/101` or
 `vm/200`, with the name from the log vzdump writes beside the archive.
 
 | Archive | What Snaphound does |
@@ -144,6 +145,31 @@ or run `touch` on the directory after each backup.
 
 An empty root is reported as an error, because a missing mount looks the same.
 
+## Folders on another machine
+
+Snapshot directories and Proxmox VE dumps can be on a NAS or another server. Choose *On another machine*, compare
+the fingerprint of the machine with the one it prints itself, sign in and pick the folder from the list. Nothing is
+installed there and nothing has to be mounted; the machine needs SSH with SFTP, as every Linux server and most NAS
+systems have.
+
+A login that can only read is enough. With OpenSSH, put the public key of an SSH key made for Snaphound into the
+`authorized_keys` of a user who may read the backups, with this in front:
+
+```
+restrict,command="internal-sftp -R" ssh-ed25519 AAAA… snaphound
+```
+
+- The host key is stored with the source. If the machine shows another one, the login is not sent.
+- The SSH key must not have a passphrase. A password works as well, also where the system asks for it in a dialogue.
+- SFTP does not tell when a file was last changed in secret. A file whose content was replaced while size and
+  modification time stayed the same is noticed on this server, but not over SFTP. The same goes for whether Snaphound
+  could delete the backups.
+- If the snapshots are rotated while one is read, its scan ends with an error and is repeated.
+- Every new or changed file travels over the network once. For large backups over a slow line, run Snaphound where the
+  backups are.
+
+A share that is mounted on the host with NFS or SMB is a folder on this server; hand it to the container like any other.
+
 ## Unreachable sources
 
 When a source cannot be read, one alert of severity high goes out and its scans wait. It is tried again every five
@@ -154,6 +180,7 @@ minutes until it answers. Meanwhile nobody knows whether backups are missing the
 SSH and SFTP sources need the server's host keys. Paste **all** lines that `ssh-keyscan nas` prints and compare
 the fingerprints with the server's own. Unknown or changed keys are refused. restic, Borg
 and Kopia all connect with the `ssh` of the system, which also verifies post-quantum host keys (`ssh-mldsa44-ed25519`).
+Folders on another machine show the fingerprint while you connect them, so nothing has to be pasted.
 
 ## What has been tested
 
@@ -165,8 +192,8 @@ and Kopia all connect with the `ssh` of the system, which also verifies post-qua
 | restic | local, REST server with a private CA, S3 gateway, SFTP |
 | Kopia | local, S3 gateway, SFTP |
 | Borg | local, SSH |
-| Directories | local |
-| Proxmox VE dump directory | not in `test/e2e`; unit tests with archives made in the test, in all three packings |
+| Directories | local, SFTP with a key that may only read |
+| Proxmox VE dump directory | not in `test/e2e`; unit tests with archives made in the test, in all three packings, and over SFTP |
 
 The other file systems are tested with images made by the systems' own tools (`hack/diskimages.sh`), not with backups of real
 machines. Not tested: B2, Azure, Google Cloud Storage, Swift, PBS namespaces against a real server.

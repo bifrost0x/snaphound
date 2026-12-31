@@ -1,6 +1,6 @@
 # Architecture
 
-One Go process with an embedded web interface and a SQLite database. Backup tools and YARA run as child
+One Go process with an embedded web interface and a SQLite database. Backup tools and YARA-X run as child
 processes, ClamAV is reached over its socket, Proxmox Backup Server over HTTPS.
 
 ```
@@ -16,7 +16,7 @@ source adapters: pbs · restic · kopia · borg · dir
 | `internal/source` | one read-only adapter per backup tool behind a small interface |
 | `internal/disk` | read-only parsers for the disks of virtual machines and for Proxmox archives, and the child process they run in |
 | `internal/analyze` | entropy, file types, ransomware names, sensitive data |
-| `internal/engine` | YARA and ClamAV |
+| `internal/engine` | YARA rules with YARA-X, and ClamAV |
 | `internal/scan` | the steps of a scan and the anomaly score |
 | `internal/store` | schema and all queries |
 | `internal/service` | scheduling, hunts, alerts |

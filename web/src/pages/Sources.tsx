@@ -46,7 +46,8 @@ function SourceCard({
   const [busy, setBusy] = useState<'sync' | 'toggle' | 'delete' | null>(null);
   const [result, setResult] = useState<SyncResult | null>(null);
   const [copying, setCopying] = useState(false);
-  const location = s.config.path ?? s.config.repository ?? s.config.server ?? s.config.bucket ?? s.config.host;
+  const location =
+    (s.config.storage === 'sftp' && s.config.host ? `${s.config.host}:${s.config.path ?? ''}` : s.config.path) ?? s.config.repository ?? s.config.server ?? s.config.bucket ?? s.config.host;
   const error = result && !result.ok ? result.error : s.last_error;
 
   const run = async (what: NonNullable<typeof busy>, fn: () => Promise<void>) => {

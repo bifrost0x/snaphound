@@ -94,6 +94,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v+"/sources/browse", s.guard(admin, s.browseFolders))
 	m.HandleFunc("POST "+v+"/sources/pbs/certificate", s.guard(admin, s.pbsCertificate))
 	m.HandleFunc("POST "+v+"/sources/pbs/datastores", s.guard(admin, s.pbsDatastores))
+	m.HandleFunc("POST "+v+"/sources/sftp/hostkey", s.guard(admin, s.sftpHostKey))
+	m.HandleFunc("POST "+v+"/sources/sftp/folders", s.guard(admin, s.sftpFolders))
 	m.HandleFunc("PUT "+v+"/sources/{id}", s.guard(admin, s.updateSource))
 	m.HandleFunc("DELETE "+v+"/sources/{id}", s.guard(admin, s.deleteSource))
 	m.HandleFunc("POST "+v+"/sources/{id}/sync", s.guard(admin, s.syncSource))
@@ -257,7 +259,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request, _ *principal) er
 			tools[t] = execx.Available(t)
 		}
 	}
-	tools["yara"] = execx.Available("yara")
+	tools["yara"] = execx.Available("yr")
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"version": s.opt.Version, "engines": s.Svc.Engines.Status(), "tools": tools,
 		"uptime_sec": int(time.Since(s.started).Seconds()),
@@ -1028,6 +1030,10 @@ func (s *Server) resolve(in *sourceInput, existing *store.Source) (config, secre
 			return nil, nil, err
 		}
 		for _, f := range kind.Fields {
+			// What belongs to another place is not needed any more.
+			if kind.PlaceField == "storage" && len(f.Places) > 0 && !slices.Contains(f.Places, values["storage"]) {
+				continue
+			}
 			if f.Secret && values[f.Key] == "" && old[f.Key] != "" {
 				values[f.Key] = old[f.Key]
 				kept = append(kept, f.Label)
@@ -1067,6 +1073,9 @@ func (s *Server) createSource(w http.ResponseWriter, r *http.Request, p *princip
 	ctx := r.Context()
 	id, err := s.Store.CreateSource(ctx, store.Source{Name: in.Name, Kind: in.Kind, Config: config,
 		IntervalSec: in.IntervalSec, Backfill: in.Backfill, Enabled: in.Enabled})
+	if errors.Is(err, store.ErrConflict) {
+		return &httpError{http.StatusConflict, fmt.Sprintf("%q is connected already. If this is another backup, give it a name of its own under More options", in.Name)}
+	}
 	if err != nil {
 		return err
 	}

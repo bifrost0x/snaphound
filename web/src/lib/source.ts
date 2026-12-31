@@ -36,7 +36,9 @@ export function defaultName(kind: SourceKind, values: Record<string, string>): s
   const name =
     kind.id === 'pbs'
       ? `${values.datastore ?? ''} on ${(values.server ?? '').replace(/:\d+$/, '')}`
-      : values.name || last(values.repository || values.path || '') || values.bucket || values.host || kind.name;
+      : values.storage === 'sftp' && values.host
+        ? `${values.name || last(values.path ?? '') || kind.name} on ${values.host}`
+        : values.name || last(values.repository || values.path || '') || values.bucket || values.host || kind.name;
   return name.slice(0, 80);
 }
 

@@ -102,6 +102,13 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make web
+      # The tests of the malware rules use the same YARA-X as the image.
+      - name: YARA-X
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          docker run --rm "$(docker build -q --target tools .)" cat /out/yr > "$RUNNER_TEMP/bin/yr"
+          chmod +x "$RUNNER_TEMP/bin/yr"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: make test
       - run: make site
       - run: go test -race ./internal/...

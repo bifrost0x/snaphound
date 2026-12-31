@@ -1,5 +1,5 @@
 // Package engine runs content through the signature engines: YARA rules via
-// the yara command line tool and ClamAV via a clamd socket. Both are
+// the command line program of YARA-X and ClamAV via a clamd socket. Both are
 // optional; Snaphound's own analysis works without them.
 package engine
 
@@ -44,12 +44,11 @@ type Set struct {
 	ID        string
 	yaraRules []string // rule files, each with its namespace; empty when unused
 	compiled  string   // the same rules in binary form; empty when there are none
+	pool      *yaraPool
 	clamAddr  string
-	dir       string
 	weak      map[string]bool
 
-	// Shared by all scans. A nil channel sets no limit.
-	yaraSlots, clamSlots chan struct{}
+	clamSlots chan struct{} // shared by all scans; nil sets no limit
 }
 
 // Weak tells whether a rule of a feed only claims that something is unusual, or
@@ -88,23 +87,6 @@ var looseStrings = map[string][]string{
 // looseVersion is part of the ID of a set, so that a change of looseStrings
 // has stored findings read again.
 const looseVersion = "loose:1"
-
-// onlyLoose tells whether what "yara -s" printed for one rule and one file
-// names matched strings and none beyond the loose ones.
-func onlyLoose(out []byte, loose []string) bool {
-	seen := false
-	for line := range strings.Lines(string(out)) {
-		if !strings.HasPrefix(line, "0x") {
-			continue
-		}
-		part := strings.SplitN(line, ":", 3)
-		if len(part) < 3 || !slices.Contains(loose, part[1]) {
-			return false
-		}
-		seen = true
-	}
-	return seen
-}
 
 // RuleNames lists the rules that a text of YARA rules defines.
 func RuleNames(body string) []string {
@@ -163,28 +145,33 @@ type Manager struct {
 	cur      *Set
 	st       Status
 
-	yaraSlots, clamSlots chan struct{}
+	pool      *yaraPool
+	clamSlots chan struct{}
 }
 
 // maxYaraRuns bounds the yara programs at work, each of which holds its own
 // copy of the rules in memory.
-const maxYaraRuns = 8
+const maxYaraRuns = 4
+
+// yaraThreads is how many files one of them checks at a time. A thread takes
+// far less memory than another program.
+const yaraThreads = 4
 
 // yaraMemory is what one of them needs with the largest feed.
-const yaraMemory = 48 << 20
+const yaraMemory = 128 << 20
 
-// yaraRuns is how many yara programs with two threads each run at a time. heap
-// is the limit of the garbage collector, seven tenths of the memory there is.
-// The programs get half of the rest.
+// yaraRuns is how many yara programs run at a time. heap is the limit of the
+// garbage collector, seven tenths of the memory there is. The programs get
+// half of the rest.
 func yaraRuns(cores int, heap int64) int {
-	return max(1, int(min(int64(cores/2), maxYaraRuns, heap/7*3/2/yaraMemory)))
+	return max(1, int(min(int64(cores/yaraThreads), maxYaraRuns, heap/7*3/2/yaraMemory)))
 }
 
 // NewManager creates a Manager. clamAddr is "host:port", a unix socket path,
 // or empty to disable ClamAV.
 func NewManager(runDir, clamAddr string) *Manager {
 	return &Manager{runDir: runDir, clamAddr: clamAddr, st: Status{Problem: "The signature engines have not been loaded yet."},
-		yaraSlots: make(chan struct{}, yaraRuns(runtime.GOMAXPROCS(0), debug.SetMemoryLimit(-1)))}
+		pool: &yaraPool{slots: make(chan struct{}, yaraRuns(runtime.GOMAXPROCS(0), debug.SetMemoryLimit(-1)))}}
 }
 
 // SetClam changes where clamd is reached; empty turns ClamAV off. It takes
@@ -234,7 +221,11 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 	clamAddr, cur := m.clamAddr, m.cur
 	m.mu.Unlock()
 	defer func() {
-		if err != nil {
+		var bad *RuleError
+		switch {
+		case errors.As(err, &bad):
+			m.Fail("YARA-X does not accept an enabled rule. Correct it or switch it off on the page Own rules; until then no backup is scanned. " + bad.Reason)
+		case err != nil:
 			m.Fail("The enabled YARA rules could not be loaded.")
 		}
 	}()
@@ -242,15 +233,12 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 	st := Status{ClamAddr: clamAddr, YaraRules: len(yaraRules) + len(feeds)}
 	h := sha256.New()
 
-	if execx.Available("yara") {
-		st.YaraAvailable = true
-		if out, err := (execx.Cmd{Name: "yara", Args: []string{"--version"}}).Output(ctx, 4096); err == nil {
-			st.YaraVersion = strings.TrimSpace(string(out))
-		}
+	if execx.Available(yaraTool) {
+		st.YaraAvailable, st.YaraVersion = true, yaraVersion(ctx)
 	}
-	set = &Set{dir: m.runDir, weak: map[string]bool{}, yaraSlots: m.yaraSlots}
+	set = &Set{weak: map[string]bool{}, pool: m.pool}
 	if st.YaraRules > 0 && !st.YaraAvailable {
-		st.Problem = "YARA rules are enabled, but YARA is not installed."
+		st.Problem = "YARA rules are enabled, but YARA-X is not installed. Run the installation script of this release again, or install the program yr."
 	}
 	if st.YaraRules > 0 && st.YaraAvailable {
 		dir := filepath.Join(m.runDir, "rules")
@@ -269,14 +257,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 			if cur != nil && slices.Contains(cur.yaraRules, arg) {
 				return nil
 			}
-			err := os.WriteFile(file, body, 0o600)
-			if err == nil {
-				err = compileCheck(ctx, file, dir)
-			}
-			if err != nil {
-				os.Remove(file)
-			}
-			return err
+			return os.WriteFile(file, body, 0o600)
 		}
 		if len(yaraRules) > 0 {
 			var body bytes.Buffer
@@ -287,7 +268,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 				body.WriteString(r)
 				body.WriteString("\n")
 			}
-			if err := add(body.Bytes(), ""); err != nil {
+			if err := add(body.Bytes(), "own:"); err != nil {
 				return nil, err
 			}
 		}
@@ -302,7 +283,7 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 		}
 	}
 	if len(set.yaraRules) > 0 {
-		if set.compiled, err = compile(ctx, cur, set.yaraRules, filepath.Join(m.runDir, "rules")); err != nil {
+		if set.compiled, err = m.compile(ctx, cur, set.yaraRules, filepath.Join(m.runDir, "rules")); err != nil {
 			return nil, err
 		}
 		m.dropOldRules(set, cur)
@@ -340,32 +321,19 @@ func (m *Manager) Build(ctx context.Context, yaraRules []string, feeds ...string
 
 // Validate reports whether the rule bodies compile together.
 func (m *Manager) Validate(ctx context.Context, yaraRules []string) error {
-	if !execx.Available("yara") {
-		for _, r := range yaraRules {
-			if err := CheckRule(r); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	dir, err := os.MkdirTemp(m.runDir, "validate-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	var body bytes.Buffer
 	for _, r := range yaraRules {
 		if err := CheckRule(r); err != nil {
 			return err
 		}
-		body.WriteString(r)
-		body.WriteString("\n")
 	}
-	file := filepath.Join(dir, "rules.yar")
-	if err := os.WriteFile(file, body.Bytes(), 0o600); err != nil {
-		return err
+	if !execx.Available(yaraTool) {
+		return nil
 	}
-	return compileCheck(ctx, file, dir)
+	_, cleanup, err := m.compileText(ctx, strings.Join(yaraRules, "\n"))
+	if err == nil {
+		cleanup()
+	}
+	return err
 }
 
 // ValidateFeed reports whether downloaded rules can be used.
@@ -373,64 +341,58 @@ func (m *Manager) ValidateFeed(ctx context.Context, body string) error {
 	if hasInclude(body) {
 		return errInclude
 	}
-	if !execx.Available("yara") {
-		return errors.New("YARA is not installed")
+	if !execx.Available(yaraTool) {
+		return errors.New("YARA-X is not installed")
 	}
-	dir, err := os.MkdirTemp(m.runDir, "validate-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	file := filepath.Join(dir, "rules.yar")
-	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
-		return err
-	}
-	return compileCheck(ctx, file, dir)
-}
-
-func compileCheck(ctx context.Context, rules, dir string) error {
-	probe := filepath.Join(dir, ".probe")
-	if err := os.WriteFile(probe, nil, 0o600); err != nil {
-		return err
-	}
-	defer os.Remove(probe)
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	_, err := (execx.Cmd{Name: "yara", Args: []string{"-w", rules, probe}}).Output(ctx, 1<<20)
-	var xe *execx.Error
-	if errors.As(err, &xe) {
-		msg := strings.ReplaceAll(strings.TrimSpace(xe.Stderr), rules, "rules")
-		return fmt.Errorf("rules do not compile: %s", msg)
+	_, cleanup, err := m.compileText(ctx, body)
+	if err == nil {
+		cleanup()
 	}
 	return err
 }
 
-// compile translates the rule files once, so that not every run of yara has to:
-// with thousands of rules that takes longer than checking a batch of files. The
-// result is only ever read by the same installation. Without yarac it returns
-// "" and yara gets the sources.
-func compile(ctx context.Context, cur *Set, rules []string, dir string) (string, error) {
-	if !execx.Available("yarac") {
-		return "", nil
+// compileText compiles rules in a directory of their own, which cleanup removes.
+func (m *Manager) compileText(ctx context.Context, body string) (compiled string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp(m.runDir, "rules-")
+	if err != nil {
+		return "", nil, err
 	}
+	cleanup = func() { os.RemoveAll(dir) }
+	file := filepath.Join(dir, "rules.yar")
+	compiled = filepath.Join(dir, "rules.yrx")
+	if err = os.WriteFile(file, []byte(body), 0o600); err == nil {
+		err = yaraCompile(ctx, []string{"own:" + file}, compiled)
+	}
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return compiled, cleanup, nil
+}
+
+// compile translates the rule files of a set, and has them check an empty file:
+// a program that does not run here must not show only when a backup is read.
+func (m *Manager) compile(ctx context.Context, cur *Set, rules []string, dir string) (string, error) {
 	sum := sha256.Sum256([]byte(strings.Join(rules, "\x00")))
-	file := filepath.Join(dir, hex.EncodeToString(sum[:8])+".yac")
+	file := filepath.Join(dir, hex.EncodeToString(sum[:8])+".yrx")
 	// A running scan may be reading it. The names of the sources contain
 	// their hash, so the content is the same.
 	if cur != nil && cur.compiled == file {
 		return file, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	tmp := file + ".tmp"
-	defer os.Remove(tmp)
-	if _, err := (execx.Cmd{Name: "yarac", Args: slices.Concat([]string{"-w"}, rules, []string{tmp})}).Output(ctx, 1<<20); err != nil {
-		return "", fmt.Errorf("compile rules: %w", err)
+	if err := yaraCompile(ctx, rules, file); err != nil {
+		return "", err
 	}
-	if err := os.Rename(tmp, file); err != nil {
-		return "", fmt.Errorf("compile rules: %w", err)
+	probe := filepath.Join(dir, ".probe")
+	if err := os.WriteFile(probe, nil, 0o600); err != nil {
+		return "", err
 	}
-	return file, nil
+	defer os.Remove(probe)
+	left, err := m.pool.check(ctx, file, []string{probe}, func(yaraAnswer) {})
+	if err == nil && len(left) > 0 {
+		err = errors.New("YARA-X gives no answer")
+	}
+	return file, err
 }
 
 // oldRules is how long rule files stay that are no longer current. A scan may
@@ -547,12 +509,6 @@ type Result struct {
 	// Refused files exceed the size ClamAV accepts.
 	Refused map[string]bool
 }
-
-// Time limits of one yara run, for a whole directory and for a single file.
-var (
-	yaraDirLimit  = 10 * time.Minute
-	yaraFileLimit = time.Minute
-)
 
 // ScanDir runs all engines over the regular files directly inside dir.
 func (s *Set) ScanDir(ctx context.Context, dir string) (Result, error) {
@@ -681,102 +637,6 @@ func (s *Set) clam(ctx context.Context, dir string, names []string, out Result, 
 	}
 	wg.Wait()
 	return context.Cause(ctx)
-}
-
-// yara scans the whole directory in one run. When that run was not complete
-// it goes through the files one by one to find out which ones are to blame.
-func (s *Set) yara(ctx context.Context, dir string, names []string, out Result) error {
-	matches, complete, err := s.yaraRun(ctx, dir, yaraDirLimit)
-	if err != nil {
-		return fmt.Errorf("yara scan: %w", err)
-	}
-	if !complete {
-		matches = map[string][]Match{}
-		for _, name := range names {
-			m, complete, err := s.yaraRun(ctx, filepath.Join(dir, name), yaraFileLimit)
-			if err != nil {
-				return fmt.Errorf("yara scan: %w", err)
-			}
-			if !complete {
-				out.Failed[name] = true
-			}
-			for n, hits := range m {
-				matches[n] = append(matches[n], hits...)
-			}
-		}
-	}
-	for name, hits := range matches {
-		for i, h := range hits {
-			if loose, ok := looseStrings[h.Rule]; ok && !out.Failed[name] {
-				hits[i].Weak = s.matchIsLoose(ctx, h.Rule, loose, filepath.Join(dir, name))
-			}
-		}
-		out.Matches[name] = append(out.Matches[name], hits...)
-	}
-	return ctx.Err()
-}
-
-// matchIsLoose asks yara which strings of the rule the file holds. A run that
-// fails or prints too much leaves the match as it is.
-func (s *Set) matchIsLoose(ctx context.Context, rule string, loose []string, file string) bool {
-	ctx, cancel := context.WithTimeout(ctx, yaraFileLimit)
-	defer cancel()
-	rules := s.yaraRules
-	if s.compiled != "" {
-		rules = []string{"-C", s.compiled}
-	}
-	out, stderr, err := (execx.Cmd{Name: "yara",
-		Args: slices.Concat([]string{"-w", "-N", "-s", "-i", rule}, rules, []string{file})}).
-		OutputAndStderr(ctx, 8<<20)
-	return err == nil && stderr == "" && onlyLoose(out, loose)
-}
-
-// yaraRun runs yara over a file or directory. In a directory run yara exits
-// with 0 even if files failed, and once its time is up it leaves out the
-// remaining files without a word. Anything on stderr and any run that
-// reached the limit is therefore incomplete.
-func (s *Set) yaraRun(ctx context.Context, target string, limit time.Duration) (map[string][]Match, bool, error) {
-	give, err := take(ctx, s.yaraSlots)
-	if err != nil {
-		return nil, false, err
-	}
-	defer give()
-	runCtx, cancel := context.WithTimeout(ctx, limit+time.Minute)
-	defer cancel()
-	start := time.Now()
-	rules := s.yaraRules
-	if s.compiled != "" {
-		rules = []string{"-C", s.compiled}
-	}
-	res, stderr, err := (execx.Cmd{Name: "yara",
-		Args: slices.Concat([]string{"-w", "-N", "-p", "2", "-a", strconv.Itoa(int(limit.Seconds()))}, rules, []string{target})}).
-		OutputAndStderr(runCtx, 64<<20)
-	if ctx.Err() != nil {
-		return nil, false, ctx.Err()
-	}
-	var exit *execx.Error
-	if errors.As(err, &exit) || errors.Is(err, context.DeadlineExceeded) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	out := map[string][]Match{}
-	sc := bufio.NewScanner(bytes.NewReader(res))
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
-		rule, file, ok := strings.Cut(sc.Text(), " ")
-		if !ok {
-			continue
-		}
-		name := filepath.Base(strings.TrimSpace(file))
-		out[name] = append(out[name], Match{Engine: "yara", Rule: rule})
-	}
-	if err := sc.Err(); err != nil {
-		return nil, false, err
-	}
-	// yara counts whole seconds.
-	return out, stderr == "" && time.Since(start) < limit-time.Second, nil
 }
 
 func clamDial(ctx context.Context, addr string) (net.Conn, error) {
@@ -921,28 +781,18 @@ func clamScanFile(ctx context.Context, addr, file string) (string, error) {
 
 // Adhoc compiles a single YARA rule text into a Set that is independent of
 // the current one. It is used by hunts. The returned function removes the
-// compiled rule file.
+// compiled rules.
 func (m *Manager) Adhoc(ctx context.Context, rule string) (*Set, func(), error) {
-	if !execx.Available("yara") {
-		return nil, nil, errors.New("the yara program is not installed; content hunts are unavailable")
+	if !execx.Available(yaraTool) {
+		return nil, nil, errors.New("YARA-X is not installed; content hunts are unavailable")
 	}
 	if err := CheckRule(rule); err != nil {
 		return nil, nil, err
 	}
-	dir, err := os.MkdirTemp(m.runDir, "hunt-rules-")
+	compiled, cleanup, err := m.compileText(ctx, rule)
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() { os.RemoveAll(dir) }
-	file := filepath.Join(dir, "hunt.yar")
-	if err := os.WriteFile(file, []byte(rule), 0o600); err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	if err := compileCheck(ctx, file, dir); err != nil {
-		cleanup()
-		return nil, nil, err
-	}
 	sum := sha256.Sum256([]byte(rule))
-	return &Set{ID: "hunt-" + hex.EncodeToString(sum[:8]), yaraRules: []string{file}, dir: m.runDir, yaraSlots: m.yaraSlots}, cleanup, nil
+	return &Set{ID: "hunt-" + hex.EncodeToString(sum[:8]), yaraRules: []string{rule}, compiled: compiled, pool: m.pool}, cleanup, nil
 }

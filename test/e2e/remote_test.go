@@ -29,6 +29,7 @@ func TestRemoteRepositories(t *testing.T) {
 		return string(raw)
 	}
 	key, known, ca := read("id"), read("known_hosts"), read("ca.pem")
+	files, hostKey := read("id_files"), strings.TrimSpace(read("host_key"))
 	jar, _ := cookiejar.New(nil)
 	c := &client{t: t, url: base, http: &http.Client{Jar: jar, Timeout: 10 * time.Minute}}
 	c.waitReady()
@@ -46,6 +47,8 @@ func TestRemoteRepositories(t *testing.T) {
 			m{"ssh_known_hosts": ""}},
 		{"kopia-sftp", "kopia", m{"storage": "sftp", "host": host, "username": "repo", "path": "/fixtures/kopia", "password": pass, "ssh_key": key, "ssh_known_hosts": known},
 			m{"ssh_known_hosts": strings.ReplaceAll(known, host, "other.host")}},
+		{"dir-sftp", "dir", m{"storage": "sftp", "host": host, "username": "repo", "path": "/fixtures/dir", "ssh_key": files, "host_key": hostKey},
+			m{"ssh_key": key[:len(key)/2]}},
 		{"restic-rest", "restic", m{"repository": "rest:https://" + host + ":8000/restic/", "password": pass, "rest_username": "scan", "rest_password": "rest-password", "ca_cert": ca},
 			m{"ca_cert": ""}},
 		{"restic-s3", "restic", m{"repository": "s3:http://" + host + ":7070/restic", "password": pass, "aws_access_key_id": "e2eaccess", "aws_secret_access_key": "e2esecretkey"},

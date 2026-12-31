@@ -41,7 +41,7 @@ type Options struct {
 const (
 	manifestBatch = 2000
 	analysisBatch = 500
-	spoolFiles    = 500 // each batch makes yara load all rules again
+	spoolFiles    = 500
 	spoolBytes    = 64 << 20
 	maxSensitive  = 500
 	maxNotes      = 50
