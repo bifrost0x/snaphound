@@ -86,7 +86,7 @@ export function MalwareGuard({
 
   if (!o.engines.yara_available) {
     return (
-      <Guard state={state} title="Known malware">
+      <Guard state={state} title="Malware rules">
         Needs the program YARA-X, which is missing on this server. The container image includes it.
       </Guard>
     );
@@ -94,7 +94,7 @@ export function MalwareGuard({
   return (
     <Guard
       state={state}
-      title="Known malware"
+      title="Malware rules"
       action={isAdmin && <Switch label="Look for known malware" checked={on} disabled={busy} onChange={toggle} />}
       more={
         <>

@@ -15,7 +15,8 @@ type WorkloadSummary struct {
 	SourceName string `json:"source_name"`
 	SourceKind string `json:"source_kind"`
 	Snapshots  int    `json:"snapshots"`
-	Pending    int    `json:"pending"`
+	Pending    int    `json:"pending"`  // waiting or being scanned
+	Scanning   int    `json:"scanning"` // the ones of Pending that are read now
 	Failed     int    `json:"failed"`
 	// Verdict is the verdict of the newest scanned snapshot.
 	Verdict string `json:"verdict"`
@@ -68,6 +69,7 @@ const workloadSummarySelect = `
 SELECT w.id, w.source_id, w.key, w.name, w.kind, w.head_seq, w.holds_malware, w.auto_scan, so.name, so.kind,
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.gone = 0),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state IN ('pending', 'scanning') AND sn.gone = 0),
+  (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state = 'scanning' AND sn.gone = 0),
   (SELECT count(*) FROM snapshots sn WHERE sn.workload_id = w.id AND sn.state = 'failed' AND sn.gone = 0),
   coalesce(h.verdict, 'unknown'), h.id, h.taken_at,
   (SELECT sn.id FROM snapshots sn WHERE sn.workload_id = w.id AND sn.verdict = 'clean' AND sn.seq IS NOT NULL AND sn.gone = 0
@@ -103,7 +105,7 @@ func scanWorkloadSummary(row interface{ Scan(...any) error }) (WorkloadSummary, 
 	var cause int
 	var twin sql.NullInt64
 	err := row.Scan(&w.ID, &w.SourceID, &w.Key, &w.Name, &w.Kind, &w.HeadSeq, &w.HoldsMalware, &w.Auto, &w.SourceName, &w.SourceKind,
-		&w.Snapshots, &w.Pending, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
+		&w.Snapshots, &w.Pending, &w.Scanning, &w.Failed, &w.Verdict, &latestID, &latestAt, &cleanID, &cleanAt,
 		&w.OpenFindings, &recent, &openID, &openAt, &openState, &openError, &cause, &twin)
 	if err != nil {
 		return w, mapErr(err)

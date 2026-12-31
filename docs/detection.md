@@ -237,7 +237,7 @@ Older backups count as checked where they hold the same content. Which engine ha
 Virtual machines whose disks are only compared by block have no files to check and show a dash. While a configured engine is
 unavailable, scans wait instead of passing snapshots unchecked.
 
-*Known malware* on the page *Protection* turns on [YARA Forge Core](https://yarahq.github.io/), about 5,000 public rules. Nothing is downloaded
+*Malware rules* on the page *Protection* turns on [YARA Forge Core](https://yarahq.github.io/), about 5,000 public rules. Nothing is downloaded
 until an administrator asks for it. From then on the server fetches the package from github.com once a week, and sends
 nothing but the request. A package that is damaged, too small or does not compile is refused and the old rules stay. The
 rules are protected by HTTPS only, there is no signature. Many of them have no license, so do not pass the package on.

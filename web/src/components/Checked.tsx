@@ -5,7 +5,7 @@ import { formatNumber, plural } from '../lib/format';
 import { IconCheck, IconUnknown } from './icons';
 
 const engines = (c: Coverage) => [
-  { name: 'Known malware', tool: 'YARA', seen: c.yara, open: c.yara_open },
+  { name: 'Malware rules', tool: 'YARA', seen: c.yara, open: c.yara_open },
   { name: 'Virus scanner', tool: 'ClamAV', seen: c.clamav, open: c.clamav_open },
 ];
 
@@ -20,7 +20,7 @@ export function CheckedCell({ coverage: c }: { coverage: Coverage | null | undef
           <li key={e.name} className={state === 'all' ? 'engine-on' : 'engine-off'}>
             {state === 'all' ? <IconCheck size={14} /> : <IconUnknown size={14} />}
             <span>
-              {e.name}
+              {e.name} ({e.tool})
               {state === 'all' ? <span className="visually-hidden">: checked</span> : state === 'none' ? ': not checked' : `: ${formatNumber(e.seen)} of ${formatNumber(c.files)}`}
             </span>
           </li>

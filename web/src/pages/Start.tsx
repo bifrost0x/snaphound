@@ -219,9 +219,9 @@ function Summary({ overview: o, rules, steps }: { overview: Overview; rules: Rul
     },
     { state: 'on', text: 'Every week Snaphound practises an attack on each machine and reads random files again.' },
     {
-      state: on('Known malware') === 'on' || on('Virus scanner') !== 'off' ? 'on' : 'off',
+      state: on('Malware rules') === 'on' || on('Virus scanner') !== 'off' ? 'on' : 'off',
       step: 'malware',
-      text: on('Known malware') === 'on' || on('Virus scanner') !== 'off' ? 'New and changed files are checked for known malware.' : 'Known malware is not looked for.',
+      text: on('Malware rules') === 'on' || on('Virus scanner') !== 'off' ? 'New and changed files are checked for known malware.' : 'Known malware is not looked for.',
     },
     {
       state: o.guide.missing.length > 0 ? 'warn' : o.guide.expected > 0 ? 'on' : 'off',
@@ -366,7 +366,7 @@ function Guide({ overview, rules }: { overview: ApiState<Overview>; rules: ApiSt
       body = (
         <>
           <ul className="guards">
-            <MalwareGuard state={state('Known malware')} overview={o} rules={rules.data ?? []} onChanged={reload} />
+            <MalwareGuard state={state('Malware rules')} overview={o} rules={rules.data ?? []} onChanged={reload} />
             <ClamGuard overview={o} onChanged={reload} />
           </ul>
           {step!.done && (

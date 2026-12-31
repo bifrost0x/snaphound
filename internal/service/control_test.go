@@ -171,6 +171,10 @@ func TestAStoppedScanStaysStopped(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
+	// A machine whose only open backup is read now has none that waits.
+	if w, err := svc.Store.WorkloadSummary(ctx, 1); err != nil || w.Pending != 1 || w.Scanning != 1 {
+		t.Errorf("while it is scanned: %d open, %d scanning, %v", w.Pending, w.Scanning, err)
+	}
 	go func() {
 		for svc.StopScan(sn.ID, "admin") != nil {
 			time.Sleep(time.Millisecond)

@@ -207,7 +207,8 @@ export function Workloads() {
                         </td>
                         <td data-label="Backups" className="right num">
                           {formatNumber(w.snapshots)}
-                          {w.pending > 0 && <span className="sub">{formatNumber(w.pending)} pending</span>}
+                          {w.scanning > 0 && <span className="sub">{formatNumber(w.scanning)} scanning</span>}
+                          {w.pending > w.scanning && <span className="sub">{formatNumber(w.pending - w.scanning)} waiting</span>}
                         </td>
                       </tr>
                     ))}
@@ -402,7 +403,7 @@ export function WorkloadPage() {
                 </Notice>
               )}
               <IncidentPanel workload={wl} onRestore={() => setRestoreOpen(true)} />
-              <MachineActions id={wl.id} auto={wl.auto} scanned={wl.latest_id !== null || (!!twin && twin.latest_id !== null)} pending={wl.pending + (twin?.pending ?? 0)} control={scans.data?.control} onChanged={changed} />
+              <MachineActions id={wl.id} auto={wl.auto} scanned={wl.latest_id !== null || (!!twin && twin.latest_id !== null)} waiting={wl.pending - wl.scanning + (twin ? twin.pending - twin.scanning : 0)} control={scans.data?.control} onChanged={changed} />
               {checks.length > 0 && (
                 <Panel title="Checks on request">
                   <CheckList checks={checks} progress={scans.data!.progress} named onChanged={changed} />
